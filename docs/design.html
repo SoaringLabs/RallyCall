@@ -1,0 +1,2444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>集结号 · 魔兽世界无限服</title>
+<style>
+  :root {
+    --bg-canvas: #11100e;
+    --bg-frame: #191816;
+    --bg-titlebar: #1f1d1a;
+    --bg-toolbar: #1c1b18;
+    --bg-colhead: #151412;
+    --bg-row-hover: rgba(242, 232, 210, 0.038);
+    --bg-row-pinned: rgba(196, 165, 107, 0.055);
+    --bg-row-pinned-hover: rgba(196, 165, 107, 0.09);
+    --bg-input: #131210;
+    --bg-dropdown: #1c1a17;
+    --bg-tooltip: #171614;
+
+    --border-frame: rgba(212, 194, 160, 0.16);
+    --border-subtle: rgba(240, 228, 204, 0.075);
+    --border-row: rgba(240, 228, 204, 0.045);
+    --border-input: rgba(220, 206, 180, 0.12);
+    --border-focus: rgba(200, 168, 107, 0.45);
+
+    --accent: #c8a86b;
+    --accent-soft: rgba(200, 168, 107, 0.14);
+    --accent-dim: #9a8254;
+    --accent-hl-bg: rgba(212, 174, 96, 0.22);
+    --accent-hl-text: #f7dfaa;
+
+    --contacted: #7bb88e;
+    --contacted-bg: rgba(123, 184, 142, 0.09);
+    --contacted-border: rgba(123, 184, 142, 0.26);
+
+    --text-primary: #ece7de;
+    --text-secondary: #cdc6ba;
+    --text-muted: #938c80;
+    --text-faint: #5e584f;
+
+    --role-tank: #7ca2c7;
+    --role-heal: #7cb389;
+    --role-dps: #c4807a;
+    --role-zero: rgba(235, 225, 208, 0.18);
+
+    --class-warrior: #c69b6d;
+    --class-mage: #56cef0;
+    --class-priest: #ebeae4;
+    --class-rogue: #f0e168;
+    --class-hunter: #a5ce6e;
+    --class-druid: #f28429;
+    --class-warlock: #9d98eb;
+    --class-shaman: #4ea0ff;
+    --class-paladin: #f08cb8;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    background: radial-gradient(ellipse at 50% 0%, #1d1a16 0%, #11100e 72%);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "tnum" 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  body {
+    padding: 14px 12px 18px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+
+  /* Addon Main Frame */
+  .addon-frame {
+    position: relative;
+    width: 100%;
+    max-width: 820px;
+    background: var(--bg-frame);
+    border: 1px solid var(--border-frame);
+    border-radius: 5px;
+    box-shadow:
+      0 18px 46px rgba(0, 0, 0, 0.62),
+      0 2px 8px rgba(0, 0, 0, 0.45),
+      inset 0 1px 0 rgba(255, 244, 220, 0.06);
+    overflow: visible;
+  }
+
+  /* Restrained tactile corner ticks */
+  .corner-tick {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .corner-tick.tl { top: -1px; left: -1px; border-top: 1px solid rgba(200, 168, 107, 0.42); border-left: 1px solid rgba(200, 168, 107, 0.42); border-top-left-radius: 5px; }
+  .corner-tick.tr { top: -1px; right: -1px; border-top: 1px solid rgba(200, 168, 107, 0.42); border-right: 1px solid rgba(200, 168, 107, 0.42); border-top-right-radius: 5px; }
+  .corner-tick.bl { bottom: -1px; left: -1px; border-bottom: 1px solid rgba(200, 168, 107, 0.32); border-left: 1px solid rgba(200, 168, 107, 0.32); border-bottom-left-radius: 5px; }
+  .corner-tick.br { bottom: -1px; right: -1px; border-bottom: 1px solid rgba(200, 168, 107, 0.32); border-right: 1px solid rgba(200, 168, 107, 0.32); border-bottom-right-radius: 5px; }
+
+  /* Title Bar */
+  .titlebar {
+    height: 34px;
+    padding: 0 10px 0 12px;
+    background: linear-gradient(180deg, #22201c 0%, #1c1b18 100%);
+    border-bottom: 1px solid var(--border-subtle);
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    user-select: none;
+  }
+
+  .title-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .emblem {
+    width: 15px;
+    height: 15px;
+    color: var(--accent);
+    opacity: 0.88;
+    flex-shrink: 0;
+  }
+
+  .addon-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: #e4dbcb;
+    letter-spacing: 0.04em;
+  }
+
+  .title-sep {
+    width: 1px;
+    height: 11px;
+    background: rgba(240, 228, 204, 0.12);
+    margin: 0 2px;
+  }
+
+  .status-time {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .title-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* Auto-refresh compact control */
+  .autorefresh-group {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    background: rgba(0, 0, 0, 0.24);
+    border: 1px solid var(--border-subtle);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .auto-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 100%;
+    padding: 0 7px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+  .auto-toggle:hover {
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .auto-toggle.active {
+    color: var(--contacted);
+    background: rgba(123, 184, 142, 0.08);
+  }
+
+  .auto-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--text-faint);
+    transition: background 0.15s ease;
+  }
+  .auto-toggle.active .auto-dot {
+    background: var(--contacted);
+    box-shadow: 0 0 0 2px rgba(123, 184, 142, 0.2);
+  }
+
+  .auto-interval {
+    height: 100%;
+    border: none;
+    border-left: 1px solid var(--border-subtle);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-family: inherit;
+    padding: 0 5px;
+    cursor: pointer;
+    outline: none;
+  }
+  .auto-interval:hover {
+    color: var(--text-secondary);
+  }
+  .auto-interval option {
+    background: var(--bg-dropdown);
+    color: var(--text-primary);
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border-subtle);
+    background: rgba(255, 255, 255, 0.02);
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+  .icon-btn:hover {
+    border-color: rgba(200, 168, 107, 0.34);
+    background: rgba(200, 168, 107, 0.08);
+    color: var(--text-primary);
+  }
+  .icon-btn:active {
+    transform: translateY(0.5px);
+  }
+  .icon-btn.close-btn {
+    width: 22px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-muted);
+  }
+  .icon-btn.close-btn:hover {
+    border-color: rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-primary);
+  }
+
+  @keyframes spinOnce {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .spinning svg {
+    animation: spinOnce 0.45s cubic-bezier(0.35, 0, 0.25, 1);
+  }
+
+  /* Toolbar */
+  .toolbar {
+    padding: 8px 12px;
+    background: var(--bg-toolbar);
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Custom Dungeon Dropdown */
+  .dungeon-select {
+    position: relative;
+    width: 174px;
+    flex-shrink: 0;
+  }
+
+  .dungeon-trigger {
+    width: 100%;
+    height: 28px;
+    padding: 0 24px 0 9px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-input);
+    border-radius: 3px;
+    color: var(--text-primary);
+    font-size: 12.5px;
+    font-weight: 400;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .dungeon-trigger:hover {
+    border-color: rgba(200, 168, 107, 0.32);
+  }
+  .dungeon-select.open .dungeon-trigger {
+    border-color: var(--border-focus);
+  }
+  .dungeon-trigger-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dungeon-trigger-text.placeholder {
+    color: var(--text-muted);
+  }
+
+  .dungeon-caret {
+    position: absolute;
+    right: 7px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    pointer-events: none;
+    transition: transform 0.15s ease;
+  }
+  .dungeon-select.open .dungeon-caret {
+    transform: translateY(-50%) rotate(180deg);
+    color: var(--accent);
+  }
+
+  .dungeon-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    width: 224px;
+    max-height: 340px;
+    overflow-y: auto;
+    background: var(--bg-dropdown);
+    border: 1px solid rgba(212, 194, 160, 0.22);
+    border-radius: 4px;
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.72);
+    padding: 4px 0;
+    z-index: 60;
+    display: none;
+  }
+  .dungeon-select.open .dungeon-menu {
+    display: block;
+  }
+
+  .menu-group-label {
+    padding: 6px 10px 3px;
+    font-size: 10.5px;
+    color: var(--text-faint);
+    letter-spacing: 0.06em;
+    user-select: none;
+  }
+  .menu-group-label:not(:first-child) {
+    margin-top: 3px;
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 7px;
+  }
+
+  .menu-item {
+    width: 100%;
+    padding: 5px 10px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    transition: background 0.1s ease, color 0.1s ease;
+  }
+  .menu-item:hover {
+    background: rgba(240, 228, 204, 0.06);
+    color: var(--text-primary);
+  }
+  .menu-item.selected {
+    background: var(--accent-soft);
+    color: #efe3c8;
+  }
+  .menu-item-meta {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    flex-shrink: 0;
+  }
+  .menu-item.selected .menu-item-meta {
+    color: var(--accent);
+  }
+
+  .menu-clear-wrap {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .menu-clear {
+    width: 100%;
+    padding: 5px 10px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .menu-clear:hover {
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-primary);
+  }
+
+  /* Keyword Search Input */
+  .search-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 140px;
+  }
+
+  .search-icon {
+    position: absolute;
+    left: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-faint);
+    pointer-events: none;
+  }
+
+  .search-input {
+    width: 100%;
+    height: 28px;
+    padding: 0 24px 0 26px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-input);
+    border-radius: 3px;
+    color: var(--text-primary);
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s ease;
+  }
+  .search-input::placeholder {
+    color: var(--text-faint);
+  }
+  .search-input:focus {
+    border-color: var(--border-focus);
+  }
+
+  .search-clear {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 20px;
+    height: 20px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: 2px;
+  }
+  .search-clear.visible {
+    display: inline-flex;
+  }
+  .search-clear:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  /* Solo Toggle */
+  .solo-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 3px;
+    border: 1px solid var(--border-input);
+    background: rgba(0, 0, 0, 0.18);
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-family: inherit;
+    cursor: pointer;
+    user-select: none;
+    flex-shrink: 0;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  }
+  .solo-toggle:hover {
+    color: var(--text-secondary);
+    border-color: rgba(220, 206, 180, 0.22);
+  }
+  .solo-toggle.active {
+    border-color: rgba(200, 168, 107, 0.36);
+    background: rgba(200, 168, 107, 0.09);
+    color: #e2d5bc;
+  }
+
+  .solo-box {
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+    border: 1px solid rgba(220, 206, 180, 0.28);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .solo-toggle.active .solo-box {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #191816;
+  }
+
+  /* Column Header */
+  .grid-row-layout {
+    display: grid;
+    grid-template-columns: 78px minmax(0, 1fr) 112px 76px 56px;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .col-header {
+    height: 26px;
+    padding: 0 12px;
+    background: var(--bg-colhead);
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-faint);
+    letter-spacing: 0.03em;
+    user-select: none;
+  }
+
+  .sort-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-family: inherit;
+    cursor: pointer;
+    padding: 2px 4px;
+    margin-left: -4px;
+    border-radius: 2px;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+  .sort-btn:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .sort-btn.active {
+    color: var(--accent);
+  }
+
+  .col-right {
+    text-align: right;
+  }
+
+  /* Listing Scroll Area */
+  .list-viewport {
+    max-height: 486px;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .list-viewport::-webkit-scrollbar,
+  .dungeon-menu::-webkit-scrollbar {
+    width: 5px;
+  }
+  .list-viewport::-webkit-scrollbar-track,
+  .dungeon-menu::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .list-viewport::-webkit-scrollbar-thumb,
+  .dungeon-menu::-webkit-scrollbar-thumb {
+    background: rgba(215, 202, 178, 0.14);
+    border-radius: 3px;
+  }
+  .list-viewport::-webkit-scrollbar-thumb:hover,
+  .dungeon-menu::-webkit-scrollbar-thumb:hover {
+    background: rgba(215, 202, 178, 0.25);
+  }
+
+  /* Group Row */
+  .group-row {
+    position: relative;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-row);
+    transition: background 0.12s ease;
+    cursor: default;
+  }
+  .group-row:last-child {
+    border-bottom: none;
+  }
+  .group-row::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 3px;
+    bottom: 3px;
+    width: 2px;
+    background: transparent;
+    transition: background 0.12s ease;
+  }
+  .group-row:hover {
+    background: var(--bg-row-hover);
+  }
+  .group-row:hover::before {
+    background: rgba(200, 168, 107, 0.45);
+  }
+
+  /* Pinned Current Party */
+  .group-row.pinned {
+    background: var(--bg-row-pinned);
+    border-bottom: 1px solid rgba(200, 168, 107, 0.18);
+  }
+  .group-row.pinned::before {
+    top: 0;
+    bottom: 0;
+    background: var(--accent);
+  }
+  .group-row.pinned:hover {
+    background: var(--bg-row-pinned-hover);
+  }
+
+  /* Newly arrived subtle highlight */
+  @keyframes newRowFade {
+    0% { background: rgba(200, 168, 107, 0.14); }
+    100% { background: transparent; }
+  }
+  .group-row.just-added {
+    animation: newRowFade 2.6s ease-out;
+  }
+  .group-row.just-added::before {
+    background: var(--accent);
+  }
+
+  /* Col 1: Dungeon */
+  .col-dungeon {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+  }
+  .dungeon-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .dungeon-short {
+    font-size: 12px;
+    color: #aba396;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .group-row:hover .dungeon-short {
+    color: #ccc4b6;
+  }
+  .extra-count {
+    font-size: 10px;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 2px;
+    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    flex-shrink: 0;
+  }
+  .pinned-tag {
+    font-size: 10px;
+    line-height: 1.1;
+    color: var(--accent);
+    letter-spacing: 0.02em;
+  }
+
+  /* Col 2: Recruitment Note (Primary Focus) */
+  .col-note {
+    min-width: 0;
+  }
+  .note-text {
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.46;
+    color: var(--text-primary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .note-text.empty {
+    color: var(--text-faint);
+    font-size: 12px;
+  }
+
+  .hl {
+    background: var(--accent-hl-bg);
+    color: var(--accent-hl-text);
+    border-radius: 2px;
+    padding: 0 2px;
+    box-shadow: inset 0 -1px 0 rgba(212, 174, 96, 0.45);
+  }
+
+  /* Col 3: Size & Compact Roles */
+  .col-size {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+
+  .size-ratio {
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    min-width: 28px;
+  }
+  .size-ratio.almost-full {
+    color: #e7dcc7;
+  }
+  .size-ratio.unknown-cap {
+    color: var(--text-muted);
+  }
+  .size-sep {
+    color: var(--text-faint);
+    margin: 0 0.5px;
+  }
+
+  .roles-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .role-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 11.5px;
+    line-height: 1;
+  }
+  .role-chip svg {
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
+  }
+  .role-chip.tank { color: var(--role-tank); }
+  .role-chip.heal { color: var(--role-heal); }
+  .role-chip.dps  { color: var(--role-dps); }
+  .role-chip.zero { color: var(--role-zero); }
+
+  .raid-note {
+    font-size: 10.5px;
+    color: var(--text-faint);
+  }
+
+  /* Col 4: Leader */
+  .col-leader {
+    min-width: 0;
+  }
+  .leader-name {
+    display: block;
+    font-size: 12px;
+    font-weight: 400;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Col 5: Restrained Whisper Action */
+  .col-action {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .whisper-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 23px;
+    min-width: 48px;
+    padding: 0 7px;
+    border-radius: 3px;
+    border: 1px solid rgba(240, 228, 204, 0.08);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+  }
+  .group-row:hover .whisper-btn {
+    border-color: rgba(200, 168, 107, 0.28);
+    background: rgba(200, 168, 107, 0.07);
+    color: #e4d4b4;
+  }
+  .whisper-btn:hover {
+    border-color: rgba(200, 168, 107, 0.52) !important;
+    background: rgba(200, 168, 107, 0.15) !important;
+    color: #f4e6c9 !important;
+  }
+  .whisper-btn.contacted {
+    border-color: var(--contacted-border);
+    background: var(--contacted-bg);
+    color: var(--contacted);
+    padding: 0 6px;
+  }
+  .group-row:hover .whisper-btn.contacted {
+    border-color: rgba(123, 184, 142, 0.44);
+    background: rgba(123, 184, 142, 0.15);
+    color: #95cfa6;
+  }
+  .whisper-btn.self-tag {
+    border-color: transparent;
+    color: var(--text-faint);
+    cursor: default;
+    pointer-events: none;
+  }
+
+  /* Empty State */
+  .empty-state {
+    padding: 46px 20px;
+    text-align: center;
+  }
+  .empty-title {
+    font-size: 13px;
+    color: var(--text-secondary);
+    margin-bottom: 5px;
+  }
+  .empty-sub {
+    font-size: 11.5px;
+    color: var(--text-faint);
+  }
+  .empty-action {
+    margin-top: 10px;
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 3px;
+    border: 1px solid rgba(200, 168, 107, 0.3);
+    background: rgba(200, 168, 107, 0.08);
+    color: #dfd0b2;
+    font-size: 11.5px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .empty-action:hover {
+    background: rgba(200, 168, 107, 0.15);
+  }
+
+  /* Footer Status Bar */
+  .footer-bar {
+    height: 26px;
+    padding: 0 12px;
+    background: var(--bg-colhead);
+    border-top: 1px solid var(--border-subtle);
+    border-bottom-left-radius: 4px;
+    border-bottom-right-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-faint);
+    user-select: none;
+  }
+
+  /* Subtle In-game Toast */
+  .toast {
+    position: absolute;
+    bottom: 34px;
+    left: 50%;
+    transform: translateX(-50%) translateY(6px);
+    padding: 4px 11px;
+    background: rgba(23, 22, 19, 0.96);
+    border: 1px solid rgba(200, 168, 107, 0.28);
+    border-radius: 3px;
+    color: #dfd3bc;
+    font-size: 11.5px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 80;
+    white-space: nowrap;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Minimized Minimap Reopen Pill */
+  .minimap-launcher {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px 7px 9px;
+    background: var(--bg-frame);
+    border: 1px solid var(--border-frame);
+    border-radius: 999px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .minimap-launcher:hover {
+    border-color: rgba(200, 168, 107, 0.44);
+    background: #22201c;
+  }
+  .minimap-orb {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #2e2a23 0%, #161512 100%);
+    border: 1px solid rgba(200, 168, 107, 0.42);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+
+  /* Hover Detail Tooltip (WoW Game Tooltip Aesthetic) */
+  .detail-tooltip {
+    position: fixed;
+    z-index: 120;
+    width: 316px;
+    background: rgba(21, 20, 18, 0.97);
+    border: 1px solid rgba(212, 194, 160, 0.26);
+    border-radius: 4px;
+    box-shadow:
+      0 16px 38px rgba(0, 0, 0, 0.78),
+      inset 0 1px 0 rgba(255, 245, 224, 0.06);
+    padding: 10px 12px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.1s ease;
+  }
+  .detail-tooltip.visible {
+    opacity: 1;
+  }
+
+  .tip-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
+  .tip-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: #efe5d1;
+  }
+  .tip-age {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .tip-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+  }
+  .tip-meta-dot {
+    width: 2.5px;
+    height: 2.5px;
+    border-radius: 50%;
+    background: var(--text-faint);
+  }
+  .tip-contacted {
+    color: var(--contacted);
+    font-size: 11px;
+    margin-bottom: 7px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .tip-note {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-primary);
+    padding: 7px 9px;
+    background: rgba(255, 248, 232, 0.03);
+    border-left: 2px solid rgba(200, 168, 107, 0.36);
+    border-radius: 2px;
+    margin-bottom: 9px;
+    word-break: break-word;
+  }
+  .tip-note.empty {
+    color: var(--text-faint);
+    border-left-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .tip-section-title {
+    font-size: 10.5px;
+    color: var(--text-faint);
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+  }
+
+  .tip-activities {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 9px;
+  }
+  .tip-act-tag {
+    font-size: 11px;
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 1px 6px;
+    border-radius: 2px;
+  }
+  .tip-act-tag.current {
+    border-color: rgba(200, 168, 107, 0.3);
+    color: #e8dac0;
+  }
+
+  /* Dungeon Member Roster */
+  .tip-members {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .tip-member-row {
+    display: grid;
+    grid-template-columns: 14px 58px 26px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+  }
+  .tip-member-role {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .tip-member-role svg {
+    width: 11px;
+    height: 11px;
+  }
+  .tip-member-class {
+    white-space: nowrap;
+  }
+  .tip-member-lvl {
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .tip-member-name {
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tip-leader-badge {
+    font-size: 10px;
+    color: var(--accent);
+    border: 1px solid rgba(200, 168, 107, 0.28);
+    padding: 0 4px;
+    border-radius: 2px;
+    line-height: 1.4;
+  }
+
+  /* Raid Class Breakdown */
+  .tip-raid-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 12px;
+  }
+  .tip-raid-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+  }
+  .tip-raid-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .tip-class-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+  }
+  .tip-raid-count {
+    color: var(--text-secondary);
+  }
+
+  /* Responsive tightening under 660px if ever embedded narrower */
+  @media (max-width: 660px) {
+    .grid-row-layout {
+      grid-template-columns: 68px minmax(0, 1fr) 98px 66px 50px;
+      gap: 6px;
+    }
+    .dungeon-select {
+      width: 146px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="addon-frame" id="addonFrame" role="application" aria-label="集结号插件">
+  <span class="corner-tick tl"></span>
+  <span class="corner-tick tr"></span>
+  <span class="corner-tick bl"></span>
+  <span class="corner-tick br"></span>
+
+  <!-- Title Bar -->
+  <header class="titlebar">
+    <div class="title-left">
+      <svg class="emblem" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M8 1.5L13.5 8L8 14.5L2.5 8L8 1.5Z" stroke="currentColor" stroke-width="1.2"/>
+        <circle cx="8" cy="8" r="2" fill="currentColor" fill-opacity="0.85"/>
+      </svg>
+      <span class="addon-title">集结号</span>
+      <span class="title-sep"></span>
+      <span class="status-time" id="statusTime">12 秒前更新</span>
+    </div>
+
+    <div class="title-right">
+      <div class="autorefresh-group" title="自动刷新（默认关闭）">
+        <button type="button" class="auto-toggle" id="autoToggle" aria-pressed="false">
+          <span class="auto-dot"></span>
+          <span id="autoLabel">自动关</span>
+        </button>
+        <select class="auto-interval" id="autoInterval" aria-label="自动刷新间隔">
+          <option value="15" selected>15秒</option>
+          <option value="30">30秒</option>
+          <option value="60">60秒</option>
+        </select>
+      </div>
+
+      <button type="button" class="icon-btn" id="refreshBtn" title="刷新当前副本列表">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M13.5 8a5.5 5.5 0 1 1-1.38-3.64M13.5 2.5v2.6h-2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>刷新</span>
+      </button>
+
+      <button type="button" class="icon-btn close-btn" id="closeBtn" title="关闭面板（保留本次会话结果）" aria-label="关闭">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4.2 4.2L11.8 11.8M11.8 4.2L4.2 11.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Control Toolbar -->
+  <div class="toolbar">
+    <div class="dungeon-select" id="dungeonSelect">
+      <button type="button" class="dungeon-trigger" id="dungeonTrigger" aria-haspopup="listbox" aria-expanded="false">
+        <span class="dungeon-trigger-text" id="dungeonTriggerText">黑石塔下层</span>
+      </button>
+      <svg class="dungeon-caret" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M4.5 6.5L8 10L11.5 6.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="dungeon-menu" id="dungeonMenu" role="listbox"></div>
+    </div>
+
+    <div class="search-wrap">
+      <svg class="search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="7.2" cy="7.2" r="4.6" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M10.7 10.7L13.8 13.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+      <input
+        type="text"
+        class="search-input"
+        id="searchInput"
+        placeholder="搜招募说明关键词（空格分隔，如 任务 来T）"
+        autocomplete="off"
+        spellcheck="false"
+      >
+      <button type="button" class="search-clear" id="searchClear" aria-label="清空关键词" title="清空关键词">
+        <svg width="10" height="10" viewBox="0 0 16 16" fill="none">
+          <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <button type="button" class="solo-toggle" id="soloToggle" aria-pressed="false" title="默认隐藏单人挂牌，切换后立即生效">
+      <span class="solo-box" id="soloBox"></span>
+      <span>显示单人</span>
+    </button>
+  </div>
+
+  <!-- Table Header -->
+  <div class="col-header grid-row-layout">
+    <div>副本</div>
+    <div>招募说明</div>
+    <div>
+      <button type="button" class="sort-btn" id="sortSizeBtn" title="点击按剩余空位从少到多排序，再点恢复最新优先">
+        <span>人数</span>
+        <span id="sortIndicator"></span>
+      </button>
+    </div>
+    <div>队长</div>
+    <div class="col-right">联系</div>
+  </div>
+
+  <!-- Results Viewport -->
+  <div class="list-viewport" id="listViewport"></div>
+
+  <!-- Subtle Footer -->
+  <footer class="footer-bar">
+    <span id="footerSummary">显示 9 支队伍 · 已隐藏 2 条单人</span>
+    <span id="footerSortHint">默认最新优先 · 悬停查看队员详情</span>
+  </footer>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<!-- Minimized Minimap Button (shown only when closed) -->
+<button type="button" class="minimap-launcher" id="minimapLauncher">
+  <span class="minimap-orb">寻</span>
+  <span>打开集结号面板</span>
+</button>
+
+<!-- Hover Detail Tooltip -->
+<div class="detail-tooltip" id="detailTooltip" role="tooltip"></div>
+
+<script>
+(() => {
+  // === Official Dungeon & Raid Catalog (PRD 3.2 & 5.2) ===
+  const ACTIVITIES = [
+    // 地下城（按等级降序）
+    { id: 813, fullName: '黑石塔上层', shortName: '黑上', type: 'dungeon', maxPlayers: 10, levelText: '58-60' },
+    { id: 814, fullName: '通灵学院', shortName: '通灵', type: 'dungeon', maxPlayers: 5, levelText: '58-60' },
+    { id: 815, fullName: '斯坦索姆（主门）', shortName: '斯坦正门', type: 'dungeon', maxPlayers: 5, levelText: '58-60' },
+    { id: 816, fullName: '斯坦索姆（仆从入口）', shortName: '斯坦后门', type: 'dungeon', maxPlayers: 5, levelText: '58-60' },
+    { id: 812, fullName: '黑石塔下层', shortName: '黑下', type: 'dungeon', maxPlayers: 5, levelText: '55-60' },
+    { id: 817, fullName: '厄运之槌（东）', shortName: '厄运东', type: 'dungeon', maxPlayers: 5, levelText: '55-58' },
+    { id: 818, fullName: '黑石深渊', shortName: '深渊', type: 'dungeon', maxPlayers: 5, levelText: '52-60' },
+    // 团队副本（按等级降序）
+    { id: 839, fullName: '海加尔峰', shortName: '海山', type: 'raid', maxPlayers: 20, levelText: '60' },
+    { id: 838, fullName: '奥妮克希亚的巢穴', shortName: '黑龙', type: 'raid', maxPlayers: 40, levelText: '60' },
+    { id: 840, fullName: '深穴', shortName: '深穴', type: 'raid', maxPlayers: 10, levelText: '60' }
+  ];
+
+  const ACT_BY_ID = Object.fromEntries(ACTIVITIES.map(a => [a.id, a]));
+
+  const CLASS_META = {
+    WARRIOR: { name: '战士', color: 'var(--class-warrior)' },
+    MAGE:    { name: '法师', color: 'var(--class-mage)' },
+    PRIEST:  { name: '牧师', color: 'var(--class-priest)' },
+    ROGUE:   { name: '盗贼', color: 'var(--class-rogue)' },
+    HUNTER:  { name: '猎人', color: 'var(--class-hunter)' },
+    DRUID:   { name: '德鲁伊', color: 'var(--class-druid)' },
+    WARLOCK: { name: '术士', color: 'var(--class-warlock)' },
+    SHAMAN:  { name: '萨满祭司', color: 'var(--class-shaman)' },
+    PALADIN: { name: '圣骑士', color: 'var(--class-paladin)' }
+  };
+
+  const ROLE_ICONS = {
+    TANK: `<svg viewBox="0 0 14 14" fill="none"><path d="M7 1.4L12 3.3V6.9C12 9.8 9.9 11.9 7 12.9C4.1 11.9 2 9.8 2 6.9V3.3L7 1.4Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>`,
+    HEALER: `<svg viewBox="0 0 14 14" fill="none"><path d="M7 2.2V11.8M2.2 7H11.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+    DPS: `<svg viewBox="0 0 14 14" fill="none"><path d="M11.6 2.4L5.2 8.8M3.7 7.3L6.7 10.3M4.4 9.6L2.4 11.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  };
+
+  // === Pinned Current Party (PRD 5.1) ===
+  const PINNED_PARTY = {
+    partyGUID: 'party-self-01',
+    isCurrentParty: true,
+    activities: [812],
+    note: '黑下任务清怪，打蜘蛛与军需官，还差1治疗1输出，门口集合',
+    numMembers: 3,
+    roles: { TANK: 1, HEALER: 0, DPS: 2 },
+    leader: { name: '霜狼旧酒', cls: 'SHAMAN' },
+    playstyle: '任务',
+    ageSec: 185,
+    members: [
+      { name: '霜狼旧酒', cls: 'SHAMAN', level: 60, role: 'DPS', isLeader: true },
+      { name: '石爪老盾', cls: 'WARRIOR', level: 60, role: 'TANK' },
+      { name: '灰谷落星', cls: 'HUNTER', level: 59, role: 'DPS' }
+    ]
+  };
+
+  // === Realistic Local Sample Listings ===
+  let LISTINGS = [
+    // --- 黑石塔下层 (812) ---
+    {
+      partyGUID: 'lbrs-01',
+      activities: [812],
+      note: '4=1 来个法系DPS或猎人，全通顺带做宝石和黑手命令，已到门口随时开拉，来不跳车的',
+      numMembers: 4,
+      roles: { TANK: 1, HEALER: 1, DPS: 2 },
+      leader: { name: '灰烬战斧', cls: 'WARRIOR' },
+      playstyle: '常规地下城',
+      ageSec: 42,
+      contacted: true,
+      members: [
+        { name: '灰烬战斧', cls: 'WARRIOR', level: 60, role: 'TANK', isLeader: true },
+        { name: '月夜颂歌', cls: 'PRIEST', level: 60, role: 'HEALER' },
+        { name: '影舞断刃', cls: 'ROGUE', level: 60, role: 'DPS' },
+        { name: '风怒老牛', cls: 'SHAMAN', level: 60, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'lbrs-02',
+      activities: [812, 813],
+      note: 'T奶齐，4=1 来个法师羊怪开门，速刷尾王摸宝石，三把宝石都没出心态已崩',
+      numMembers: 4,
+      roles: { TANK: 0, HEALER: 0, DPS: 4 }, // Intentionally 4 DPS per PRD Sec 1!
+      leader: { name: '冰霜小新', cls: 'MAGE' },
+      playstyle: '速刷',
+      ageSec: 95,
+      contacted: false,
+      members: [
+        { name: '冰霜小新', cls: 'MAGE', level: 60, role: 'DPS', isLeader: true },
+        { name: '铁血熊掌', cls: 'DRUID', level: 60, role: 'DPS' },
+        { name: '暗影回响', cls: 'PRIEST', level: 60, role: 'DPS' },
+        { name: '血刃狂徒', cls: 'ROGUE', level: 60, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'lbrs-03',
+      activities: [812],
+      note: '黑下任务全通队，打蜘蛛、军需官、乌洛克和尾王，来稳定治疗和一输出，装备按当前天赋需求不黑不毛，YY可不开麦听指挥即可',
+      numMembers: 3,
+      roles: { TANK: 1, HEALER: 0, DPS: 2 },
+      leader: { name: '暮光祭礼', cls: 'WARRIOR' },
+      playstyle: '任务',
+      ageSec: 130,
+      contacted: false,
+      members: [
+        { name: '暮光祭礼', cls: 'WARRIOR', level: 60, role: 'TANK', isLeader: true },
+        { name: '虚空契约', cls: 'WARLOCK', level: 60, role: 'DPS' },
+        { name: '寒冰箭矢', cls: 'MAGE', level: 59, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'lbrs-04',
+      activities: [812, 814, 816, 813],
+      note: '来个能控场的贼或术士，半通速推只打前面三王和蛛后，大概半小时结束，来熟练工',
+      numMembers: 4,
+      roles: { TANK: 1, HEALER: 1, DPS: 2 },
+      leader: { name: '暗影低语', cls: 'PRIEST' },
+      playstyle: '常规地下城',
+      ageSec: 175,
+      contacted: false,
+      members: [
+        { name: '暗影低语', cls: 'PRIEST', level: 60, role: 'HEALER', isLeader: true },
+        { name: '雷蹄坚壁', cls: 'WARRIOR', level: 60, role: 'TANK' },
+        { name: '奥术流光', cls: 'MAGE', level: 60, role: 'DPS' },
+        { name: '荒野孤狼', cls: 'HUNTER', level: 60, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'lbrs-05',
+      activities: [812],
+      note: '防战神牧双排，来三个暴力DPS，全通清所有任务怪，宝石谁缺谁Roll，队里气氛好不压力',
+      numMembers: 2,
+      roles: { TANK: 1, HEALER: 1, DPS: 0 },
+      leader: { name: '老牛顶盾', cls: 'WARRIOR' },
+      playstyle: '常规地下城',
+      ageSec: 240,
+      contacted: true,
+      members: [
+        { name: '老牛顶盾', cls: 'WARRIOR', level: 60, role: 'TANK', isLeader: true },
+        { name: '圣言微光', cls: 'PRIEST', level: 60, role: 'HEALER' }
+      ]
+    },
+    {
+      partyGUID: 'lbrs-06',
+      activities: [812, 813, 818],
+      note: '黑下全通，差强力T+奶或一法系，队里有60萨满插风怒图腾，门口集合直接开打，不墨迹',
+      numMembers: 3,
+      roles: { TANK: 0, HEALER: 1, DPS: 2 },
+      leader: { name: '雷霆图腾', cls: 'SHAMAN' },
+      playstyle: '常规地下城',
+      ageSec: 310,
+      contacted: false,
+      members: [
+        { name: '雷霆图腾', cls: 'SHAMAN', level: 60, role: 'HEALER', isLeader: true },
+        { name: '夜刃潜行', cls: 'ROGUE', level: 60, role: 'DPS' },
+        { name: '灵魂虹吸', cls: 'WARLOCK', level: 59, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'lbrs-07',
+      activities: [812],
+      note: '刷座狼幼崽+军阀的命令，2=3 来T+奶和一输出，慢热不急，萌新也可来熟悉路线',
+      numMembers: 2,
+      roles: { TANK: 0, HEALER: 0, DPS: 2 },
+      leader: { name: '林间追风', cls: 'HUNTER' },
+      playstyle: '任务',
+      ageSec: 405,
+      contacted: false,
+      members: [
+        { name: '林间追风', cls: 'HUNTER', level: 59, role: 'DPS', isLeader: true },
+        { name: '星火坠落', cls: 'DRUID', level: 58, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'lbrs-08',
+      activities: [812],
+      note: '', // Empty description per PRD 5.2
+      numMembers: 3,
+      roles: { TANK: 1, HEALER: 1, DPS: 1 },
+      leader: { name: '铁蹄德鲁伊', cls: 'DRUID' },
+      playstyle: '常规地下城',
+      ageSec: 520,
+      contacted: false,
+      members: [
+        { name: '铁蹄德鲁伊', cls: 'DRUID', level: 60, role: 'TANK', isLeader: true },
+        { name: '幽暗祷言', cls: 'PRIEST', level: 60, role: 'HEALER' },
+        { name: '烈焰风暴', cls: 'MAGE', level: 60, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'lbrs-09-unknown',
+      activities: [812],
+      note: '黑下速刷欧莫克+宝石任务，来个能驱散的萨满或牧师，差最后一位直接开',
+      numMembers: 4,
+      unknownMax: true, // PRD 5.4 edge case: unknown max capacity -> displays "4人", sorts after known-slot rows
+      roles: { TANK: 1, HEALER: 0, DPS: 3 },
+      leader: { name: '赤脊碎骨', cls: 'WARRIOR' },
+      playstyle: '常规地下城',
+      ageSec: 615,
+      contacted: false,
+      members: [
+        { name: '赤脊碎骨', cls: 'WARRIOR', level: 60, role: 'TANK', isLeader: true },
+        { name: '冷血剔骨', cls: 'ROGUE', level: 60, role: 'DPS' },
+        { name: '霜火之歌', cls: 'MAGE', level: 60, role: 'DPS' },
+        { name: '恶魔低语', cls: 'WARLOCK', level: 60, role: 'DPS' }
+      ]
+    },
+    // Solo listings in 黑下 (hidden by default per PRD 5.1)
+    {
+      partyGUID: 'lbrs-solo-1',
+      activities: [812],
+      note: '60冰法求组黑下全通，宝石任务全清，手法熟练自带吃喝随时飞本',
+      numMembers: 1,
+      roles: { TANK: 0, HEALER: 0, DPS: 1 },
+      leader: { name: '奥格小法师', cls: 'MAGE' },
+      playstyle: '求组',
+      ageSec: 68,
+      contacted: false,
+      members: [
+        { name: '奥格小法师', cls: 'MAGE', level: 60, role: 'DPS', isLeader: true }
+      ]
+    },
+    {
+      partyGUID: 'lbrs-solo-2',
+      activities: [812, 814],
+      note: '60奶萨求黑下尾王队，治疗装齐可保全团，人已在燃烧平原',
+      numMembers: 1,
+      roles: { TANK: 0, HEALER: 1, DPS: 0 },
+      leader: { name: '图腾老中医', cls: 'SHAMAN' },
+      playstyle: '求组',
+      ageSec: 215,
+      contacted: false,
+      members: [
+        { name: '图腾老中医', cls: 'SHAMAN', level: 60, role: 'HEALER', isLeader: true }
+      ]
+    },
+
+    // --- 黑石塔上层 (813, 10人地下城: 显示职责, 悬停逐人) ---
+    {
+      partyGUID: 'ubrs-01',
+      activities: [813],
+      note: '黑上全通有钥匙！9=1来个治疗（萨满牧师优先），打杰德+比斯巨兽+将军，双德不冲突',
+      numMembers: 9,
+      roles: { TANK: 2, HEALER: 1, DPS: 6 },
+      leader: { name: '血吼战歌', cls: 'WARRIOR' },
+      playstyle: '常规地下城',
+      ageSec: 55,
+      contacted: false,
+      members: [
+        { name: '血吼战歌', cls: 'WARRIOR', level: 60, role: 'TANK', isLeader: true },
+        { name: '黑石铁卫', cls: 'WARRIOR', level: 60, role: 'TANK' },
+        { name: '晨曦牧语', cls: 'PRIEST', level: 60, role: 'HEALER' },
+        { name: '霜寒彻骨', cls: 'MAGE', level: 60, role: 'DPS' },
+        { name: '疾风刺客', cls: 'ROGUE', level: 60, role: 'DPS' },
+        { name: '影牙猎手', cls: 'HUNTER', level: 60, role: 'DPS' },
+        { name: '暗影箭雨', cls: 'WARLOCK', level: 60, role: 'DPS' },
+        { name: '裂风图腾', cls: 'SHAMAN', level: 60, role: 'DPS' },
+        { name: '野性撕咬', cls: 'DRUID', level: 60, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'ubrs-02',
+      activities: [813],
+      note: '黑上杰德雷德速刷团，有钥匙，7=3来副T、奶萨和法系，石楠不黑按天赋一需多贪',
+      numMembers: 7,
+      roles: { TANK: 1, HEALER: 1, DPS: 5 },
+      leader: { name: '寒霜领主', cls: 'MAGE' },
+      playstyle: '速刷',
+      ageSec: 160,
+      contacted: false,
+      members: [
+        { name: '寒霜领主', cls: 'MAGE', level: 60, role: 'DPS', isLeader: true },
+        { name: '坚盾老牛', cls: 'WARRIOR', level: 60, role: 'TANK' },
+        { name: '灵魂医者', cls: 'PRIEST', level: 60, role: 'HEALER' },
+        { name: '割喉大师', cls: 'ROGUE', level: 60, role: 'DPS' },
+        { name: '黑手猎人', cls: 'HUNTER', level: 60, role: 'DPS' },
+        { name: '腐化术士', cls: 'WARLOCK', level: 60, role: 'DPS' },
+        { name: '暴风雪花', cls: 'MAGE', level: 60, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'ubrs-03',
+      activities: [813, 812],
+      note: '黑龙门任务+全通，5=5来双治疗和各路输出，已摸出杰德直接开打',
+      numMembers: 5,
+      roles: { TANK: 2, HEALER: 0, DPS: 3 },
+      leader: { name: '黑手酋长', cls: 'WARRIOR' },
+      playstyle: '任务',
+      ageSec: 295,
+      contacted: false,
+      members: [
+        { name: '黑手酋长', cls: 'WARRIOR', level: 60, role: 'TANK', isLeader: true },
+        { name: '棕熊铁爪', cls: 'DRUID', level: 60, role: 'TANK' },
+        { name: '火焰新星', cls: 'MAGE', level: 60, role: 'DPS' },
+        { name: '风行游侠', cls: 'HUNTER', level: 60, role: 'DPS' },
+        { name: '暗夜毒刃', cls: 'ROGUE', level: 60, role: 'DPS' }
+      ]
+    },
+
+    // --- 通灵学院 (814) ---
+    {
+      partyGUID: 'scholo-01',
+      activities: [814],
+      note: '通灵全通做院长+巫妖任务，4=1来个强力DPS（术士法师优先），黑暗符文全Roll',
+      numMembers: 4,
+      roles: { TANK: 1, HEALER: 1, DPS: 2 },
+      leader: { name: '亡灵挽歌', cls: 'PRIEST' },
+      playstyle: '任务',
+      ageSec: 65,
+      contacted: false,
+      members: [
+        { name: '亡灵挽歌', cls: 'PRIEST', level: 60, role: 'HEALER', isLeader: true },
+        { name: '血蹄重甲', cls: 'WARRIOR', level: 60, role: 'TANK' },
+        { name: '幽影刀锋', cls: 'ROGUE', level: 60, role: 'DPS' },
+        { name: '雷电链条', cls: 'SHAMAN', level: 60, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'scholo-02',
+      activities: [814, 816],
+      note: '通灵速刷霜语和传令官，有钥匙，3=2来治疗和一远程，手法熟练半小时一趟',
+      numMembers: 3,
+      roles: { TANK: 1, HEALER: 0, DPS: 2 },
+      leader: { name: '炼金旧梦', cls: 'WARLOCK' },
+      playstyle: '速刷',
+      ageSec: 188,
+      contacted: false,
+      members: [
+        { name: '炼金旧梦', cls: 'WARLOCK', level: 60, role: 'DPS', isLeader: true },
+        { name: '战鼓雷鸣', cls: 'WARRIOR', level: 60, role: 'TANK' },
+        { name: '奥术智慧', cls: 'MAGE', level: 60, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'scholo-03',
+      activities: [814],
+      note: '通灵全通摸T0头，来T来奶来输出，队里60贼不抢法系装备，门口等',
+      numMembers: 2,
+      roles: { TANK: 0, HEALER: 0, DPS: 2 },
+      leader: { name: '匕首轻语', cls: 'ROGUE' },
+      playstyle: '常规地下城',
+      ageSec: 350,
+      contacted: false,
+      members: [
+        { name: '匕首轻语', cls: 'ROGUE', level: 60, role: 'DPS', isLeader: true },
+        { name: '星辰德', cls: 'DRUID', level: 60, role: 'DPS' }
+      ]
+    },
+
+    // --- 斯坦索姆（仆从入口）(816) ---
+    {
+      partyGUID: 'strath-ud-01',
+      activities: [816],
+      note: '斯坦后门45分钟男爵任务！4=1来个强力法师AOE，已带够圣水，冲DK马',
+      numMembers: 4,
+      roles: { TANK: 1, HEALER: 1, DPS: 2 },
+      leader: { name: '银色黎明盾', cls: 'WARRIOR' },
+      playstyle: '速刷',
+      ageSec: 48,
+      contacted: false,
+      members: [
+        { name: '银色黎明盾', cls: 'WARRIOR', level: 60, role: 'TANK', isLeader: true },
+        { name: '复苏之潮', cls: 'SHAMAN', level: 60, role: 'HEALER' },
+        { name: '毒药大师', cls: 'ROGUE', level: 60, role: 'DPS' },
+        { name: '恶魔火雨', cls: 'WARLOCK', level: 60, role: 'DPS' }
+      ]
+    },
+    {
+      partyGUID: 'strath-ud-02',
+      activities: [816, 815],
+      note: '后门休闲全通，摸苍白衣服和男爵披风，3=2来奶和任意输出，不急不黑',
+      numMembers: 3,
+      roles: { TANK: 1, HEALER: 0, DPS: 2 },
+      leader: { name: '月光爪击', cls: 'DRUID' },
+      playstyle: '常规地下城',
+      ageSec: 210,
+      contacted: false,
+      members: [
+        { name: '月光爪击', cls: 'DRUID', level: 60, role: 'TANK', isLeader: true },
+        { name: '霜狼箭手', cls: 'HUNTER', level: 60, role: 'DPS' },
+        { name: '冰锥术', cls: 'MAGE', level: 60, role: 'DPS' }
+      ]
+    },
+
+    // --- 斯坦索姆（主门）(815) ---
+    {
+      partyGUID: 'strath-live-01',
+      activities: [815],
+      note: '斯坦正门血色区，第一个宝珠给T其余全Roll，4=1来个远程DPS，已清门口',
+      numMembers: 4,
+      roles: { TANK: 1, HEALER: 1, DPS: 2 },
+      leader: { name: '钢铁意志', cls: 'WARRIOR' },
+      playstyle: '常规地下城',
+      ageSec: 112,
+      contacted: false,
+      members: [
+        { name: '钢铁意志', cls: 'WARRIOR', level: 60, role: 'TANK', isLeader: true },
+        { name: '暗月牧师', cls: 'PRIEST', level: 60, role: 'HEALER' },
+        { name: '伏击背刺', cls: 'ROGUE', level: 60, role: 'DPS' },
+        { name: '烈焰灼烧', cls: 'MAGE', level: 60, role: 'DPS' }
+      ]
+    },
+
+    // --- 厄运之槌（东）(817) ---
+    {
+      partyGUID: 'dme-01',
+      activities: [817],
+      note: '厄运东跳怪速刷水王+尾王，4=1来治疗，矿草归采集专业，装备全凭需求',
+      numMembers: 4,
+      roles: { TANK: 1, HEALER: 0, DPS: 3 },
+      leader: { name: '菲拉斯行者', cls: 'HUNTER' },
+      playstyle: '速刷',
+      ageSec: 140,
+      contacted: false,
+      members: [
+        { name: '菲拉斯行者', cls: 'HUNTER', level: 60, role: 'DPS', isLeader: true },
+        { name: '巨熊之怒', cls: 'DRUID', level: 60, role: 'TANK' },
+        { name: '暗影裂隙', cls: 'WARLOCK', level: 60, role: 'DPS' },
+        { name: '风暴打击', cls: 'SHAMAN', level: 60, role: 'DPS' }
+      ]
+    },
+
+    // --- 黑石深渊 (818) ---
+    {
+      partyGUID: 'brd-01',
+      activities: [818],
+      note: '深渊竞技场+将军+大帝任务线，3=2来治疗和法系，已带暗炉钥匙不迷路',
+      numMembers: 3,
+      roles: { TANK: 1, HEALER: 0, DPS: 2 },
+      leader: { name: '黑铁熔炉', cls: 'WARRIOR' },
+      playstyle: '任务',
+      ageSec: 190,
+      contacted: false,
+      members: [
+        { name: '黑铁熔炉', cls: 'WARRIOR', level: 58, role: 'TANK', isLeader: true },
+        { name: '影袭连击', cls: 'ROGUE', level: 59, role: 'DPS' },
+        { name: '寒冰屏障', cls: 'MAGE', level: 57, role: 'DPS' }
+      ]
+    },
+
+    // --- 奥妮克希亚的巢穴 (838, 40人团本: 只显示人数, 悬停按职业汇总) ---
+    {
+      partyGUID: 'ony-01',
+      activities: [838],
+      note: '黑龙速推G团，36=4来两治疗两远程，T2头1000起拍，龙头不包，全员已到尘泥沼泽',
+      numMembers: 36,
+      leader: { name: '部落战神', cls: 'WARRIOR' },
+      playstyle: '团队副本',
+      ageSec: 70,
+      contacted: false,
+      classCounts: { WARRIOR: 7, MAGE: 6, PRIEST: 5, ROGUE: 5, SHAMAN: 4, HUNTER: 3, WARLOCK: 3, DRUID: 3 }
+    },
+    {
+      partyGUID: 'ony-02',
+      activities: [838],
+      note: '公会休闲黑龙团补外援，31=9各职业均收，带好披风和火抗药，YY听指挥轻松过',
+      numMembers: 31,
+      leader: { name: '奥格大祭司', cls: 'PRIEST' },
+      playstyle: '团队副本',
+      ageSec: 235,
+      contacted: true,
+      classCounts: { WARRIOR: 5, MAGE: 5, PRIEST: 4, ROGUE: 5, SHAMAN: 4, HUNTER: 3, WARLOCK: 3, DRUID: 2 }
+    },
+    {
+      partyGUID: 'ony-03',
+      activities: [838],
+      note: '黑龙Roll团，25=15来T来奶来暴力DPS，一需多贪，进组发成就或装等',
+      numMembers: 25,
+      leader: { name: '霜火老祖', cls: 'MAGE' },
+      playstyle: '团队副本',
+      ageSec: 410,
+      contacted: false,
+      classCounts: { WARRIOR: 4, MAGE: 5, PRIEST: 3, ROGUE: 4, SHAMAN: 3, HUNTER: 2, WARLOCK: 2, DRUID: 2 }
+    },
+
+    // --- 海加尔峰 (839, 20人团本) ---
+    {
+      partyGUID: 'hyjal-01',
+      activities: [839],
+      note: '海山20人晚间固定团补3人，来奶萨、奶牧和一名强力术士，要求药剂合剂齐全',
+      numMembers: 17,
+      leader: { name: '世界之树守望', cls: 'DRUID' },
+      playstyle: '团队副本',
+      ageSec: 120,
+      contacted: false,
+      classCounts: { WARRIOR: 3, MAGE: 3, PRIEST: 2, ROGUE: 2, SHAMAN: 2, HUNTER: 2, WARLOCK: 2, DRUID: 1 }
+    },
+    {
+      partyGUID: 'hyjal-02',
+      activities: [839],
+      note: '海山教学平推团，14=6各职业欢迎，指挥耐心不喷人，20:00准时开打',
+      numMembers: 14,
+      leader: { name: '雷霆震击', cls: 'SHAMAN' },
+      playstyle: '团队副本',
+      ageSec: 360,
+      contacted: false,
+      classCounts: { WARRIOR: 2, MAGE: 2, PRIEST: 2, ROGUE: 2, SHAMAN: 2, HUNTER: 1, WARLOCK: 2, DRUID: 1 }
+    },
+
+    // --- 深穴 (840, 10人团本: 同为10人但按团本展示！PRD 5.2) ---
+    {
+      partyGUID: 'pit-01',
+      activities: [840],
+      note: '深穴10人速推，8=2来一个副T和一个治疗，熟练工半小时收工，不纠结',
+      numMembers: 8,
+      leader: { name: '深渊行者', cls: 'WARLOCK' },
+      playstyle: '团队副本',
+      ageSec: 88,
+      contacted: false,
+      classCounts: { WARRIOR: 1, MAGE: 2, PRIEST: 1, ROGUE: 1, SHAMAN: 1, HUNTER: 1, WARLOCK: 1 }
+    },
+    {
+      partyGUID: 'pit-02',
+      activities: [840],
+      note: '深穴开荒练习团，6=4来奶和输出，氛围轻松，带好基础药水即可',
+      numMembers: 6,
+      leader: { name: '古尔丹之影', cls: 'PRIEST' },
+      playstyle: '团队副本',
+      ageSec: 275,
+      contacted: false,
+      classCounts: { WARRIOR: 1, MAGE: 1, PRIEST: 1, ROGUE: 1, DRUID: 1, HUNTER: 1 }
+    }
+  ];
+
+  // Extra simulated incoming listing on first manual refresh
+  const REFRESH_CANDIDATE = {
+    partyGUID: 'lbrs-new-10',
+    activities: [812],
+    note: '刚开组！黑下全通顺带打乌洛克，3=2来强力治疗和法师，自带传送门更佳',
+    numMembers: 3,
+    roles: { TANK: 1, HEALER: 0, DPS: 2 },
+    leader: { name: '战歌老兵', cls: 'WARRIOR' },
+    playstyle: '任务',
+    ageSec: 8,
+    contacted: false,
+    justAdded: true,
+    members: [
+      { name: '战歌老兵', cls: 'WARRIOR', level: 60, role: 'TANK', isLeader: true },
+      { name: '暗影步法', cls: 'ROGUE', level: 60, role: 'DPS' },
+      { name: '猎豹守护', cls: 'HUNTER', level: 60, role: 'DPS' }
+    ]
+  };
+
+  // === Application State ===
+  const state = {
+    selectedActivityId: 812, // Default: 黑石塔下层
+    keyword: '',
+    sortMode: 'age', // 'age' (newest first) | 'slots' (fewest remaining slots first)
+    showSolo: false,
+    autoRefresh: false,
+    autoIntervalSec: 15,
+    secondsSinceUpdate: 12,
+    isClosed: false,
+    hasInjectedNew: false
+  };
+
+  // === DOM References ===
+  const addonFrame = document.getElementById('addonFrame');
+  const minimapLauncher = document.getElementById('minimapLauncher');
+  const statusTime = document.getElementById('statusTime');
+  const autoToggle = document.getElementById('autoToggle');
+  const autoLabel = document.getElementById('autoLabel');
+  const autoInterval = document.getElementById('autoInterval');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const closeBtn = document.getElementById('closeBtn');
+  const dungeonSelect = document.getElementById('dungeonSelect');
+  const dungeonTrigger = document.getElementById('dungeonTrigger');
+  const dungeonTriggerText = document.getElementById('dungeonTriggerText');
+  const dungeonMenu = document.getElementById('dungeonMenu');
+  const searchInput = document.getElementById('searchInput');
+  const searchClear = document.getElementById('searchClear');
+  const soloToggle = document.getElementById('soloToggle');
+  const soloBox = document.getElementById('soloBox');
+  const sortSizeBtn = document.getElementById('sortSizeBtn');
+  const sortIndicator = document.getElementById('sortIndicator');
+  const listViewport = document.getElementById('listViewport');
+  const footerSummary = document.getElementById('footerSummary');
+  const footerSortHint = document.getElementById('footerSortHint');
+  const detailTooltip = document.getElementById('detailTooltip');
+  const toastEl = document.getElementById('toast');
+
+  let autoTimerId = null;
+  let toastTimerId = null;
+  let hoveredPartyGUID = null;
+
+  // === Utilities ===
+  function escapeHTML(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatAge(sec) {
+    if (sec < 60) return `${Math.max(1, Math.floor(sec))} 秒前发布`;
+    const mins = Math.floor(sec / 60);
+    if (mins < 60) return `${mins} 分钟前发布`;
+    return `${Math.floor(mins / 60)} 小时前发布`;
+  }
+
+  function formatUpdateTime(sec) {
+    if (sec < 5) return '刚刚更新';
+    if (sec < 60) return `${sec} 秒前更新`;
+    return `${Math.floor(sec / 60)} 分钟前更新`;
+  }
+
+  // PRD 3.3: Space-separated plain-text multi-keyword matching (case-insensitive for Latin, literal symbols)
+  function parseKeywords(raw) {
+    return raw.trim().split(/\s+/).filter(Boolean);
+  }
+
+  function matchesKeywords(note, keywords) {
+    if (!keywords.length) return true;
+    const lowerNote = (note || '').toLowerCase();
+    return keywords.every(kw => lowerNote.includes(kw.toLowerCase()));
+  }
+
+  function highlightNote(note, keywords) {
+    if (!note) return '无招募说明';
+    if (!keywords.length) return escapeHTML(note);
+
+    const lowerNote = note.toLowerCase();
+    const ranges = [];
+    for (const kw of keywords) {
+      const lowerKw = kw.toLowerCase();
+      let idx = 0;
+      while ((idx = lowerNote.indexOf(lowerKw, idx)) !== -1) {
+        ranges.push([idx, idx + lowerKw.length]);
+        idx += lowerKw.length;
+      }
+    }
+    if (!ranges.length) return escapeHTML(note);
+
+    // Merge overlapping intervals
+    ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    const merged = [ranges[0]];
+    for (let i = 1; i < ranges.length; i++) {
+      const prev = merged[merged.length - 1];
+      if (ranges[i][0] <= prev[1]) {
+        prev[1] = Math.max(prev[1], ranges[i][1]);
+      } else {
+        merged.push(ranges[i]);
+      }
+    }
+
+    let html = '';
+    let cursor = 0;
+    for (const [start, end] of merged) {
+      if (start > cursor) html += escapeHTML(note.slice(cursor, start));
+      html += `<mark class="hl">${escapeHTML(note.slice(start, end))}</mark>`;
+      cursor = end;
+    }
+    if (cursor < note.length) html += escapeHTML(note.slice(cursor));
+    return html;
+  }
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimerId);
+    toastTimerId = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+
+  // === Render Dropdown Menu (Official Full Names Only, Grouped) ===
+  function renderDungeonMenu() {
+    const dungeons = ACTIVITIES.filter(a => a.type === 'dungeon');
+    const raids = ACTIVITIES.filter(a => a.type === 'raid');
+
+    const renderGroup = (label, items) => `
+      <div class="menu-group-label">${label}</div>
+      ${items.map(act => `
+        <button type="button" class="menu-item ${state.selectedActivityId === act.id ? 'selected' : ''}" data-act-id="${act.id}" role="option" aria-selected="${state.selectedActivityId === act.id}">
+          <span>${escapeHTML(act.fullName)}</span>
+          <span class="menu-item-meta">${act.maxPlayers}人 · ${act.levelText}</span>
+        </button>
+      `).join('')}
+    `;
+
+    dungeonMenu.innerHTML =
+      renderGroup('地下城', dungeons) +
+      renderGroup('团队副本', raids) +
+      `<div class="menu-clear-wrap"><button type="button" class="menu-clear" data-act-clear="1">清空副本选择</button></div>`;
+
+    const cur = ACT_BY_ID[state.selectedActivityId];
+    if (cur) {
+      dungeonTriggerText.textContent = cur.fullName;
+      dungeonTriggerText.classList.remove('placeholder');
+    } else {
+      dungeonTriggerText.textContent = '选择副本...';
+      dungeonTriggerText.classList.add('placeholder');
+    }
+  }
+
+  // === Render Single Row HTML ===
+  function renderRowHTML(party, displayActId, keywords) {
+    const act = ACT_BY_ID[displayActId] || ACT_BY_ID[party.activities[0]];
+    const isRaid = act.type === 'raid';
+    const extraCount = Math.max(0, party.activities.length - 1);
+    const clsInfo = CLASS_META[party.leader.cls] || { name: '未知', color: 'var(--text-secondary)' };
+
+    // Capacity & Roles
+    let sizeHTML = '';
+    if (party.unknownMax) {
+      sizeHTML = `<span class="size-ratio unknown-cap">${party.numMembers}人</span>`;
+    } else {
+      const cap = act.maxPlayers;
+      const slotsLeft = cap - party.numMembers;
+      const almostClass = slotsLeft === 1 ? 'almost-full' : '';
+      sizeHTML = `<span class="size-ratio ${almostClass}">${party.numMembers}<span class="size-sep">/</span>${cap}</span>`;
+    }
+
+    let rolesHTML = '';
+    if (!isRaid && party.roles) {
+      const r = party.roles;
+      rolesHTML = `
+        <span class="roles-inline" aria-label="坦克${r.TANK} 治疗${r.HEALER} 输出${r.DPS}">
+          <span class="role-chip ${r.TANK ? 'tank' : 'zero'}">${ROLE_ICONS.TANK}<span>${r.TANK}</span></span>
+          <span class="role-chip ${r.HEALER ? 'heal' : 'zero'}">${ROLE_ICONS.HEALER}<span>${r.HEALER}</span></span>
+          <span class="role-chip ${r.DPS ? 'dps' : 'zero'}">${ROLE_ICONS.DPS}<span>${r.DPS}</span></span>
+        </span>
+      `;
+    } else if (isRaid) {
+      rolesHTML = `<span class="raid-note">团队</span>`;
+    }
+
+    // Whisper button
+    let actionHTML = '';
+    if (party.isCurrentParty) {
+      actionHTML = `<span class="whisper-btn self-tag">本队</span>`;
+    } else if (party.contacted) {
+      actionHTML = `<button type="button" class="whisper-btn contacted" data-whisper-guid="${party.partyGUID}">✓ 密语</button>`;
+    } else {
+      actionHTML = `<button type="button" class="whisper-btn" data-whisper-guid="${party.partyGUID}">密语</button>`;
+    }
+
+    const rowClasses = ['group-row', 'grid-row-layout'];
+    if (party.isCurrentParty) rowClasses.push('pinned');
+    if (party.justAdded) rowClasses.push('just-added');
+
+    return `
+      <div class="${rowClasses.join(' ')}" data-guid="${party.partyGUID}">
+        <div class="col-dungeon">
+          <div class="dungeon-line">
+            <span class="dungeon-short">${escapeHTML(act.shortName)}</span>
+            ${extraCount > 0 ? `<span class="extra-count">+${extraCount}</span>` : ''}
+          </div>
+          ${party.isCurrentParty ? `<span class="pinned-tag">当前队伍</span>` : ''}
+        </div>
+
+        <div class="col-note">
+          <div class="note-text ${party.note ? '' : 'empty'}">${highlightNote(party.note, party.isCurrentParty ? [] : keywords)}</div>
+        </div>
+
+        <div class="col-size">
+          ${sizeHTML}
+          ${rolesHTML}
+        </div>
+
+        <div class="col-leader">
+          <span class="leader-name" style="color:${clsInfo.color}">${escapeHTML(party.leader.name)}</span>
+        </div>
+
+        <div class="col-action">
+          ${actionHTML}
+        </div>
+      </div>
+    `;
+  }
+
+  // === Render Main List ===
+  function renderList() {
+    const keywords = parseKeywords(state.keyword);
+    searchClear.classList.toggle('visible', state.keyword.length > 0);
+
+    // Update Solo toggle visual
+    soloToggle.classList.toggle('active', state.showSolo);
+    soloToggle.setAttribute('aria-pressed', String(state.showSolo));
+    soloBox.innerHTML = state.showSolo
+      ? `<svg width="8" height="8" viewBox="0 0 12 12" fill="none"><path d="M2.2 6.2L4.8 8.8L9.8 3.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+      : '';
+
+    // Update Sort header
+    if (state.sortMode === 'slots') {
+      sortSizeBtn.classList.add('active');
+      sortIndicator.innerHTML = `<svg width="9" height="9" viewBox="0 0 12 12" fill="none"><path d="M6 2.5L9.5 7.5H2.5L6 2.5Z" fill="currentColor"/></svg>`;
+      footerSortHint.textContent = '按剩余空位优先 · 悬停查看队员详情';
+    } else {
+      sortSizeBtn.classList.remove('active');
+      sortIndicator.innerHTML = `<svg width="9" height="9" viewBox="0 0 12 12" fill="none" opacity="0.5"><path d="M6 2.5L8.6 5.4H3.4L6 2.5ZM6 9.5L3.4 6.6H8.6L6 9.5Z" fill="currentColor"/></svg>`;
+      footerSortHint.textContent = '默认最新优先 · 悬停查看队员详情';
+    }
+
+    // Pinned current party is always shown at top (PRD 5.1)
+    let html = renderRowHTML(PINNED_PARTY, PINNED_PARTY.activities[0], keywords);
+
+    // No dungeon selected
+    if (!state.selectedActivityId) {
+      html += `
+        <div class="empty-state">
+          <div class="empty-title">请先选择目标副本</div>
+          <div class="empty-sub">在左上角下拉菜单中选择地下城或团队副本，关闭菜单后自动搜索</div>
+        </div>
+      `;
+      listViewport.innerHTML = html;
+      footerSummary.textContent = '未选择副本 · 当前队伍已置顶';
+      return;
+    }
+
+    const curAct = ACT_BY_ID[state.selectedActivityId];
+
+    // Filter normal listings by selected activity & capacity (PRD 5.1 & 5.4)
+    const activityPool = LISTINGS.filter(p => {
+      if (!p.activities.includes(state.selectedActivityId)) return false;
+      if (!p.unknownMax && p.numMembers >= curAct.maxPlayers) return false; // Hide full for selected dungeon
+      return true;
+    });
+
+    const hiddenSoloCount = state.showSolo ? 0 : activityPool.filter(p => p.numMembers === 1).length;
+
+    const visible = activityPool.filter(p => {
+      if (!state.showSolo && p.numMembers === 1) return false;
+      return matchesKeywords(p.note, keywords);
+    });
+
+    // Sort (PRD 5.3 & 5.4)
+    visible.sort((a, b) => {
+      if (state.sortMode === 'slots') {
+        const aUnknown = Boolean(a.unknownMax);
+        const bUnknown = Boolean(b.unknownMax);
+        if (aUnknown !== bUnknown) return aUnknown ? 1 : -1;
+        if (!aUnknown && !bUnknown) {
+          const aLeft = curAct.maxPlayers - a.numMembers;
+          const bLeft = curAct.maxPlayers - b.numMembers;
+          if (aLeft !== bLeft) return aLeft - bLeft;
+        }
+        return a.ageSec - b.ageSec;
+      }
+      return a.ageSec - b.ageSec;
+    });
+
+    if (visible.length === 0) {
+      const hasKeyword = keywords.length > 0;
+      html += `
+        <div class="empty-state">
+          <div class="empty-title">${hasKeyword ? '没有匹配当前关键词的招募说明' : `暂无 ${escapeHTML(curAct.fullName)} 的可用队伍`}</div>
+          <div class="empty-sub">${hasKeyword ? '关键词仅匹配招募说明原文，可尝试减少关键词或切换副本' : (hiddenSoloCount > 0 ? `当前已隐藏 ${hiddenSoloCount} 条单人挂牌` : '稍后可点击右上角刷新重新查询')}</div>
+          ${hasKeyword ? `<button type="button" class="empty-action" id="inlineClearSearch">清空关键词</button>` : ''}
+        </div>
+      `;
+    } else {
+      html += visible.map(p => renderRowHTML(p, state.selectedActivityId, keywords)).join('');
+    }
+
+    listViewport.innerHTML = html;
+
+    const soloHint = hiddenSoloCount > 0 ? ` · 已隐藏 ${hiddenSoloCount} 条单人` : '';
+    const kwHint = keywords.length > 0 ? `（关键词筛选）` : '';
+    footerSummary.textContent = `显示 ${visible.length} 支队伍${kwHint}${soloHint}`;
+
+    const inlineClear = document.getElementById('inlineClearSearch');
+    if (inlineClear) {
+      inlineClear.addEventListener('click', () => {
+        state.keyword = '';
+        searchInput.value = '';
+        renderList();
+        searchInput.focus();
+      });
+    }
+  }
+
+  // === Hover Tooltip Rendering (PRD 5.2) ===
+  function findPartyByGUID(guid) {
+    if (guid === PINNED_PARTY.partyGUID) return PINNED_PARTY;
+    return LISTINGS.find(p => p.partyGUID === guid);
+  }
+
+  function buildTooltipHTML(party) {
+    const primaryActId = party.isCurrentParty
+      ? party.activities[0]
+      : (state.selectedActivityId || party.activities[0]);
+    const act = ACT_BY_ID[primaryActId] || ACT_BY_ID[party.activities[0]];
+    const isRaid = act.type === 'raid';
+    const keywords = party.isCurrentParty ? [] : parseKeywords(state.keyword);
+    const capText = party.unknownMax ? `${party.numMembers}人（上限未知）` : `${party.numMembers}/${act.maxPlayers}`;
+
+    // Activities list
+    const actsHTML = party.activities.map(id => {
+      const a = ACT_BY_ID[id];
+      const isCur = id === primaryActId;
+      return `<span class="tip-act-tag ${isCur ? 'current' : ''}">${escapeHTML(a ? a.fullName : String(id))}</span>`;
+    }).join('');
+
+    // Members vs Raid Class Breakdown
+    let rosterSection = '';
+    if (isRaid && party.classCounts) {
+      const entries = Object.entries(party.classCounts).sort((a, b) => b[1] - a[1]);
+      rosterSection = `
+        <div class="tip-section-title">职业构成（共 ${party.numMembers} 人）</div>
+        <div class="tip-raid-grid">
+          ${entries.map(([cls, count]) => {
+            const c = CLASS_META[cls] || { name: cls, color: '#ccc' };
+            return `
+              <div class="tip-raid-item">
+                <span class="tip-raid-left">
+                  <span class="tip-class-dot" style="background:${c.color}"></span>
+                  <span style="color:${c.color}">${c.name}</span>
+                </span>
+                <span class="tip-raid-count">× ${count}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else if (party.members) {
+      rosterSection = `
+        <div class="tip-section-title">队员列表（${capText}）</div>
+        <div class="tip-members">
+          ${party.members.map(m => {
+            const c = CLASS_META[m.cls] || { name: m.cls, color: '#ccc' };
+            const roleClass = m.role === 'TANK' ? 'tank' : (m.role === 'HEALER' ? 'heal' : 'dps');
+            return `
+              <div class="tip-member-row">
+                <span class="tip-member-role role-chip ${roleClass}">${ROLE_ICONS[m.role] || ''}</span>
+                <span class="tip-member-class" style="color:${c.color}">${c.name}</span>
+                <span class="tip-member-lvl">${m.level}级</span>
+                <span class="tip-member-name">${escapeHTML(m.name)}</span>
+                ${m.isLeader ? `<span class="tip-leader-badge">队长</span>` : `<span></span>`}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="tip-head">
+        <span class="tip-title">${escapeHTML(act.fullName)}</span>
+        <span class="tip-age">${formatAge(party.ageSec)}</span>
+      </div>
+      <div class="tip-meta">
+        <span>${escapeHTML(party.playstyle || '常规')}</span>
+        <span class="tip-meta-dot"></span>
+        <span>${capText}</span>
+        ${party.isCurrentParty ? `<span class="tip-meta-dot"></span><span style="color:var(--accent)">当前队伍</span>` : ''}
+      </div>
+      ${party.contacted ? `<div class="tip-contacted"><span>✓</span><span>已联系过该队长</span></div>` : ''}
+      <div class="tip-note ${party.note ? '' : 'empty'}">${highlightNote(party.note, keywords)}</div>
+      ${party.activities.length > 1 ? `
+        <div class="tip-section-title">全部报名活动（${party.activities.length} 项）</div>
+        <div class="tip-activities">${actsHTML}</div>
+      ` : ''}
+      ${rosterSection}
+    `;
+  }
+
+  function positionTooltip(rowEl, clientX) {
+    const rect = rowEl.getBoundingClientRect();
+    const tipRect = detailTooltip.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 10;
+
+    // Prefer aligning near cursor horizontally, clamped cleanly inside viewport
+    let left = Math.min(Math.max(clientX - 40, margin), vw - tipRect.width - margin);
+    // Prefer below row; flip above if overflowing bottom
+    let top = rect.bottom + 6;
+    if (top + tipRect.height > vh - margin) {
+      top = Math.max(margin, rect.top - tipRect.height - 6);
+    }
+
+    detailTooltip.style.left = `${Math.round(left)}px`;
+    detailTooltip.style.top = `${Math.round(top)}px`;
+  }
+
+  function hideTooltip() {
+    hoveredPartyGUID = null;
+    detailTooltip.classList.remove('visible');
+  }
+
+  // === Simulated Refresh ===
+  function performRefresh(isAuto = false) {
+    if (!state.selectedActivityId) {
+      showToast('请先选择目标副本');
+      return;
+    }
+
+    const scrollTop = listViewport.scrollTop;
+    refreshBtn.classList.remove('spinning');
+    void refreshBtn.offsetWidth;
+    refreshBtn.classList.add('spinning');
+
+    // Clear previous justAdded tags
+    LISTINGS.forEach(p => { p.justAdded = false; });
+
+    // On first refresh in 黑下, inject one realistic new listing to demonstrate PRD 4.2
+    if (!state.hasInjectedNew && state.selectedActivityId === 812) {
+      LISTINGS.unshift({ ...REFRESH_CANDIDATE });
+      state.hasInjectedNew = true;
+    }
+
+    state.secondsSinceUpdate = 0;
+    statusTime.textContent = formatUpdateTime(0);
+    renderList();
+    listViewport.scrollTop = scrollTop; // Preserve reading position
+
+    if (!isAuto) {
+      const act = ACT_BY_ID[state.selectedActivityId];
+      showToast(`已刷新 ${act.fullName}`);
+    }
+  }
+
+  function restartAutoRefreshTimer() {
+    clearInterval(autoTimerId);
+    autoTimerId = null;
+    if (state.autoRefresh && !state.isClosed) {
+      autoTimerId = setInterval(() => {
+        performRefresh(true);
+      }, state.autoIntervalSec * 1000);
+    }
+  }
+
+  // === Event Listeners ===
+
+  // Dropdown open/close
+  dungeonTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = dungeonSelect.classList.toggle('open');
+    dungeonTrigger.setAttribute('aria-expanded', String(isOpen));
+    hideTooltip();
+  });
+
+  dungeonMenu.addEventListener('click', (e) => {
+    const clearBtn = e.target.closest('[data-act-clear]');
+    if (clearBtn) {
+      state.selectedActivityId = null;
+      state.keyword = '';
+      searchInput.value = '';
+      dungeonSelect.classList.remove('open');
+      dungeonTrigger.setAttribute('aria-expanded', 'false');
+      renderDungeonMenu();
+      renderList();
+      return;
+    }
+
+    const item = e.target.closest('[data-act-id]');
+    if (!item) return;
+    const nextId = Number(item.dataset.actId);
+    dungeonSelect.classList.remove('open');
+    dungeonTrigger.setAttribute('aria-expanded', 'false');
+
+    // PRD 3.2: Re-selecting same dungeon does not re-search or clear keyword
+    if (nextId === state.selectedActivityId) return;
+
+    // Switching dungeon clears keyword, preserves sort mode, auto-searches
+    state.selectedActivityId = nextId;
+    state.keyword = '';
+    searchInput.value = '';
+    state.secondsSinceUpdate = 0;
+    statusTime.textContent = formatUpdateTime(0);
+    renderDungeonMenu();
+    renderList();
+    listViewport.scrollTop = 0;
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!dungeonSelect.contains(e.target)) {
+      dungeonSelect.classList.remove('open');
+      dungeonTrigger.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  // Keyword Search (real-time local filter)
+  searchInput.addEventListener('input', () => {
+    state.keyword = searchInput.value;
+    renderList();
+  });
+
+  searchClear.addEventListener('click', () => {
+    state.keyword = '';
+    searchInput.value = '';
+    renderList();
+    searchInput.focus();
+  });
+
+  // Solo toggle (local re-filter, no re-search)
+  soloToggle.addEventListener('click', () => {
+    state.showSolo = !state.showSolo;
+    renderList();
+  });
+
+  // Size Header Sort Toggle (PRD 5.3: 2-state toggle)
+  sortSizeBtn.addEventListener('click', () => {
+    state.sortMode = state.sortMode === 'age' ? 'slots' : 'age';
+    renderList();
+  });
+
+  // Manual Refresh
+  refreshBtn.addEventListener('click', () => performRefresh(false));
+
+  // Auto Refresh toggle & interval
+  autoToggle.addEventListener('click', () => {
+    state.autoRefresh = !state.autoRefresh;
+    autoToggle.classList.toggle('active', state.autoRefresh);
+    autoToggle.setAttribute('aria-pressed', String(state.autoRefresh));
+    autoLabel.textContent = state.autoRefresh ? '自动开' : '自动关';
+    restartAutoRefreshTimer();
+    showToast(state.autoRefresh ? `已开启自动刷新（每 ${state.autoIntervalSec} 秒）` : '已关闭自动刷新');
+  });
+
+  autoInterval.addEventListener('change', () => {
+    state.autoIntervalSec = Number(autoInterval.value);
+    restartAutoRefreshTimer();
+    if (state.autoRefresh) {
+      showToast(`自动刷新间隔已调整为 ${state.autoIntervalSec} 秒`);
+    }
+  });
+
+  // Close & Reopen (PRD 3.1 & 7: stops auto-refresh while closed, preserves session state)
+  closeBtn.addEventListener('click', () => {
+    state.isClosed = true;
+    hideTooltip();
+    addonFrame.style.display = 'none';
+    minimapLauncher.style.display = 'inline-flex';
+    restartAutoRefreshTimer();
+  });
+
+  minimapLauncher.addEventListener('click', () => {
+    state.isClosed = false;
+    minimapLauncher.style.display = 'none';
+    addonFrame.style.display = 'block';
+    restartAutoRefreshTimer();
+  });
+
+  // List Hover Tooltip & Whisper Click Delegation
+  listViewport.addEventListener('mouseover', (e) => {
+    const row = e.target.closest('.group-row');
+    if (!row) return;
+    const guid = row.dataset.guid;
+    if (guid === hoveredPartyGUID) return;
+    const party = findPartyByGUID(guid);
+    if (!party) return;
+
+    hoveredPartyGUID = guid;
+    detailTooltip.innerHTML = buildTooltipHTML(party);
+    detailTooltip.classList.add('visible');
+    positionTooltip(row, e.clientX);
+  });
+
+  listViewport.addEventListener('mousemove', (e) => {
+    if (!hoveredPartyGUID) return;
+    const row = e.target.closest('.group-row');
+    if (row && row.dataset.guid === hoveredPartyGUID) {
+      positionTooltip(row, e.clientX);
+    }
+  });
+
+  listViewport.addEventListener('mouseleave', () => {
+    hideTooltip();
+  });
+
+  listViewport.addEventListener('scroll', () => {
+    hideTooltip();
+  });
+
+  listViewport.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-whisper-guid]');
+    if (!btn) return;
+    const guid = btn.dataset.whisperGuid;
+    const party = findPartyByGUID(guid);
+    if (!party || party.isCurrentParty) return;
+
+    // Preview only. The addon hands the recipient to WoW's native chat.
+    hideTooltip();
+    showToast(`游戏中将打开与「${party.leader.name}」的原生私聊`);
+  });
+
+  // Live Relative Update Clock
+  setInterval(() => {
+    if (!state.selectedActivityId) return;
+    state.secondsSinceUpdate += 1;
+    statusTime.textContent = formatUpdateTime(state.secondsSinceUpdate);
+  }, 1000);
+
+  // Initial Render
+  renderDungeonMenu();
+  renderList();
+})();
+</script>
+</body>
+</html>
