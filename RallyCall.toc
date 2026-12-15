@@ -1,0 +1,12 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: RallyCall
+## Title-zhCN: 集结号 |cffc8a86bRallyCall|r
+## Notes: Browse official dungeon and raid listings. /rally
+## Notes-zhCN: 查找地下城与团队副本队伍。/rally
+## Version: 0.1.0-alpha.1
+## SavedVariables: RallyCallDB
+Model.lua
+Client.lua
+Panel.lua
+Main.lua

@@ -1,0 +1,225 @@
+local addon,R=...
+BINDING_HEADER_RALLYCALL="集结号"
+BINDING_NAME_RALLYCALL_TOGGLE="打开或关闭集结号"
+R.rows={}
+R.query=""
+local contacted={}
+local pending,dirty,queued,timeoutUntil
+local whisperTarget
+local epoch=0
+local frame=R.panel
+local function message(s)
+    R.message=s
+    R.status()
+end
+function RallyCall_Toggle()
+    if R.db then frame:SetShown(not frame:IsShown()) end
+end
+SLASH_RALLYCALL1="/rally"
+SlashCmdList.RALLYCALL=RallyCall_Toggle
+
+function R.contacted(row)
+    return row.leader and contacted[row.key]==row.leader
+end
+function R.tell(row)
+    if row.pinned or row.gone or not row.leader then return end
+    if not ChatFrameUtil or not ChatFrameUtil.SendTell then message("原生密语暂不可用"); return end
+    R.dismiss()
+    whisperTarget={key=row.key,leader=row.leader}
+    local ok=pcall(ChatFrameUtil.SendTell,row.leader)
+    if not ok then whisperTarget=nil; message("无法打开密语，请稍后重试") end
+end
+local function sent(name)
+    name=R.clean(name)
+    if type(name)~="string" or name=="" then return end
+    if whisperTarget and whisperTarget.leader==name then
+        contacted[whisperTarget.key]=name
+        whisperTarget=nil
+        R.draw()
+        return
+    end
+    local match
+    for _,r in ipairs(R.rows) do
+        if r.leader and (r.leader==name or (not name:find("-",1,true) and r.leader:match("^[^-]+")==name)) then
+            if match and match.leader~=r.leader then return end
+            match=r
+        end
+    end
+    if match then contacted[match.key]=match.leader; R.draw() end
+end
+
+local function schedule()
+    R.nextRefresh=R.auto and R.selected and GetTime()+R.db.delay or nil
+end
+function R.changeDelay()
+    R.db.delay=({[15]=30,[30]=60,[60]=15})[R.db.delay] or 15
+    schedule()
+    R.draw()
+end
+function R.toggleAuto()
+    R.auto=not R.auto
+    schedule()
+    R.draw()
+end
+
+local function snapshot()
+    local ok,rows=pcall(R.results,R.selected)
+    if not ok or not rows then return false end
+    local known={}
+    for _,r in ipairs(R.rows) do known[r.key]=r end
+    local stamp=GetTime()
+    for _,r in ipairs(rows) do
+        local prev=known[r.key]
+        if prev then
+            r.fresh=prev.fresh
+            if math.abs(prev.created-r.created)<2 then r.created=prev.created end
+        elseif R.updated then r.fresh=stamp end
+    end
+    R.rows=rows
+    R.draw()
+    return true
+end
+local function finish(errorText)
+    local req=pending
+    if not req then return end
+    pending=nil
+    if errorText and req.epoch~=epoch and not queued then return end
+    if errorText then
+        R.auto=false
+        queued=false
+        R.nextRefresh=nil
+        if req.epoch~=epoch then
+            message("上次请求未成功，请稍后刷新当前副本")
+        else
+            message(errorText.."，请稍后手动刷新")
+        end
+        R.draw()
+        return
+    end
+    if req.epoch~=epoch then
+        if queued and frame:IsShown() then
+            queued=false
+            local latest=epoch
+            C_Timer.After(0,function()
+                if epoch==latest and frame:IsShown() and not pending and R.selected then R.request() end
+            end)
+        end
+        return
+    end
+    if snapshot() then
+        R.updated=GetTime()
+        message("")
+    else
+        R.auto=false
+        R.nextRefresh=nil
+        message("结果不匹配或暂不可读，请重试")
+        R.draw()
+    end
+end
+
+function R.request()
+    if not frame:IsShown() then return end
+    if not R.selected then message("请先选择副本"); return end
+    if pending then
+        queued=pending.epoch~=epoch
+        return
+    end
+    if timeoutUntil and GetTime()<timeoutUntil then message("请稍后刷新");return end
+    if InCombatLockdown() then schedule();message("战斗中暂停搜索");return end
+    local a=R.selected
+    local req={epoch=epoch}
+    pending,queued,dirty=req,false,nil
+    message("搜索中…")
+    schedule()
+    local ok,result=pcall(C_LFGList.Search,a.category,0,0,nil,false,nil,{a.id})
+    if pending~=req then return end
+    if not ok or R.clean(result)==false then finish("搜索受限");return end
+    C_Timer.After(12,function()
+        if pending==req then
+            timeoutUntil=GetTime()+3
+            finish("搜索超时")
+        end
+    end)
+end
+function R.select(a)
+    R.dismiss()
+    if (R.selected and R.selected.id)==(a and a.id) then return end
+    epoch=epoch+1
+    R.selected,R.rows,R.updated,R.nextRefresh=a,{},nil,nil
+    queued,dirty=false,nil
+    R.clearQuery()
+    R.draw(true)
+    message(a and "等待搜索…" or "")
+    if a then R.request() end
+end
+local function invalidateMenu()
+    if frame:IsShown() then R.dismiss() end
+    if R.selected then
+        local ok,items=pcall(R.catalog)
+        if not ok or #items==0 then return end
+        for _,a in ipairs(items) do
+            if a.id==R.selected.id then R.selected=a;return end
+        end
+        R.select(nil)
+    end
+end
+local events=CreateFrame("Frame")
+for _,event in ipairs({"PLAYER_LOGIN","LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED",
+    "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_UPDATE_SEARCH_RESULTS","LFG_LIST_ACTIVE_ENTRY_UPDATE",
+    "GROUP_ROSTER_UPDATE","CHAT_MSG_WHISPER_INFORM","PLAYER_LEVEL_UP","CVAR_UPDATE","LFG_LIST_AVAILABILITY_UPDATE"}) do
+    events:RegisterEvent(event)
+end
+events:SetScript("OnEvent",function(_,event,first,second)
+    if event=="PLAYER_LOGIN" then
+        RallyCallDB=RallyCallDB or {}
+        R.db=RallyCallDB
+        R.db.delay=R.db.delay or 15
+        R.db.angle=R.db.angle or 2.5
+        R.initPanel()
+        print("|cffc8a86b集结号|r  输入 /rally 打开找队伍面板")
+    elseif not R.db then return
+    elseif event=="CHAT_MSG_WHISPER_INFORM" then sent(second)
+    elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then finish()
+    elseif event=="LFG_LIST_SEARCH_FAILED" then finish("搜索失败")
+    elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" or event=="LFG_LIST_UPDATE_SEARCH_RESULTS" then
+        if R.updated and not pending and frame:IsShown() then dirty=dirty or GetTime()+0.35 end
+    elseif event=="GROUP_ROSTER_UPDATE" or event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" then
+        if (event=="GROUP_ROSTER_UPDATE" and not IsInGroup()) or
+            (event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" and not C_LFGList.HasActiveEntryInfo()) then
+            for _,row in ipairs(R.rows) do
+                if row.own and (row.n>1 or event=="LFG_LIST_ACTIVE_ENTRY_UPDATE") then row.gone=true end
+            end
+        end
+        if frame:IsShown() then R.draw() end
+    elseif event=="PLAYER_LEVEL_UP" or event=="LFG_LIST_AVAILABILITY_UPDATE" or
+        (event=="CVAR_UPDATE" and R.clean(first)=="disableSuggestedLevelActivityFilter") then
+        C_Timer.After(0,invalidateMenu)
+    end
+end)
+frame:SetScript("OnHide",function()
+    R.dismiss()
+    R.nextRefresh,dirty,queued=nil,nil,false
+end)
+frame:SetScript("OnShow",function()
+    R.draw()
+    R.status()
+    schedule()
+end)
+local elapsed=0
+frame:SetScript("OnUpdate",function(_,dt)
+    elapsed=elapsed+dt
+    if elapsed<0.25 then return end
+    elapsed=0
+    local now=GetTime()
+    if dirty and now>=dirty and not pending then
+        dirty=nil
+        snapshot()
+    end
+    local redraw=false
+    for _,r in ipairs(R.rows) do
+        if r.fresh and now-r.fresh>4 then r.fresh=nil;redraw=true end
+    end
+    if redraw then R.draw() end
+    if R.nextRefresh and now>=R.nextRefresh and not pending then R.request() end
+    R.status()
+end)
