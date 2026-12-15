@@ -128,8 +128,58 @@ assert(R.contacted(R.rows[1]))
 R.toggleAuto(); local n=#requests
 advance(15);assert(#requests==n+1);fire(done);assert(R.contacted(R.rows[1]))
 RallyCall_Toggle();advance(50);assert(#requests==n+1)
-RallyCall_Toggle();R.request();advance(13)
-assert(not R.auto and #R.rows==1)
+RallyCall_Toggle();R.request()
+advance(18)
+info.comment="18秒后返回"
+fire(done)
+local slow=R.rows[1] and R.rows[1].comment==info.comment
+print("18s response",slow,R.message)
+local getInfo=C_LFGList.GetSearchResultInfo
+local getResults=C_LFGList.GetSearchResults
+C_LFGList.GetSearchResults=function() return 2,{11,12} end
+C_LFGList.GetSearchResultInfo=function(id) if id==11 then return getInfo() end end
+info.comment="部分结果可用"
+R.request();fire(done)
+local partial=R.rows[1] and R.rows[1].comment==info.comment
+print("partial result",partial,R.message)
+assert(slow and partial)
+C_LFGList.GetSearchResultInfo=getInfo
+C_LFGList.GetSearchResults=getResults
+advance(0.5)
+assert(R.message=="" and #R.rows==1)
+local stamp=R.updated
+R.request(); advance(29)
+assert(R.searchStart and R.updated==stamp)
+advance(1)
+assert(not R.auto and #R.rows==1 and R.updated==stamp and R.message:find("超时"))
+local before=#requests
+R.request()
+assert(#requests==before+1)
+result=838;fire(done)
+assert(R.searchStart and R.updated==stamp)
+result=812;fire(done)
+assert(not R.searchStart and R.updated==now)
+-- A temporarily unreadable result set gets a local re-read without another search.
+R.request()
+C_LFGList.GetSearchResultInfo=function() return nil end
+fire(done)
+assert(R.searchStart and #R.rows==1)
+C_LFGList.GetSearchResultInfo=getInfo
+advance(0.5)
+assert(not R.searchStart and R.updated==now and #requests==before+2)
+R.toggleAuto()
+R.request()
+local sent=#requests
+advance(18);fire(done);advance(1)
+assert(R.auto and #requests==sent)
+R.toggleAuto()
+for _,widget in ipairs(frames) do
+    if widget.text then
+        for _,glyph in ipairs({"↕","▾","✓"}) do
+            assert(not widget.text:find(glyph,1,true))
+        end
+    end
+end
 active={activityIDs={800},comment="自己的活动"}
 assert(#R.catalog()==4 and R.pin(a,R.rows).activity.id==800)
 R.draw()

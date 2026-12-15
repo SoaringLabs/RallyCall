@@ -73,7 +73,10 @@ end
 
 local function listing(id,a)
     local info=read(api.GetSearchResultInfo,id)
-    if not info or not contains(clean(info.activityIDs),a.id) then return end
+    if not info then return end
+    local ids=clean(info.activityIDs)
+    if not ids or #ids==0 then return end
+    if not contains(ids,a.id) then return nil,"foreign" end
     local guid=clean(info.partyGUID)
     local n=number(info.numMembers)
     if not guid or not n or n<1 then return end
@@ -102,13 +105,19 @@ end
 function R.results(a)
     local total,ids=api.GetSearchResults()
     if type(clean(ids))~="table" or (number(total) or 0)>0 and #ids==0 then return end
-    local rows={}
+    local rows,missing={},0
     for _,id in ipairs(ids) do
-        local row=listing(id,a)
-        if not row then return end -- Never replace a valid snapshot with a different activity.
-        rows[#rows+1]=row
+        local ok,row,reason=pcall(listing,id,a)
+        -- A different activity indicates another search owns the shared cache.
+        if reason=="foreign" then return nil,"foreign" end
+        if ok and row then
+            rows[#rows+1]=row
+        else
+            missing=missing+1
+        end
     end
-    return rows
+    if #rows==0 and missing>0 then return nil,"unavailable" end
+    return rows,missing
 end
 
 function R.pin(a,rows)

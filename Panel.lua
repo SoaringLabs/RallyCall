@@ -104,6 +104,9 @@ local function comp(row)
     end
     return stat("TANK","tank").." "..stat("HEALER","heal").." "..stat("DAMAGER","dps")
 end
+-- These controls use Blizzard textures rather than missing CJK font glyphs.
+local check="|TInterface\\Buttons\\UI-CheckBox-Check:16:16|t "
+local arrow="|A:common-dropdown-a-button:18:18|a"
 local function paint(b,row)
     b.row=row
     if not row then
@@ -121,7 +124,7 @@ local function paint(b,row)
     b.composition:SetText(comp(row))
     b.leader:SetText("|cff"..tint(row.class)..(row.leader or "—").."|r")
     local sent=R.contacted(row)
-    b.action.caption:SetText(current and "当前队伍" or sent and "✓ 密语" or "密语")
+    b.action.caption:SetText(current and "当前队伍" or sent and check.."密语" or "密语")
     b.action.caption:SetTextColor(rgb(current and gold or sent and green or muted))
     b.action:SetEnabled(not current and row.leader~=nil and row.leader~="")
     if GameTooltip:IsOwned(b) then tooltip(b) end
@@ -214,9 +217,9 @@ local function draw(reset)
         if not reset and anchor and display[i] and display[i].key==anchor.key then y=(i-1)*48+y%48 end
     end
     view:SetVerticalScroll(math.min(y,child:GetHeight()-432))
-    selector.caption:SetText((R.selected and R.selected.name or "选择副本").."   ▾")
-    sort.caption:SetText(R.bySlots and "人数 · 空位 ↑" or "人数 ↕")
-    solo.caption:SetText((R.db.solo and "✓ " or "").."显示单人")
+    selector.caption:SetText((R.selected and R.selected.name or "选择副本").." "..arrow)
+    sort.caption:SetText(R.bySlots and "空位优先" or "人数")
+    solo.caption:SetText((R.db.solo and check or "").."显示单人")
     auto.caption:SetText("自动刷新 "..(R.auto and "开" or "关"))
     interval.caption:SetText(R.db.delay.." 秒")
     local msg=R.selected and ("显示 "..#display.." 条") or "请选择一个副本"
@@ -226,7 +229,8 @@ end
 R.draw=draw
 function R.status()
     local age=R.updated and ("   "..math.floor(GetTime()-R.updated).." 秒前更新") or ""
-    status:SetText((R.message or "")..age)
+    local progress=R.searchStart and (" "..math.floor(GetTime()-R.searchStart).." 秒") or ""
+    status:SetText((R.message or "")..progress..age)
 end
 local menu=box(body,nil,12,80,260,342,"40382a")
 menu:SetFrameStrata("FULLSCREEN_DIALOG")

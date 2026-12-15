@@ -4,7 +4,8 @@ BINDING_NAME_RALLYCALL_TOGGLE="打开或关闭集结号"
 R.rows={}
 R.query=""
 local contacted={}
-local pending,dirty,queued,timeoutUntil
+local pending,dirty,queued
+local SEARCH_TIMEOUT=30
 local whisperTarget
 local epoch=0
 local frame=R.panel
@@ -62,9 +63,10 @@ function R.toggleAuto()
     R.draw()
 end
 
-local function snapshot()
-    local ok,rows=pcall(R.results,R.selected)
-    if not ok or not rows then return false end
+local function snapshot(completed)
+    local ok,rows,missing=pcall(R.results,R.selected)
+    if not ok or not rows then return false,missing end
+    if not completed and #rows==0 then return false end
     local known={}
     for _,r in ipairs(R.rows) do known[r.key]=r end
     local stamp=GetTime()
@@ -76,13 +78,27 @@ local function snapshot()
         elseif R.updated then r.fresh=stamp end
     end
     R.rows=rows
+    if completed then R.updated=stamp end
     R.draw()
-    return true
+    return true,missing
 end
 local function finish(errorText)
     local req=pending
     if not req then return end
-    pending=nil
+    local success,detail
+    if not errorText and req.epoch==epoch then
+        success,detail=snapshot(true)
+        -- A late response for a previous dungeon must not consume our request.
+        if not success and detail=="foreign" then return end
+        if not success and not req.recheck then
+            req.recheck=true
+            C_Timer.After(0.5,function()
+                if pending==req then finish() end
+            end)
+            return
+        end
+    end
+    pending,R.searchStart=nil,nil
     if errorText and req.epoch~=epoch and not queued then return end
     if errorText then
         R.auto=false
@@ -106,9 +122,10 @@ local function finish(errorText)
         end
         return
     end
-    if snapshot() then
-        R.updated=GetTime()
-        message("")
+    if success then
+        if R.nextRefresh and GetTime()+1>=R.nextRefresh then schedule() end
+        message(detail>0 and ("暂缺 "..detail.." 条") or "")
+        if detail>0 then dirty=GetTime()+0.5 end
     else
         R.auto=false
         R.nextRefresh=nil
@@ -124,20 +141,19 @@ function R.request()
         queued=pending.epoch~=epoch
         return
     end
-    if timeoutUntil and GetTime()<timeoutUntil then message("请稍后刷新");return end
     if InCombatLockdown() then schedule();message("战斗中暂停搜索");return end
     local a=R.selected
     local req={epoch=epoch}
     pending,queued,dirty=req,false,nil
+    R.searchStart=GetTime()
     message("搜索中…")
     schedule()
     local ok,result=pcall(C_LFGList.Search,a.category,0,0,nil,false,nil,{a.id})
     if pending~=req then return end
     if not ok or R.clean(result)==false then finish("搜索受限");return end
-    C_Timer.After(12,function()
+    C_Timer.After(SEARCH_TIMEOUT,function()
         if pending==req then
-            timeoutUntil=GetTime()+3
-            finish("搜索超时")
+            finish("搜索超时（"..SEARCH_TIMEOUT.." 秒）")
         end
     end)
 end
@@ -213,7 +229,10 @@ frame:SetScript("OnUpdate",function(_,dt)
     local now=GetTime()
     if dirty and now>=dirty and not pending then
         dirty=nil
-        snapshot()
+        local ok,missing=snapshot(false)
+        if ok and R.message:find("^暂缺") then
+            message(missing>0 and ("暂缺 "..missing.." 条") or "")
+        end
     end
     local redraw=false
     for _,r in ipairs(R.rows) do
