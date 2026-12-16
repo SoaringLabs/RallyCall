@@ -4,7 +4,7 @@ local DS = R.DS
 local PANEL_W = 940
 local ROW_H = DS.size.rowHeight
 local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 28, 9 * ROW_H, 34
-local FILTER_H = 40
+local FILTER_H = 32
 local PANEL_H = TITLE_H + FILTER_H + HEAD_H + LIST_H + FOOTER_H + 2
 local BODY_W, BODY_H = PANEL_W - 2, PANEL_H - 2
 local LIST_Y = TITLE_H + FILTER_H + HEAD_H
@@ -488,24 +488,16 @@ local toolbar = DS.createSurface(body, {
     x=0, y=TITLE_H, w=BODY_W, h=FILTER_H, bg="bgToolbar",
 })
 DS.addDivider(toolbar, "HORIZONTAL", { color="borderSubtle" })
-local controls = DS.createSurface(toolbar, {x=0, y=0, w=610, h=FILTER_H})
-DS.createText(controls, {x=14, y=0, w=68, h=FILTER_H, style="control", text="队伍配置", color="textSecondary"})
+local controls = DS.createSurface(toolbar, {x=0, y=0, w=490, h=FILTER_H})
+DS.createText(controls, {x=14, y=0, w=62, h=FILTER_H, style="caption", text="队伍配置", color="textSecondary"})
 
 local function addRoleGroup(x, role, label)
     local icon = controls:CreateTexture(nil, "ARTWORK")
     icon:SetAtlas(DS.media.roleAtlas[role], false)
-    icon:SetSize(20, 20)
+    icon:SetSize(18, 18)
     icon:SetPoint("LEFT", controls, "LEFT", x, 0)
-    local function showHint(button)
-        tip:Begin(button, {minWidth=240})
-        tip:AddTitle(label .. "登记人数")
-        tip:AddLine("无为 0 人，有为至少 1 人。未知仅在不限时显示。", "textSecondary")
-        tip:AddLine("实际需求以招募说明为准。", "textSecondary")
-        tip:Finish()
-    end
     roleGroups[role] = DS.createSlidingSegments(controls, {
-        x=x+27, y=4, width=72, h=32, labels={"不限", "无"..label, "有"..label},
-        onEnter=showHint, onLeave=function(b) tip:HideFor(b) end,
+        x=x+24, y=4, width=56, h=DS.size.controlSm, labels={"不限", "无"..label, "有"..label},
         onSelect=function(index)
             local choice = roleChoices[index]
             if filters[role] == choice then filters[role] = nil
@@ -514,14 +506,14 @@ local function addRoleGroup(x, role, label)
         end,
     })
 end
-addRoleGroup(90, "TANK", "坦克")
-addRoleGroup(357, "HEALER", "治疗")
+addRoleGroup(80, "TANK", "坦克")
+addRoleGroup(292, "HEALER", "治疗")
 local function clearFilters()
     filters = {}
     R.draw(true)
 end
 local resetFilters = DS.createButton(toolbar, {
-    x=620, y=8, w=68, h=24, label="重置", icon="close", variant="ghost", onClick=clearFilters,
+    x=498, y=4, w=64, h=24, label="重置", icon="close", variant="ghost", onClick=clearFilters,
 })
 local paused = DS.createText(toolbar, {
     x=14, y=0, w=460, h=FILTER_H, style="caption", color="textMuted",
