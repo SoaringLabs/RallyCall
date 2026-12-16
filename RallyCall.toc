@@ -4,8 +4,11 @@
 ## Title-zhCN: 集结号 |cffc8a86bRallyCall|r
 ## Notes: Browse official dungeon and raid listings. /rally
 ## Notes-zhCN: 查找地下城与团队副本队伍。/rally
-## Version: 0.1.0-alpha.2
+## Author: SoaringLabs
+## X-License: MIT
+## Version: 0.1.0-alpha.21
 ## SavedVariables: RallyCallDB
+DesignSystem.lua
 Model.lua
 Client.lua
 Panel.lua

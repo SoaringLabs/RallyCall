@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 toc = root / "RallyCall.toc"
 lines = toc.read_text().splitlines()
 version = next(line.split(": ", 1)[1] for line in lines if line.startswith("## Version: "))
-files = [toc, root / "Bindings.xml"]
+files = [toc, root / "Bindings.xml", root / "Refresh.tga", root / "RallyCall.tga", root / "LICENSE"]
 ET.parse(files[1])
 for line in lines:
     if line.endswith(".lua"):

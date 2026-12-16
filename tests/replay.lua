@@ -5,6 +5,7 @@ setfenv(file,env)
 file()
 local db=env.ForeverLFGProbeDB
 local R={}
+assert(loadfile("DesignSystem.lua"))("RallyCall",R)
 assert(loadfile("Model.lua"))("RallyCall",R)
 local cases,count=0,0
 for _,log in ipairs({db.log,db.round2,db.round3}) do
@@ -21,16 +22,27 @@ for _,log in ipairs({db.log,db.round2,db.round3}) do
                 if not item.error then
                     local key=tostring(item.party or i)
                     local n=item.numMembers
-                    if not seen[key] and not item.isDelisted and n>1 and (not max or n<max) then
+                    if not seen[key] and not item.isDelisted and n>=1 and (not max or n<max) then
                         expected=expected+1
                         seen[key]=true
                     end
                     rows[#rows+1]={activity=a,n=n,key=key,created=-item.age,comment="",gone=item.isDelisted}
                 end
             end
-            local visible=R.visible(rows,nil,{},"",true)
+            local visible=R.visible(rows,nil,"latest")
             assert(#visible==expected)
-            for i=2,#visible do assert(visible[i-1].free<=visible[i].free) end
+            for _,mode in ipairs({"latest","asc","desc"}) do
+                local sorted=R.visible(rows,nil,mode)
+                for i=2,#sorted do
+                    local a,b=sorted[i-1],sorted[i]
+                    if a.n==1 then assert(b.n==1) end
+                    if (a.n==1)==(b.n==1) then
+                        if mode=="desc" and a.n~=b.n then assert(a.n>b.n)
+                        elseif mode=="asc" and a.n~=b.n then assert(a.n<b.n)
+                        else assert(a.created>=b.created) end
+                    end
+                end
+            end
             cases=cases+1
             count=count+#rows
         end

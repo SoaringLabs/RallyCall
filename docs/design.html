@@ -145,19 +145,6 @@
     letter-spacing: 0.04em;
   }
 
-  .title-sep {
-    width: 1px;
-    height: 11px;
-    background: rgba(240, 228, 204, 0.12);
-    margin: 0 2px;
-  }
-
-  .status-time {
-    font-size: 11.5px;
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-
   .title-right {
     display: flex;
     align-items: center;
@@ -486,50 +473,6 @@
     background: rgba(255, 255, 255, 0.06);
   }
 
-  /* Solo Toggle */
-  .solo-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 9px;
-    border-radius: 3px;
-    border: 1px solid var(--border-input);
-    background: rgba(0, 0, 0, 0.18);
-    color: var(--text-muted);
-    font-size: 11.5px;
-    font-family: inherit;
-    cursor: pointer;
-    user-select: none;
-    flex-shrink: 0;
-    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-  }
-  .solo-toggle:hover {
-    color: var(--text-secondary);
-    border-color: rgba(220, 206, 180, 0.22);
-  }
-  .solo-toggle.active {
-    border-color: rgba(200, 168, 107, 0.36);
-    background: rgba(200, 168, 107, 0.09);
-    color: #e2d5bc;
-  }
-
-  .solo-box {
-    width: 11px;
-    height: 11px;
-    border-radius: 2px;
-    border: 1px solid rgba(220, 206, 180, 0.28);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background 0.15s ease, border-color 0.15s ease;
-  }
-  .solo-toggle.active .solo-box {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: #191816;
-  }
-
   /* Column Header */
   .grid-row-layout {
     display: grid;
@@ -669,14 +612,14 @@
     gap: 4px;
     max-width: 100%;
   }
-  .dungeon-short {
+  .dungeon-name {
     font-size: 12px;
     color: #aba396;
-    white-space: nowrap;
+    white-space: normal;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .group-row:hover .dungeon-short {
+  .group-row:hover .dungeon-name {
     color: #ccc4b6;
   }
   .extra-count {
@@ -1146,8 +1089,6 @@
         <circle cx="8" cy="8" r="2" fill="currentColor" fill-opacity="0.85"/>
       </svg>
       <span class="addon-title">集结号</span>
-      <span class="title-sep"></span>
-      <span class="status-time" id="statusTime">12 秒前更新</span>
     </div>
 
     <div class="title-right">
@@ -1210,10 +1151,7 @@
       </button>
     </div>
 
-    <button type="button" class="solo-toggle" id="soloToggle" aria-pressed="false" title="默认隐藏单人挂牌，切换后立即生效">
-      <span class="solo-box" id="soloBox"></span>
-      <span>显示单人</span>
-    </button>
+
   </div>
 
   <!-- Table Header -->
@@ -1235,7 +1173,7 @@
 
   <!-- Subtle Footer -->
   <footer class="footer-bar">
-    <span id="footerSummary">显示 9 支队伍 · 已隐藏 2 条单人</span>
+    <span id="footerSummary">显示 11 支队伍</span>
     <span id="footerSortHint">默认最新优先 · 悬停查看队员详情</span>
   </footer>
 
@@ -1257,17 +1195,17 @@
   // === Official Dungeon & Raid Catalog (PRD 3.2 & 5.2) ===
   const ACTIVITIES = [
     // 地下城（按等级降序）
-    { id: 813, fullName: '黑石塔上层', shortName: '黑上', type: 'dungeon', maxPlayers: 10, levelText: '58-60' },
-    { id: 814, fullName: '通灵学院', shortName: '通灵', type: 'dungeon', maxPlayers: 5, levelText: '58-60' },
-    { id: 815, fullName: '斯坦索姆（主门）', shortName: '斯坦正门', type: 'dungeon', maxPlayers: 5, levelText: '58-60' },
-    { id: 816, fullName: '斯坦索姆（仆从入口）', shortName: '斯坦后门', type: 'dungeon', maxPlayers: 5, levelText: '58-60' },
-    { id: 812, fullName: '黑石塔下层', shortName: '黑下', type: 'dungeon', maxPlayers: 5, levelText: '55-60' },
-    { id: 817, fullName: '厄运之槌（东）', shortName: '厄运东', type: 'dungeon', maxPlayers: 5, levelText: '55-58' },
-    { id: 818, fullName: '黑石深渊', shortName: '深渊', type: 'dungeon', maxPlayers: 5, levelText: '52-60' },
+    { id: 813, fullName: '黑石塔上层', type: 'dungeon', maxPlayers: 10, levelText: '58-60' },
+    { id: 814, fullName: '通灵学院', type: 'dungeon', maxPlayers: 5, levelText: '58-60' },
+    { id: 815, fullName: '斯坦索姆（主门）', type: 'dungeon', maxPlayers: 5, levelText: '58-60' },
+    { id: 816, fullName: '斯坦索姆（仆从入口）', type: 'dungeon', maxPlayers: 5, levelText: '58-60' },
+    { id: 812, fullName: '黑石塔下层', type: 'dungeon', maxPlayers: 5, levelText: '55-60' },
+    { id: 817, fullName: '厄运之槌（东）', type: 'dungeon', maxPlayers: 5, levelText: '55-58' },
+    { id: 818, fullName: '黑石深渊', type: 'dungeon', maxPlayers: 5, levelText: '52-60' },
     // 团队副本（按等级降序）
-    { id: 839, fullName: '海加尔峰', shortName: '海山', type: 'raid', maxPlayers: 20, levelText: '60' },
-    { id: 838, fullName: '奥妮克希亚的巢穴', shortName: '黑龙', type: 'raid', maxPlayers: 40, levelText: '60' },
-    { id: 840, fullName: '深穴', shortName: '深穴', type: 'raid', maxPlayers: 10, levelText: '60' }
+    { id: 839, fullName: '海加尔峰', type: 'raid', maxPlayers: 20, levelText: '60' },
+    { id: 838, fullName: '奥妮克希亚的巢穴', type: 'raid', maxPlayers: 40, levelText: '60' },
+    { id: 840, fullName: '深穴', type: 'raid', maxPlayers: 10, levelText: '60' }
   ];
 
   const ACT_BY_ID = Object.fromEntries(ACTIVITIES.map(a => [a.id, a]));
@@ -1458,7 +1396,7 @@
         { name: '恶魔低语', cls: 'WARLOCK', level: 60, role: 'DPS' }
       ]
     },
-    // Solo listings in 黑下 (hidden by default per PRD 5.1)
+    // Solo listings in 黑下 (listed after groups per PRD 5.1)
     {
       partyGUID: 'lbrs-solo-1',
       activities: [812],
@@ -1799,10 +1737,8 @@
     selectedActivityId: 812, // Default: 黑石塔下层
     keyword: '',
     sortMode: 'age', // 'age' (newest first) | 'slots' (fewest remaining slots first)
-    showSolo: false,
     autoRefresh: false,
     autoIntervalSec: 15,
-    secondsSinceUpdate: 12,
     isClosed: false,
     hasInjectedNew: false
   };
@@ -1810,7 +1746,6 @@
   // === DOM References ===
   const addonFrame = document.getElementById('addonFrame');
   const minimapLauncher = document.getElementById('minimapLauncher');
-  const statusTime = document.getElementById('statusTime');
   const autoToggle = document.getElementById('autoToggle');
   const autoLabel = document.getElementById('autoLabel');
   const autoInterval = document.getElementById('autoInterval');
@@ -1822,8 +1757,6 @@
   const dungeonMenu = document.getElementById('dungeonMenu');
   const searchInput = document.getElementById('searchInput');
   const searchClear = document.getElementById('searchClear');
-  const soloToggle = document.getElementById('soloToggle');
-  const soloBox = document.getElementById('soloBox');
   const sortSizeBtn = document.getElementById('sortSizeBtn');
   const sortIndicator = document.getElementById('sortIndicator');
   const listViewport = document.getElementById('listViewport');
@@ -1850,12 +1783,6 @@
     const mins = Math.floor(sec / 60);
     if (mins < 60) return `${mins} 分钟前发布`;
     return `${Math.floor(mins / 60)} 小时前发布`;
-  }
-
-  function formatUpdateTime(sec) {
-    if (sec < 5) return '刚刚更新';
-    if (sec < 60) return `${sec} 秒前更新`;
-    return `${Math.floor(sec / 60)} 分钟前更新`;
   }
 
   // PRD 3.3: Space-separated plain-text multi-keyword matching (case-insensitive for Latin, literal symbols)
@@ -1995,7 +1922,7 @@
       <div class="${rowClasses.join(' ')}" data-guid="${party.partyGUID}">
         <div class="col-dungeon">
           <div class="dungeon-line">
-            <span class="dungeon-short">${escapeHTML(act.shortName)}</span>
+            <span class="dungeon-name">${escapeHTML(act.fullName)}</span>
             ${extraCount > 0 ? `<span class="extra-count">+${extraCount}</span>` : ''}
           </div>
           ${party.isCurrentParty ? `<span class="pinned-tag">当前队伍</span>` : ''}
@@ -2025,13 +1952,6 @@
   function renderList() {
     const keywords = parseKeywords(state.keyword);
     searchClear.classList.toggle('visible', state.keyword.length > 0);
-
-    // Update Solo toggle visual
-    soloToggle.classList.toggle('active', state.showSolo);
-    soloToggle.setAttribute('aria-pressed', String(state.showSolo));
-    soloBox.innerHTML = state.showSolo
-      ? `<svg width="8" height="8" viewBox="0 0 12 12" fill="none"><path d="M2.2 6.2L4.8 8.8L9.8 3.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-      : '';
 
     // Update Sort header
     if (state.sortMode === 'slots') {
@@ -2069,15 +1989,14 @@
       return true;
     });
 
-    const hiddenSoloCount = state.showSolo ? 0 : activityPool.filter(p => p.numMembers === 1).length;
 
     const visible = activityPool.filter(p => {
-      if (!state.showSolo && p.numMembers === 1) return false;
       return matchesKeywords(p.note, keywords);
     });
 
     // Sort (PRD 5.3 & 5.4)
     visible.sort((a, b) => {
+      if ((a.numMembers === 1) !== (b.numMembers === 1)) return a.numMembers === 1 ? 1 : -1;
       if (state.sortMode === 'slots') {
         const aUnknown = Boolean(a.unknownMax);
         const bUnknown = Boolean(b.unknownMax);
@@ -2097,7 +2016,7 @@
       html += `
         <div class="empty-state">
           <div class="empty-title">${hasKeyword ? '没有匹配当前关键词的招募说明' : `暂无 ${escapeHTML(curAct.fullName)} 的可用队伍`}</div>
-          <div class="empty-sub">${hasKeyword ? '关键词仅匹配招募说明原文，可尝试减少关键词或切换副本' : (hiddenSoloCount > 0 ? `当前已隐藏 ${hiddenSoloCount} 条单人挂牌` : '稍后可点击右上角刷新重新查询')}</div>
+          <div class="empty-sub">${hasKeyword ? '关键词仅匹配招募说明原文，可尝试减少关键词或切换副本' : '稍后可点击右上角刷新重新查询'}</div>
           ${hasKeyword ? `<button type="button" class="empty-action" id="inlineClearSearch">清空关键词</button>` : ''}
         </div>
       `;
@@ -2107,9 +2026,8 @@
 
     listViewport.innerHTML = html;
 
-    const soloHint = hiddenSoloCount > 0 ? ` · 已隐藏 ${hiddenSoloCount} 条单人` : '';
     const kwHint = keywords.length > 0 ? `（关键词筛选）` : '';
-    footerSummary.textContent = `显示 ${visible.length} 支队伍${kwHint}${soloHint}`;
+    footerSummary.textContent = `显示 ${visible.length} 支队伍${kwHint}`;
 
     const inlineClear = document.getElementById('inlineClearSearch');
     if (inlineClear) {
@@ -2252,8 +2170,6 @@
       state.hasInjectedNew = true;
     }
 
-    state.secondsSinceUpdate = 0;
-    statusTime.textContent = formatUpdateTime(0);
     renderList();
     listViewport.scrollTop = scrollTop; // Preserve reading position
 
@@ -2309,8 +2225,6 @@
     state.selectedActivityId = nextId;
     state.keyword = '';
     searchInput.value = '';
-    state.secondsSinceUpdate = 0;
-    statusTime.textContent = formatUpdateTime(0);
     renderDungeonMenu();
     renderList();
     listViewport.scrollTop = 0;
@@ -2334,12 +2248,6 @@
     searchInput.value = '';
     renderList();
     searchInput.focus();
-  });
-
-  // Solo toggle (local re-filter, no re-search)
-  soloToggle.addEventListener('click', () => {
-    state.showSolo = !state.showSolo;
-    renderList();
   });
 
   // Size Header Sort Toggle (PRD 5.3: 2-state toggle)
@@ -2427,13 +2335,6 @@
     hideTooltip();
     showToast(`游戏中将打开与「${party.leader.name}」的原生私聊`);
   });
-
-  // Live Relative Update Clock
-  setInterval(() => {
-    if (!state.selectedActivityId) return;
-    state.secondsSinceUpdate += 1;
-    statusTime.textContent = formatUpdateTime(state.secondsSinceUpdate);
-  }, 1000);
 
   // Initial Render
   renderDungeonMenu();

@@ -2,12 +2,8 @@
 local root=(arg[1] or ".").."/"
 local R={}
 local function loadPart(name) assert(loadfile(root..name..".lua"))("RallyCall",R) end
+loadPart("DesignSystem")
 loadPart("Model")
-local words=R.tokens("  任务   来t 4=1 + [ ")
-assert(#words==5 and R.highlight("[来T+ 4=1 任务",words):find("来T",1,true))
-assert(not R.highlight("来T任务",words))
-assert(R.highlight("来T",R.tokens("来t"))=="|cfff7cf79来T|r")
-assert(R.highlight("abc",R.tokens("ab bc"))=="|cfff7cf79abc|r")
 local function row(key,n,max,age)
     return {key=key,n=n,activity={max=max},created=-age,comment="任务"}
 end
@@ -18,11 +14,11 @@ local function keys(visible)
     for _,r in ipairs(visible) do ids[#ids+1]=r.key end
     return table.concat(ids," ")
 end
-assert(keys(R.visible(rows,nil,{},"",true))=="four three old unknown")
-assert(keys(R.visible(rows,nil,{},"",false))=="unknown three old four")
-assert(keys(R.visible(rows,rows[3],{},"奶",false))=="full")
-assert(keys(R.visible(rows,nil,{solo=true},"任务",true))=="four three old solo unknown")
-print("PASS filters, plain-text highlighting, priority, capacity and sorting")
+assert(keys(R.visible(rows,nil,"latest"))=="unknown three old four solo")
+assert(keys(R.visible(rows,nil,"desc"))=="unknown four three old solo")
+assert(keys(R.visible(rows,nil,"asc"))=="three old unknown four solo")
+assert(keys(R.visible(rows,rows[3],"asc"))=="full three old unknown four solo")
+print("PASS newest, both member orders, pinned and single listings")
 
 local now,timers,requests,frames=0,{},{},{}
 function GetTime() return now end
@@ -34,9 +30,20 @@ local function advance(dt)
     end
     if R.panel:IsShown() then R.panel.OnUpdate(R.panel,dt) end
 end
+local function animate(dt)
+    for _,f in ipairs(frames) do
+        if f~=R.panel and f.OnUpdate and f:IsShown() then f:OnUpdate(dt) end
+    end
+end
 local methods={}
+function methods:GetAlpha() return self.alpha or 1 end
+function methods:SetAlpha(v) assert(v>=0 and v<=1);self.alpha=v end
+function methods:HookScript(k,hook)
+    local old=self[k]
+    self[k]=function(...) old(...);hook(...) end
+end
 for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStrata SetFrameLevel
-    SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetWordWrap SetFont SetFontObject
+    SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
     SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag
     SetAutoFocus SetMaxLetters ClearFocus SetNormalTexture SetHighlightTexture SetScrollChild
     RegisterEvent AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
@@ -46,7 +53,29 @@ function methods:SetText(v) self.text=v; if self.OnTextChanged then self:OnTextC
 function methods:GetText() return self.text end
 function methods:SetScript(k,f) self[k]=f end
 function methods:GetFrameLevel() return 2 end
-function methods:GetWidth() return 160 end
+function methods:SetJustifyH(align) self.align=align end
+function methods:SetFont(_,size) self.fontSize=size end
+function methods:SetColorTexture(r,g,b,a) self.fill=table.concat({r,g,b,a},",") end
+function methods:SetPoint(...) self.point={...} end
+function methods:ClearAllPoints() self.point=nil end
+function methods:SetSize(w,h) self.w,self.h=w,h end
+function methods:SetWidth(w) self.w=w end
+function methods:GetWidth() return self.w or 160 end
+function methods:GetStringWidth() return #(self.text or "")*5 end
+function methods:GetStringHeight() return 15 end
+function methods:GetEffectiveScale() return 1 end
+function methods:GetLeft() return self.left or 10 end
+function methods:GetRight() return self:GetLeft()+self:GetWidth() end
+function methods:GetTop() return self.top or 500 end
+function methods:GetBottom() return self:GetTop()-self:GetHeight() end
+function methods:GetParent() return self.parent end
+function methods:SetThickness(v) assert(v>0); self.thickness=v end
+function methods:SetStartPoint(...) self.startPoint={...} end
+function methods:SetEndPoint(...) self.endPoint={...} end
+function methods:SetAtlas(atlas) self.atlas=atlas end
+function methods:SetRotation(angle) self.rotation=angle end
+function methods:SetVertexColor(r,g,b,a) self.tint={r,g,b,a} end
+function methods:SetTexture(path) self.texture=path end
 function methods:SetHeight(h) self.h=h end
 function methods:GetHeight() return self.h or 432 end
 function methods:IsOwned() return false end
@@ -56,15 +85,17 @@ function methods:Hide() self.shown=false;if self.OnHide then self:OnHide() end e
 function methods:Show() self.shown=true;if self.OnShow then self:OnShow() end end
 function methods:SetShown(v) if v then self:Show() else self:Hide() end end
 function methods:IsShown() return self.shown end
-function CreateFrame(kind)
-    local o=setmetatable({kind=kind},{__index=methods})
+function CreateFrame(kind,name,parent)
+    local o=setmetatable({kind=kind,parent=parent},{__index=methods})
     frames[#frames+1]=o
     return o
 end
-function methods:CreateTexture() return CreateFrame("Texture") end
-function methods:CreateFontString() return CreateFrame("Font") end
+function methods:CreateLine() return CreateFrame("Line",nil,self) end
+function methods:CreateTexture() return CreateFrame("Texture",nil,self) end
+function methods:CreateFontString() return CreateFrame("Font",nil,self) end
 UISpecialFrames,SlashCmdList,RAID_CLASS_COLORS,LOCALIZED_CLASS_NAMES_MALE={},{},{},{MAGE="法师"}
 Minimap,UIParent,GameTooltip=CreateFrame(),CreateFrame(),CreateFrame()
+UIParent:SetSize(1440,900)
 local active
 function IsInGroup() return active~=nil end
 function UnitLevel() return 60 end
@@ -81,7 +112,7 @@ local result=812
 local info={leaderName="大橘-一区",numMembers=4,partyGUID="team1",age=41,comment="来T，任务",isDelisted=false}
 C_LFGList={
     GetAvailableActivities=function(cat) return cat==2 and {812,797,800} or {838} end,
-    GetActivityInfoTable=function(id) return {categoryID=id==838 and 114 or 2,fullName="副本"..id,
+    GetActivityInfoTable=function(id) return {categoryID=id==838 and 114 or 2,fullName=id==812 and "黑石塔下层" or "副本"..id,
         maxNumPlayers=id==838 and 40 or 5,minLevelSuggestion=10,maxLevelSuggestion=id==800 and 30 or 60} end,
     Search=function(cat,_,_,_,_,_,ids)
         assert(#ids==1)
@@ -94,21 +125,80 @@ C_LFGList={
     GetActiveEntryInfo=function() return active end,
     HasActiveEntryInfo=function() return active~=nil end,
 }
-loadPart("Client")
-loadPart("Panel")
-loadPart("Main")
+-- Load UI modules in the same order as the game, including the shared design system.
+for line in io.lines(root.."RallyCall.toc") do
+    local name=line:match("^([%w_]+)%.lua%s*$")
+    if name and name~="Model" and name~="DesignSystem" then loadPart(name) end
+end
+local function hasText(fragment)
+    for _,widget in ipairs(frames) do
+        if type(widget.text)=="string" and widget.text:find(fragment,1,true) then return true end
+    end
+    return false
+end
+local function checkArtwork()
+    for _,w in ipairs(frames) do
+        local value=(w.text or "").." "..(w.texture or "")
+        for _,asset in ipairs({"common-dropdown-a-button","UI-CheckBox-Check","INV_Misc_Horn_01"}) do
+            assert(not value:find(asset,1,true),"unexpected stock control artwork: "..asset)
+        end
+        assert(w.text~="×","draw close and clear icons independently of the font")
+    end
+end
 local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
 local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
 fire("PLAYER_LOGIN")
 RallyCall_Toggle()
-assert(#requests==0 and R.panel:IsShown())
+assert(#requests==0 and R.panel:IsShown() and R.sortMode=="latest" and not hasText("显示单人"))
+checkArtwork()
+local logoSizes={}
+for _,w in ipairs(frames) do
+    if w.texture==R.DS.media.logo then
+        assert(w:GetWidth()==w:GetHeight() and w.point[1]=="CENTER")
+        logoSizes[w:GetWidth()]=true
+    end
+end
+assert(logoSizes[18] and logoSizes[24], "title and minimap must use the same logo")
+local selector
+for _,w in ipairs(frames) do if w.chevron then selector=w end end
+local arrow,clear=selector.chevron,selector.clearBtn
+local function checkSelector(direction)
+    assert(arrow._direction==direction)
+    for _,part in ipairs({arrow,clear}) do
+        assert(part.point[1]=="RIGHT" and part.point[2]==selector and part.point[3]=="RIGHT" and part.point[5]==0)
+    end
+    assert(clear.icon.point[1]=="CENTER" and clear.icon.point[5]==0)
+    local line=arrow._lines[1].line
+    assert((line.endPoint[4]>line.startPoint[4])==(direction=="up"))
+end
+checkSelector("down")
+assert(not clear:IsShown())
+selector:OnClick()
+checkSelector("up")
+local menu
+for _,w in ipairs(frames) do
+    assert(w.kind~="EditBox")
+    if w.OnShow and w~=R.panel and w:GetAlpha()==0 then menu=w end
+end
+assert(menu)
+local startY=menu.point[5]
+animate(0.06)
+assert(menu:GetAlpha()>0 and menu:GetAlpha()<1)
+R.dismiss()
+checkSelector("down")
+local allocated=#frames
 R.menu()
+animate(0.2)
+assert(menu:GetAlpha()==1 and menu.point[5]==startY-4)
+assert(#frames==allocated, "reopening the same menu must reuse its controls")
 local catalog=R.catalog()
 assert(#catalog==3)
 local a,b,c=catalog[2],catalog[1],catalog[3]
 assert(a.id==812 and c.id==838)
 R.select(a); R.select(b); R.select(c)
+assert(clear:IsShown())
+checkSelector("down")
 assert(#requests==1)
 fire(done);advance(0)
 assert(#requests==2 and requests[2]==838 and #R.rows==0)
@@ -116,22 +206,213 @@ result=838;fire(done)
 assert(#R.rows==1 and R.rows[1].activity.raid and #R.rows[1].members==4)
 R.request();fire("LFG_LIST_SEARCH_FAILED","throttled")
 assert(#R.rows==1 and R.updated==0 and not R.auto)
-R.bySlots=true; R.query="任务"
-R.select(a);assert(not R.updated and #R.rows==0 and R.query=="" and R.bySlots)
+R.sortMode="desc"
+R.select(a);assert(not R.updated and #R.rows==0 and R.sortMode=="desc")
 result=812;fire(done)
-assert(R.rows[1].activity.short=="黑下")
-R.tell(R.rows[1]);assert(target=="大橘-一区" and not R.contacted(R.rows[1]))
+assert(R.rows[1].activity.name=="黑石塔下层")
+local original=info.comment
+info.comment="|Kt1295|k"
+local protected=R.results(a)
+assert(R.visible(protected,nil,"latest")[1].comment==info.comment)
+info.comment="|Tfake|t"
+assert(R.results(a)[1].comment=="｜Tfake｜t")
+info.comment=original
+local function findWidget(match)
+    for _,widget in ipairs(frames) do if match(widget) then return widget end end
+    error("expected widget missing")
+end
+assert(R.panel:GetWidth()==940 and hasText("团队"))
+local summary=findWidget(function(w) return w.text=="总共 1 条" end)
+local order=findWidget(function(w) return w.text=="人数多优先" end)
+local sort=findWidget(function(w) return w.caption and w.caption.text=="人数" end)
+assert(sort.down:IsShown() and not sort.up:IsShown() and sort.down:GetWidth()==7)
+sort:OnEnter()
+assert(R.DS.getTooltip():IsOwned(sort) and hasText("点击切换为人数从少到多"))
+sort:OnClick()
+assert(order.text=="人数少优先")
+assert(R.sortMode=="asc" and sort.up:IsShown() and not sort.down:IsShown())
+sort:OnClick()
+assert(order.text=="最新发布优先")
+assert(R.sortMode=="latest" and sort.up:IsShown() and sort.down:IsShown())
+sort:OnLeave()
+assert(not R.DS.getTooltip():IsShown())
+sort:OnClick()
+assert(R.sortMode=="desc")
+local action=findWidget(function(w) return w.caption and w.caption.text=="密语" and w.OnMouseDown end)
+local tip=R.DS.getTooltip()
+local owner=action:GetParent()
+assert(not action.icon:IsShown())
+assert(owner.number.fontSize==15 and owner.number.text=="4/5" and owner.note.fontSize==13)
+assert(owner.activity.text=="黑石塔下层")
+local originalNames=owner.row.names
+owner.row.names={"黑石塔下层","通灵学院","黑石塔上层"}
+R.draw()
+assert(owner.activity.text:find("黑石塔下层",1,true) and owner.activity.text:find("+2",1,true))
+owner.row.names=originalNames
+R.draw()
+assert(owner.activity.text=="黑石塔下层")
+local comp=owner.composition
+assert(comp:IsShown())
+for i,role in ipairs({"tank","heal","dps"}) do
+    local slot=comp.slots[i]
+    assert(slot.count.fontSize==14 and slot.count.text==(i==3 and "4" or "0"))
+    assert(slot.icon.atlas=="groupfinder-icon-role-large-"..role and slot.icon:GetWidth()==22)
+    assert(slot.count.align=="CENTER" and slot.icon.point[4]==slot.count.point[2]+slot.count:GetWidth()+1)
+end
+local first=owner.row
+do
+    local members, activity = first.members, first.activity
+    LOCALIZED_CLASS_NAMES_MALE.PALADIN="圣骑士"
+    LOCALIZED_CLASS_NAMES_MALE.PRIEST="牧师"
+    first.members={
+        {class="MAGE",role="DAMAGER",level=59,leader=true},
+        {class="PRIEST",role="HEALER",level=60},
+        {class="PALADIN",role="TANK",level=60},
+        {class="MAGE"},
+    }
+    owner:OnEnter()
+    local grid={}
+    for _,w in ipairs(frames) do
+        if w.parent==tip and w.cells and w:IsShown() then grid[#grid+1]=w end
+    end
+    assert(#grid==4 and grid[1].icon.atlas==R.DS.media.roleAtlas.TANK)
+    for i,label in ipairs({"坦克","治疗","输出","未分配"}) do
+        assert(grid[i].cells[1].text==label and grid[i].cells[3].align=="RIGHT")
+    end
+    assert(grid[3].cells[3].text=="59级" and grid[3].cells[4].text=="队长")
+    assert(not grid[4].icon:IsShown() and grid[4].cells[3].text=="?级")
+    local pooled=#frames
+    owner:OnLeave(); owner:OnEnter()
+    assert(#frames==pooled)
+    first.activity=c
+    owner:OnLeave(); owner:OnEnter()
+    assert(grid[1].cells[1].text:find("法师",1,true) and grid[1].cells[2].text=="2")
+    assert(grid[2].cells[3].text=="" and grid[2].cells[4].text=="")
+    assert(not grid[1].icon:IsShown() and not grid[3]:IsShown())
+    first.activity,first.members=activity,{}
+    owner:OnLeave(); owner:OnEnter()
+    assert(not grid[1]:IsShown())
+    first.members=members
+    owner:OnLeave()
+    print("PASS grouped roster, leader, missing data, raid counts and tooltip reuse")
+end
+local raid={}
+for k,v in pairs(first) do raid[k]=v end
+raid.activity,raid.n=c,36
+local teamHeader=findWidget(function(w) return w.text=="团队" end)
+local noteHeader=findWidget(function(w) return w.text=="说明" end)
+local dungeonWidth=owner.note:GetWidth()
+R.selected,R.rows=c,{}
+R.draw()
+assert(not teamHeader:IsShown() and noteHeader.point[2]==comp.point[2])
+R.rows={raid}
+R.draw()
+assert(owner.note.point[2]==noteHeader.point[2] and owner.note:GetWidth()==noteHeader:GetWidth())
+assert(owner.note:GetWidth()>dungeonWidth)
+assert(owner.number.text=="36/40" and not comp:IsShown())
+R.selected,R.rows=a,{first}
+R.draw()
+assert(teamHeader:IsShown() and owner.note:GetWidth()==dungeonWidth)
+assert(comp:IsShown() and owner.number.text=="4/5")
+local edge=0
+for _,cell in ipairs({owner.activity,owner.number,owner.leader,owner.composition,owner.note,action}) do
+    assert(cell.point[2]>=edge)
+    edge=cell.point[2]+cell:GetWidth()
+end
+assert(edge<=owner:GetWidth() and owner.note:GetWidth()>346)
+for text,cell in pairs({["副本"]=owner.activity,["队长"]=owner.leader,["团队"]=owner.composition,["说明"]=owner.note,["联系"]=action}) do
+    local header=findWidget(function(w) return w.text==text end)
+    assert(header.point[2]==cell.point[2])
+end
+assert(sort.point[2]+sort.caption.point[2]==owner.number.point[2])
+local function clickRow(w)
+    w:OnMouseDown("LeftButton")
+    w:OnClick("LeftButton")
+end
+clickRow(owner)
+animate(0.06)
+assert(owner.mask:GetAlpha()>0 and owner.mask:GetAlpha()<0.58)
+clickRow(owner); animate(0.2)
+assert(owner.mask:GetAlpha()==0)
+clickRow(owner); animate(0.2)
+local dark=owner.mask:GetAlpha()
+assert(dark>0.5)
+owner:OnEnter(); owner:OnLeave(); animate(0.2)
+assert(owner.mask:GetAlpha()==dark)
+local function copyRow(row)
+    local copy={}
+    for k,v in pairs(row) do copy[k]=v end
+    return copy
+end
+local originalRow=R.rows[1]
+local other=copyRow(originalRow)
+other.key,other.n,other.created="team2",2,originalRow.created+1
+R.rows={copyRow(originalRow),other}
+R.draw()
+assert(owner.mask:GetAlpha()==dark)
+owner:OnMouseDown("LeftButton")
+sort:OnClick()
+owner:OnClick("LeftButton")
+local second=findWidget(function(w) return w.row and w.row.key==originalRow.key and w.action end)
+assert(owner.row==other and owner.mask:GetAlpha()==0 and second.mask:GetAlpha()==dark)
+clickRow(owner); animate(0.2)
+assert(owner.mask:GetAlpha()==dark and second.mask:GetAlpha()==dark)
+clickRow(owner); animate(0.2)
+assert(owner.mask:GetAlpha()==0)
+R.rows={originalRow}
+sort:OnClick()
+assert(owner.mask:GetAlpha()==dark)
+action:OnEnter()
+assert(tip:IsOwned(owner) and tip.point[4]>owner:GetRight())
+action:OnLeave()
+assert(not tip:IsShown())
+owner.left,owner.top=600,50
+local beforeHover=#frames
+action:OnEnter()
+assert(tip.point[4]+tip:GetWidth()<=owner:GetLeft() and tip.point[5]>=tip:GetHeight())
+assert(#frames==beforeHover)
+action:OnMouseDown()
+action:OnClick()
+assert(not tip:IsShown(),"dismiss detail when opening private chat")
+action:OnLeave()
+assert(target=="大橘-一区" and not R.contacted(R.rows[1]) and owner.mask:GetAlpha()==dark)
 fire("CHAT_MSG_WHISPER_INFORM","hello","其他人")
 assert(not R.contacted(R.rows[1]))
 fire("CHAT_MSG_WHISPER_INFORM","hello","大橘-一区")
 assert(R.contacted(R.rows[1]))
+assert(action.icon:IsShown() and action.caption.text=="密语")
+checkArtwork()
+local beforeDraw=#frames
+R.draw(); R.draw()
+assert(#frames==beforeDraw,"redraw must reuse row icons")
+print("PASS six columns, typography, independent dimming and motion, reorder and independent whisper")
 R.toggleAuto(); local n=#requests
 advance(15);assert(#requests==n+1);fire(done);assert(R.contacted(R.rows[1]))
 RallyCall_Toggle();advance(50);assert(#requests==n+1)
-RallyCall_Toggle();R.request()
+RallyCall_Toggle()
+assert(not hasText("秒前更新"), "reopening must not show elapsed time since refresh")
+local refresh=findWidget(function(w) return w.caption and w.caption.text=="刷新" end)
+R.request()
+assert(refresh.caption.text=="搜索中" and refresh.icon:GetWidth()==14 and R.message=="")
+for _,w in ipairs(frames) do
+    assert(w==refresh.caption or not (w.text or ""):find("搜索中",1,true))
+end
+local spin=refresh.icon
+assert(spin.mask.texture==R.DS.media.refresh and spin.mask.tint and spin.OnUpdate)
+animate(0.1)
+local angle=spin.mask.rotation
+assert(angle<0)
+R.status()
+animate(0.1)
+assert(spin.mask.rotation<angle and refresh.caption.text=="搜索中")
 advance(18)
+assert(refresh.caption.text=="搜索中 18秒")
 info.comment="18秒后返回"
 fire(done)
+animate(0.1)
+assert(spin.OnUpdate and spin.mask.rotation~=0)
+animate(0.4)
+assert(not spin.OnUpdate and spin.mask.rotation==0 and refresh.caption.text=="刷新")
 local slow=R.rows[1] and R.rows[1].comment==info.comment
 print("18s response",slow,R.message)
 local getInfo=C_LFGList.GetSearchResultInfo
@@ -152,6 +433,10 @@ R.request(); advance(29)
 assert(R.searchStart and R.updated==stamp)
 advance(1)
 assert(not R.auto and #R.rows==1 and R.updated==stamp and R.message:find("超时"))
+assert(hasText("超时") and not hasText("秒前更新"))
+animate(0.5)
+assert(not spin.OnUpdate and spin.mask.rotation==0 and refresh.caption.text=="刷新")
+print("PASS refresh rotation, repeated status, completion and timeout")
 local before=#requests
 R.request()
 assert(#requests==before+1)
@@ -184,5 +469,8 @@ active={activityIDs={800},comment="自己的活动"}
 assert(#R.catalog()==4 and R.pin(a,R.rows).activity.id==800)
 R.draw()
 R.select(nil)
-assert(#R.rows==0 and R.selected==nil)
+assert(#R.rows==0 and R.selected==nil and summary.text=="总共 1 条") -- still pinned
+active=nil
+R.draw()
+assert(summary.text=="总共 0 条")
 print("PASS login, level filter, latest selection, refresh, whisper, pin, close and timeout")

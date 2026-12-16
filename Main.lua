@@ -2,7 +2,6 @@ local addon,R=...
 BINDING_HEADER_RALLYCALL="集结号"
 BINDING_NAME_RALLYCALL_TOGGLE="打开或关闭集结号"
 R.rows={}
-R.query=""
 local contacted={}
 local pending,dirty,queued
 local SEARCH_TIMEOUT=30
@@ -99,7 +98,7 @@ local function finish(errorText)
         end
     end
     pending,R.searchStart=nil,nil
-    if errorText and req.epoch~=epoch and not queued then return end
+    if errorText and req.epoch~=epoch and not queued then R.status(); return end
     if errorText then
         R.auto=false
         queued=false
@@ -113,6 +112,7 @@ local function finish(errorText)
         return
     end
     if req.epoch~=epoch then
+        R.status()
         if queued and frame:IsShown() then
             queued=false
             local latest=epoch
@@ -146,7 +146,7 @@ function R.request()
     local req={epoch=epoch}
     pending,queued,dirty=req,false,nil
     R.searchStart=GetTime()
-    message("搜索中…")
+    message("")
     schedule()
     local ok,result=pcall(C_LFGList.Search,a.category,0,0,nil,false,nil,{a.id})
     if pending~=req then return end
@@ -163,9 +163,8 @@ function R.select(a)
     epoch=epoch+1
     R.selected,R.rows,R.updated,R.nextRefresh=a,{},nil,nil
     queued,dirty=false,nil
-    R.clearQuery()
     R.draw(true)
-    message(a and "等待搜索…" or "")
+    message("")
     if a then R.request() end
 end
 local function invalidateMenu()
@@ -192,7 +191,7 @@ events:SetScript("OnEvent",function(_,event,first,second)
         R.db.delay=R.db.delay or 15
         R.db.angle=R.db.angle or 2.5
         R.initPanel()
-        print("|cffc8a86b集结号|r  输入 /rally 打开找队伍面板")
+        print(R.DS.colorize("集结号","accent").."  输入 /rally 打开找队伍面板")
     elseif not R.db then return
     elseif event=="CHAT_MSG_WHISPER_INFORM" then sent(second)
     elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then finish()
@@ -217,6 +216,7 @@ frame:SetScript("OnHide",function()
     R.nextRefresh,dirty,queued=nil,nil,false
 end)
 frame:SetScript("OnShow",function()
+    R.DS.appear(frame, "panel")
     R.draw()
     R.status()
     schedule()
@@ -240,5 +240,5 @@ frame:SetScript("OnUpdate",function(_,dt)
     end
     if redraw then R.draw() end
     if R.nextRefresh and now>=R.nextRefresh and not pending then R.request() end
-    R.status()
+    if R.searchStart then R.status() end
 end)

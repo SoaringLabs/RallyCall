@@ -67,7 +67,10 @@ local function base(a,info)
         if entry then names[#names+1]=entry.name end
     end
     local style=number(info.generalPlaystyle)
-    return {activity=a,names=names,comment=text(info.comment),members={},
+    -- Only pass intact native LFG tokens through to FontString. Escape ordinary markup.
+    local comment=clean(info.comment)
+    local native=type(comment)=="string" and comment:match("^|Kt%d+|k$")~=nil
+    return {activity=a,names=names,comment=native and comment or text(comment),members={},
         style=style and read(GetGeneralPlaystyleString,style),roles={}}
 end
 
