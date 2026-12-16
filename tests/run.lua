@@ -771,15 +771,26 @@ do
     assert(not button("查找玩家").OnClick and not button("创建队伍").OnClick)
     gear:OnClick()
     assert(drawer:IsShown() and hasText("test-version"))
+    -- Simulate a collector that re-parents icons and tracks only explicit Show/Hide calls.
+    local calls={}
+    mini.SetShown=function() error("collector cannot observe SetShown") end
+    mini.Show=function(self) calls[#calls+1]="show"; methods.Show(self) end
+    mini.Hide=function(self) calls[#calls+1]="hide"; methods.Hide(self) end
     button("显示小地图按钮"):OnClick()
     assert(not mini:IsShown() and R.db.showMinimap==false)
     button("显示小地图按钮"):OnClick()
-    assert(mini:IsShown())
+    assert(mini:IsShown() and table.concat(calls,",")=="hide,show")
+    local anchor=mini.point
+    mini.parent=CreateFrame("Frame")
     button("锁定窗口位置"):OnClick()
     assert(R.db.locked)
     R.db.x,R.db.y,R.db.angle=42,25,1
     button("重置界面位置"):OnClick()
     assert(not R.db.x and not R.db.y and R.db.angle==2.5)
+    assert(mini.point==anchor)
+    mini.parent=Minimap
+    button("重置界面位置"):OnClick()
+    assert(mini.point~=anchor and mini.point[2]==Minimap)
     button("60 秒"):OnClick()
     assert(R.db.delay==60)
     for _,w in ipairs(frames) do

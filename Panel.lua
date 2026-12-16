@@ -926,7 +926,10 @@ local function buildSettings()
         x=272, y=8, w=24, h=24, variant="ghost", icon="close", iconOnly=true,
         onClick=function() drawer:Hide() end,
     })
-    toggle(46, "显示小地图按钮", "showMinimap", true, function(show) mini:SetShown(show) end)
+    toggle(46, "显示小地图按钮", "showMinimap", true, function(show)
+        -- Minimap collectors hook Show/Hide to track the addon's visibility preference.
+        if show then mini:Show() else mini:Hide() end
+    end)
     toggle(80, "锁定窗口位置", "locked", false)
     DS.createButton(drawer, {
         x=16, y=114, w=280, h=26, label="重置界面位置",
@@ -1045,6 +1048,7 @@ function R.initPanel()
         name = "RallyCallMinimap",
     })
     positionMini = function()
+        if mini:GetParent() ~= Minimap then return end
         local r = Minimap:GetWidth() / 2 + 4
         mini:ClearAllPoints()
         mini:SetPoint("CENTER", Minimap, "CENTER", r * math.cos(R.db.angle), r * math.sin(R.db.angle))
