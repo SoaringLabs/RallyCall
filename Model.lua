@@ -7,7 +7,19 @@ end
 R.sortMode="latest"
 R.nextSort={latest="desc", desc="asc", asc="latest"}
 
-function R.visible(rows, pinned, mode)
+-- Only selected roles need a known registration count.
+local function matchesRoles(counts, filters)
+    local matches = true
+    for role, choice in pairs(filters) do
+        local n = counts and counts[role]
+        if n == nil then return false, true end
+        if (n > 0) ~= (choice == "has") then matches = false end
+    end
+    return matches
+end
+
+function R.visible(rows, pinned, mode, filters)
+    local stats = {total=0, matched=0, unknown=0}
     local out,seen={},{}
     local function add(row,own)
         if not row or row.gone or seen[row.key] then return end
@@ -15,6 +27,15 @@ function R.visible(rows, pinned, mode)
         if not own and cap and row.n>=cap then return end
         row.pinned=own
         seen[row.key]=true
+        if not own then
+            stats.total = stats.total + 1
+            if filters then
+                local match, unknown = matchesRoles(row.roles, filters)
+                if unknown then stats.unknown = stats.unknown + 1 end
+                if not match then return end
+            end
+            stats.matched = stats.matched + 1
+        end
         out[#out+1]=row
     end
     add(pinned,true)
@@ -27,5 +48,5 @@ function R.visible(rows, pinned, mode)
         if a.created~=b.created then return a.created>b.created end
         return a.key<b.key
     end)
-    return out
+    return out, stats
 end

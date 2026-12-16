@@ -4,9 +4,10 @@ local DS = R.DS
 local PANEL_W = 940
 local ROW_H = DS.size.rowHeight
 local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 28, 9 * ROW_H, 34
-local PANEL_H = TITLE_H + HEAD_H + LIST_H + FOOTER_H + 2
+local FILTER_H = 32
+local PANEL_H = TITLE_H + FILTER_H + HEAD_H + LIST_H + FOOTER_H + 2
 local BODY_W, BODY_H = PANEL_W - 2, PANEL_H - 2
-local LIST_Y = TITLE_H + HEAD_H
+local LIST_Y = TITLE_H + FILTER_H + HEAD_H
 local FOOTER_Y = LIST_Y + LIST_H
 local LIST_W = BODY_W - 10
 
@@ -480,10 +481,64 @@ DS.createButton(bar, {
     onClick = function() frame:Hide() end,
 })
 
+-- Session-local choices survive dungeon changes and pause in raids.
+local filters, roleButtons = {}, {}
+local toolbar = DS.createSurface(body, {
+    x=0, y=TITLE_H, w=BODY_W, h=FILTER_H, bg="bgToolbar",
+})
+DS.addDivider(toolbar, "HORIZONTAL", { color="borderSubtle" })
+local controls = DS.createSurface(toolbar, {x=0, y=0, w=470, h=FILTER_H})
+DS.createText(controls, {x=14, y=0, w=36, h=FILTER_H, style="caption", text="职责", color="textSecondary"})
+
+local function addRoleGroup(x, role, label)
+    local group = DS.createSurface(controls, {
+        x=x, y=4, w=202, h=24, bg="bgInput", border="borderControl",
+    })
+    local icon = group:CreateTexture(nil, "ARTWORK")
+    icon:SetAtlas(DS.media.roleAtlas[role], false)
+    icon:SetSize(18, 18)
+    icon:SetPoint("LEFT", group, "LEFT", 6, 0)
+    local function showHint(button)
+        tip:Begin(button, {minWidth=240})
+        tip:AddTitle(label .. "登记人数")
+        tip:AddLine("无为 0 人，有为至少 1 人。未知仅在不限时显示。", "textSecondary")
+        tip:AddLine("实际需求以招募说明为准。", "textSecondary")
+        tip:Finish()
+    end
+    local function option(offset, width, text, choice)
+        local button = DS.createButton(group, {
+            x=offset, y=0, w=width, h=24, label=text, fontSize=13,
+            variant=choice and "secondary" or "menuItem", underline=choice ~= nil,
+            onEnter=showHint, onLeave=function(b) tip:HideFor(b) end,
+            onClick=function()
+                if filters[role] == choice then filters[role] = nil
+                else filters[role] = choice end
+                R.draw(true)
+            end,
+        })
+        roleButtons[#roleButtons+1] = {button=button, role=role, choice=choice}
+    end
+    option(30, 44, "不限")
+    option(74, 64, "无" .. label, "none")
+    option(138, 64, "有" .. label, "has")
+end
+addRoleGroup(54, "TANK", "坦克")
+addRoleGroup(268, "HEALER", "治疗")
+local function clearFilters()
+    filters = {}
+    R.draw(true)
+end
+local resetFilters = DS.createButton(toolbar, {
+    x=482, y=4, w=68, h=24, label="重置", icon="close", variant="ghost", onClick=clearFilters,
+})
+local paused = DS.createText(toolbar, {
+    x=14, y=0, w=460, h=FILTER_H, style="caption", color="textMuted",
+})
+
 -- Column Header
 local head = DS.createSurface(body, {
     x = 0,
-    y = TITLE_H,
+    y = TITLE_H + FILTER_H,
     w = BODY_W,
     h = HEAD_H,
     bg = "bgColHead",
@@ -583,7 +638,18 @@ local footerRight = DS.createText(footerBar, {
     align = "RIGHT",
 })
 
+local clearEmpty = DS.createButton(emptyState, {
+    x=math.floor((LIST_W-134)/2), y=math.floor(LIST_H/2)+32, w=134,
+    label="清空职责筛选", onClick=clearFilters,
+})
+local filteredOut = false
 local function updateEmptyState(count)
+    clearEmpty:SetShown(filteredOut)
+    if filteredOut then
+        emptyState:SetMessage("没有符合条件的队伍", "试试放宽坦克或治疗条件")
+        emptyState:Show()
+        return
+    end
     if count > 0 then
         emptyState:Hide()
         return
@@ -613,7 +679,17 @@ local function draw(reset)
     local descriptionX = showTeam and COLS.note.x or COLS.composition.x
     teamHeader:SetShown(showTeam)
     positionNote(noteHeader, descriptionX, 0)
-    display = R.visible(R.rows, ok and pinned or nil, R.sortMode)
+    local active = next(filters) ~= nil
+    controls:SetShown(showTeam)
+    paused:SetShown(not showTeam)
+    paused:SetText(active and "团本已暂停职责筛选，切回地下城后恢复" or "团队副本不提供职责筛选")
+    resetFilters:SetShown(active)
+    for _, item in ipairs(roleButtons) do
+        item.button:SetState(filters[item.role] == item.choice and "active" or "default")
+    end
+    local applied = showTeam and active
+    local stats
+    display, stats = R.visible(R.rows, ok and pinned or nil, R.sortMode, applied and filters or nil)
 
     local contentH = math.max(LIST_H, #display * ROW_H)
     listScroll:SetContentHeight(contentH)
@@ -631,6 +707,7 @@ local function draw(reset)
         end
     end
     listScroll:ScrollTo(y)
+    filteredOut = applied and stats.total > 0 and stats.matched == 0
     updateEmptyState(#display)
 
     selector:SetValue(R.selected and R.selected.name or nil)
@@ -644,7 +721,13 @@ local function draw(reset)
     autoControl:SetActive(R.auto)
     autoControl:SetRightLabel(R.db.delay .. " 秒")
 
-    footerLeft:SetText("总共 " .. #display .. " 条")
+    local summary = "总共 " .. #display .. " 条"
+    if applied then
+        summary = "显示 " .. stats.matched .. " / " .. stats.total .. " 条"
+        if #display > stats.matched then summary = summary .. "（另置顶 1）" end
+        if stats.unknown > 0 then summary = summary .. " · " .. stats.unknown .. " 条职责未知" end
+    end
+    footerLeft:SetText(summary)
     footerRight:SetText(footerSort[R.sortMode])
 end
 R.draw = draw
