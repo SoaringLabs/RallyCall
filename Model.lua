@@ -23,14 +23,12 @@ function R.visible(rows, pinned, mode, filters)
     local out,seen={},{}
     local function add(row,own)
         if not row or row.gone or seen[row.key] then return end
-        local cap=row.activity.max
-        if not own and cap and row.n>=cap then return end
         row.pinned=own
         seen[row.key]=true
         if not own then
             stats.total = stats.total + 1
             if filters then
-                local match, unknown = matchesRoles(row.roles, filters)
+                local match, unknown = matchesRoles(row.filterRoles or row.roles, filters)
                 if unknown then stats.unknown = stats.unknown + 1 end
                 if not match then return end
             end
@@ -42,9 +40,10 @@ function R.visible(rows, pinned, mode, filters)
     for _,row in ipairs(rows) do add(row,false) end
     table.sort(out,function(a,b)
         if a.pinned~=b.pinned then return a.pinned end
-        if (a.n==1)~=(b.n==1) then return b.n==1 end
-        if mode=="desc" and a.n~=b.n then return a.n>b.n end
-        if mode=="asc" and a.n~=b.n then return a.n<b.n end
+        local an,bn=a.sortN or a.n,b.sortN or b.n
+        if (an==1)~=(bn==1) then return bn==1 end
+        if mode=="desc" and an~=bn then return an>bn end
+        if mode=="asc" and an~=bn then return an<bn end
         if a.created~=b.created then return a.created>b.created end
         return a.key<b.key
     end)

@@ -74,53 +74,96 @@ local function base(a,info)
         style=style and read(GetGeneralPlaystyleString,style),roles={}}
 end
 
-local function listing(id,a)
+local function listing(id,a,previous)
     local info=read(api.GetSearchResultInfo,id)
     if not info then return end
     local ids=clean(info.activityIDs)
-    if not ids or #ids==0 then return end
-    if not contains(ids,a.id) then return nil,"foreign" end
+    if ids and #ids>0 and not contains(ids,a.id) then return nil,"foreign" end
     local guid=clean(info.partyGUID)
+    local delisted=clean(info.isDelisted)==true
+    -- Only retain delisted data within the search that established this identity.
+    if previous and guid and guid~=previous.key then previous=nil end
+    if previous and previous.delisted then delisted=true end
+    if not delisted then previous=nil end
+    if delisted and not previous then return nil,"delisted" end
+    if not delisted and (not ids or #ids==0 or not guid) then return end
     local n=number(info.numMembers)
-    if not guid or not n or n<1 then return end
+    if not n or n<1 then
+        if not previous then return end
+        n=previous.n
+    end
     local row=base(a,info)
-    row.key=guid
+    row.key=guid or previous.key
+    row.delisted=delisted
     row.id=id
     row.n=n
     row.own=clean(info.hasSelf)==true
-    row.gone=clean(info.isDelisted)==true
     row.created=GetTime()-(number(info.age) or 0)
     row.leader=clean(info.leaderName)
     local leader=read(api.GetSearchResultLeaderInfo,id) or {}
     row.class=clean(leader.classFilename)
     local counts=read(api.GetSearchResultMemberCounts,id) or {}
-    for _,k in ipairs({"TANK","HEALER","DAMAGER"}) do row.roles[k]=number(counts[k]) end
+    for _,k in ipairs({"TANK","HEALER","DAMAGER"}) do
+        row.roles[k]=number(counts[k])
+    end
+    if previous then
+        if #row.names==0 then row.names=previous.names end
+        if row.comment=="" then row.comment=previous.comment end
+        row.style=row.style or previous.style
+        if not row.leader or row.leader=="" then row.leader=previous.leader end
+        if row.leader==previous.leader then row.class=row.class or previous.class end
+        local roles=row.roles
+        if roles.TANK==0 and roles.HEALER==0 and roles.DAMAGER==0 then
+            row.roles=previous.roles
+        else
+            for k,v in pairs(previous.roles) do
+                if roles[k]==nil then roles[k]=v end
+            end
+        end
+    end
     for i=1,math.min(n,40) do
         local m=read(api.GetSearchResultPlayerInfo,id,i)
+        local old=previous and previous.members[i]
         if m then
-            row.members[#row.members+1]={class=clean(m.classFilename),level=number(m.level),
-                role=clean(m.assignedRole),leader=clean(m.isLeader)==true}
+            local member={class=clean(m.classFilename),level=number(m.level),
+                role=clean(m.assignedRole),leader=clean(m.isLeader)}
+            if old and (not member.class or member.class==old.class) then
+                for k,v in pairs(old) do if member[k]==nil then member[k]=v end end
+            end
+            row.members[i]=member
+        elseif old then
+            row.members[i]=old
+        else
+            row.members[i]={}
         end
     end
     return row
 end
 
-function R.results(a)
+-- Capture the event before the shared search cache drops the result ID.
+function R.captureUpdate(prev)
+    local ok,row=pcall(listing,prev.id,prev.activity,prev.latest or prev)
+    if ok and row and row.key==prev.key then prev.latest=row end
+end
+
+function R.results(a,previousByID)
     local total,ids=api.GetSearchResults()
     if type(clean(ids))~="table" or (number(total) or 0)>0 and #ids==0 then return end
-    local rows,missing={},0
+    local rows,missing,unreadable={},0,{}
     for _,id in ipairs(ids) do
-        local ok,row,reason=pcall(listing,id,a)
+        local prev=previousByID and previousByID[id]
+        local ok,row,reason=pcall(listing,id,a,prev and (prev.latest or prev))
         -- A different activity indicates another search owns the shared cache.
         if reason=="foreign" then return nil,"foreign" end
         if ok and row then
             rows[#rows+1]=row
-        else
+        elseif reason~="delisted" then
+            unreadable[id]=true
             missing=missing+1
         end
     end
-    if #rows==0 and missing>0 then return nil,"unavailable" end
-    return rows,missing
+    if #rows==0 and missing>0 and not previousByID then return nil,"unavailable" end
+    return rows,missing,unreadable
 end
 
 function R.pin(a,rows)
