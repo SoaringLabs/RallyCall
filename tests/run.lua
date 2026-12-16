@@ -14,10 +14,15 @@ local function keys(visible)
     for _,r in ipairs(visible) do ids[#ids+1]=r.key end
     return table.concat(ids," ")
 end
-assert(keys(R.visible(rows,nil,"latest"))=="unknown three old four solo")
-assert(keys(R.visible(rows,nil,"desc"))=="unknown four three old solo")
-assert(keys(R.visible(rows,nil,"asc"))=="three old unknown four solo")
+assert(keys(R.visible(rows,nil,"latest"))=="unknown full three old four solo")
+assert(keys(R.visible(rows,nil,"desc"))=="full unknown four three old solo")
+assert(keys(R.visible(rows,nil,"asc"))=="three old unknown four full solo")
 assert(keys(R.visible(rows,rows[3],"asc"))=="full three old unknown four solo")
+assert(rows[3].pinned)
+local over=row("over",6,5,1)
+local gone=row("gone",5,5,2)
+gone.gone=true
+assert(keys(R.visible({gone,over},nil,"latest"))=="over")
 print("PASS newest, both member orders, pinned and single listings")
 
 do
@@ -30,7 +35,7 @@ do
     local own,match=team("own",1,0),team("match",0,2)
     local candidates={own,match,partial,missing,team("other",1,1),match,rows[3]}
     local result,stats=R.visible(candidates,own,"latest",{TANK="none",HEALER="has"})
-    assert(keys(result)=="own match" and stats.total==4 and stats.matched==1 and stats.unknown==2)
+    assert(keys(result)=="own match" and stats.total==5 and stats.matched==1 and stats.unknown==3)
     result,stats=R.visible({partial,missing},nil,"latest",{TANK="none"})
     assert(keys(result)=="partial" and stats.unknown==1)
     for _,tank in ipairs({0,1}) do
@@ -65,7 +70,7 @@ function methods:HookScript(k,hook)
     local old=self[k]
     self[k]=function(...) old(...);hook(...) end
 end
-for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStrata SetFrameLevel
+for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStrata
     SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
     SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag
     SetAutoFocus SetMaxLetters ClearFocus SetNormalTexture SetHighlightTexture SetScrollChild
@@ -75,7 +80,8 @@ end
 function methods:SetText(v) self.text=v; if self.OnTextChanged then self:OnTextChanged() end end
 function methods:GetText() return self.text end
 function methods:SetScript(k,f) self[k]=f end
-function methods:GetFrameLevel() return 2 end
+function methods:SetFrameLevel(level) self.level=level end
+function methods:GetFrameLevel() return self.level or 2 end
 function methods:SetJustifyH(align) self.align=align end
 function methods:SetFont(_,size) self.fontSize=size end
 function methods:SetColorTexture(r,g,b,a) self.fill=table.concat({r,g,b,a},",") end
@@ -95,6 +101,7 @@ function methods:GetParent() return self.parent end
 function methods:SetThickness(v) assert(v>0); self.thickness=v end
 function methods:SetStartPoint(...) self.startPoint={...} end
 function methods:SetEndPoint(...) self.endPoint={...} end
+function methods:SetDesaturated(v) self.desaturated=v end
 function methods:SetAtlas(atlas) self.atlas=atlas end
 function methods:SetRotation(angle) self.rotation=angle end
 function methods:SetVertexColor(r,g,b,a) self.tint={r,g,b,a} end
@@ -425,6 +432,23 @@ local function clickRow(w)
     w:OnMouseDown("LeftButton")
     w:OnClick("LeftButton")
 end
+local function checkFullTransition(previous)
+    local team = owner.row
+    local n = team.n
+    team.n = team.activity.max
+    R.draw(); animate(0.2)
+    assert(owner.row==team and not owner.statusTag:IsShown() and owner.number.text=="5/5")
+    local alpha=owner.mask:GetAlpha()
+    assert(alpha==previous and action:IsShown() and action._enabled and action.caption.text=="密语")
+    clickRow(owner); animate(0.2)
+    assert(owner.mask:GetAlpha()~=alpha)
+    clickRow(owner); animate(0.2)
+    assert(owner.mask:GetAlpha()==alpha)
+    team.n = n
+    R.draw(); animate(0.2)
+    assert(not owner.statusTag:IsShown() and owner.mask:GetAlpha()==previous)
+end
+checkFullTransition(0)
 clickRow(owner)
 animate(0.06)
 assert(owner.mask:GetAlpha()>0 and owner.mask:GetAlpha()<0.58)
@@ -432,8 +456,30 @@ clickRow(owner); animate(0.2)
 assert(owner.mask:GetAlpha()==0)
 clickRow(owner); animate(0.2)
 local dark=owner.mask:GetAlpha()
-assert(dark>0.5)
-owner:OnEnter(); owner:OnLeave(); animate(0.2)
+assert(dark>0.5 and owner.dimMark:IsShown())
+local anchor=owner.mask.point
+assert(anchor[1]=="BOTTOMRIGHT" and anchor[2]==owner and anchor[3]=="BOTTOMRIGHT" and anchor[4]==0)
+assert(owner.composition:GetFrameLevel()<owner.mask:GetFrameLevel())
+assert(owner.mask:GetFrameLevel()<action:GetFrameLevel() and action:GetAlpha()==0.76)
+checkFullTransition(dark)
+local function checkDimHover()
+    local rowFill,buttonFill=owner.bg.fill,action.bg.fill
+    for _,control in ipairs({owner,action}) do
+        control:OnEnter()
+        assert(action.bg:GetAlpha()==1 and tip:IsOwned(owner))
+        animate(0.2)
+        assert(owner.bg.fill==rowFill and owner.mask:GetAlpha()==dark)
+        assert(action.bg.fill==buttonFill and action:GetAlpha()==0.76)
+        control:OnLeave()
+        animate(0.2)
+    end
+end
+checkDimHover()
+clickRow(owner); animate(0.2)
+local normalFill=action.bg.fill
+action:OnEnter()
+assert(action.bg.fill~=normalFill)
+action:OnLeave(); clickRow(owner); animate(0.2)
 assert(owner.mask:GetAlpha()==dark)
 local function copyRow(row)
     local copy={}
@@ -446,6 +492,19 @@ other.key,other.n,other.created="team2",2,originalRow.created+1
 R.rows={copyRow(originalRow),other}
 R.draw()
 assert(owner.mask:GetAlpha()==dark)
+do
+    local reading=findWidget(function(w) return w.row==other and w.action end)
+    local full=copyRow(originalRow)
+    full.n=5
+    R.rows={full,copyRow(other)}
+    R.draw(); animate(0.2)
+    assert(owner.row==full and not owner.statusTag:IsShown())
+    assert(reading.row.key==other.key and not reading.statusTag:IsShown())
+    R.rows={copyRow(originalRow),other}
+    R.draw(); animate(0.2)
+    assert(reading.row==other and owner.mask:GetAlpha()==dark)
+    print("PASS filling and reopening the preceding listing preserves the reading row")
+end
 owner:OnMouseDown("LeftButton")
 sort:OnClick()
 owner:OnClick("LeftButton")
@@ -477,6 +536,7 @@ assert(not R.contacted(R.rows[1]))
 fire("CHAT_MSG_WHISPER_INFORM","hello","大橘-一区")
 assert(R.contacted(R.rows[1]))
 assert(action.icon:IsShown() and action.caption.text=="密语")
+checkDimHover()
 checkArtwork()
 local beforeDraw=#frames
 R.draw(); R.draw()
@@ -560,6 +620,100 @@ for _,widget in ipairs(frames) do
             assert(not widget.text:find(glyph,1,true))
         end
     end
+end
+do
+    local function update()
+        fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+        advance(0.5)
+    end
+    local counts,player=C_LFGList.GetSearchResultMemberCounts,C_LFGList.GetSearchResultPlayerInfo
+    local final=copyRow(getInfo())
+    final.isDelisted,final.numMembers=true,5
+    local function finalInfo() return final end
+    C_LFGList.GetSearchResultInfo=finalInfo
+    C_LFGList.GetSearchResultMemberCounts=function() return {HEALER=1,DAMAGER=4,TANK=0} end
+    C_LFGList.GetSearchResultPlayerInfo=function(id,i)
+        if i==5 then return {classFilename="PRIEST",assignedRole="HEALER",level=59} end
+        return player(id,i)
+    end
+    update()
+    local team=owner.row
+    assert(team.delisted and owner.number.text=="5/5" and team.roles.HEALER==1)
+    assert(#team.members==5 and team.members[5].role=="HEALER")
+    assert(owner.composition.slots[2].count.text=="1" and team.sortN==4)
+    local peer=row("peer",5,5,1)
+    peer.created=team.created+1
+    assert(R.visible({peer,team},nil,"asc")[1]==team)
+    assert(R.visible({team},nil,"latest",{HEALER="none"})[1]==team)
+    C_LFGList.GetSearchResultInfo=function() return {isDelisted=true,numMembers=0} end
+    C_LFGList.GetSearchResultMemberCounts=function() return {} end
+    C_LFGList.GetSearchResultPlayerInfo=function(_,i) if i==5 then return {level=60} end end
+    update()
+    team=owner.row
+    assert(team.n==5 and team.roles.HEALER==1 and team.members[5].level==60)
+    assert(team.members[5].class=="PRIEST" and team.members[1].class=="MAGE")
+    assert(team.comment==info.comment and team.leader==info.leaderName)
+    C_LFGList.GetSearchResultInfo=getInfo
+    C_LFGList.GetSearchResultMemberCounts=counts
+    C_LFGList.GetSearchResultPlayerInfo=player
+    R.request();fire(done)
+    assert(not owner.row.delisted and owner.row.n==4)
+    C_LFGList.GetSearchResultInfo=finalInfo
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+    C_LFGList.GetSearchResults=function() return 0,{} end
+    C_LFGList.GetSearchResultInfo=function() return nil end
+    advance(0.5)
+    assert(owner.row.delisted and owner.row.n==5)
+    C_LFGList.GetSearchResults=getResults
+    C_LFGList.GetSearchResultInfo=getInfo
+    print("PASS 4 to 5 on delist, healer, partial roster, stable ordering and event before eviction")
+    local other=copyRow(info)
+    other.partyGUID,other.numMembers,other.age="reading",2,info.age+60
+    C_LFGList.GetSearchResults=function() return 2,{11,12} end
+    C_LFGList.GetSearchResultInfo=function(id)
+        if id==12 then return other end
+        return getInfo()
+    end
+    R.request();fire(done)
+    assert(owner.row.key=="team1" and second.row.key=="reading")
+    C_LFGList.GetSearchResultInfo=function(id)
+        if id==12 then return other end
+        return {isDelisted=true,numMembers=0}
+    end
+    update()
+    assert(owner.row.n==4 and #owner.row.members==4) -- no automatic fill on withdrawal
+    assert(owner.row.delisted and owner.statusTag.text=="已下架" and owner.statusTag:IsShown())
+    animate(0.2)
+    assert(not action:IsShown() and owner.statusIcon:IsShown() and not owner.dimMark:IsShown())
+    local icon=owner.composition.slots[1].icon
+    assert(icon.desaturated and icon:GetAlpha()==0.44 and owner.mask:GetAlpha()==0)
+    local bg=owner.bg.fill
+    owner:OnEnter(); clickRow(owner); animate(0.2)
+    assert(owner.bg.fill==bg and owner.mask:GetAlpha()==0 and owner.statusIcon:IsShown())
+    owner:OnLeave()
+    assert(second.row.key=="reading" and summary.text=="总共 2 条")
+    target=nil
+    R.tell(owner.row)
+    assert(not target)
+    C_LFGList.GetSearchResults=function() return 1,{12} end
+    update()
+    assert(owner.row.delisted and second.row.key=="reading")
+    R.request();fire("LFG_LIST_SEARCH_FAILED")
+    assert(owner.row.delisted)
+    R.request();fire(done)
+    assert(#R.rows==1 and owner.row.key=="reading" and not owner.statusTag:IsShown())
+    assert(not icon.desaturated and icon:GetAlpha()==1 and action:IsShown() and not owner.statusIcon:IsShown())
+    C_LFGList.GetSearchResults=function() return 0,{} end
+    update()
+    assert(owner.row.delisted and owner.row.key=="reading")
+    R.toggleAuto();advance(15)
+    assert(R.searchStart and owner.row.delisted)
+    fire(done)
+    assert(#R.rows==0 and not owner.row)
+    R.toggleAuto()
+    C_LFGList.GetSearchResults=getResults
+    C_LFGList.GetSearchResultInfo=getInfo
+    print("PASS delisting holds position through live updates and failure until manual or auto refresh")
 end
 active={activityIDs={800},comment="自己的活动"}
 assert(#R.catalog()==4 and R.pin(a,R.rows).activity.id==800)

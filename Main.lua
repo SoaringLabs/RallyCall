@@ -22,7 +22,7 @@ function R.contacted(row)
     return row.leader and contacted[row.key]==row.leader
 end
 function R.tell(row)
-    if row.pinned or row.gone or not row.leader then return end
+    if row.pinned or row.gone or row.delisted or not row.leader then return end
     if not ChatFrameUtil or not ChatFrameUtil.SendTell then message("原生密语暂不可用"); return end
     R.dismiss()
     whisperTarget={key=row.key,leader=row.leader}
@@ -63,18 +63,46 @@ function R.toggleAuto()
 end
 
 local function snapshot(completed)
-    local ok,rows,missing=pcall(R.results,R.selected)
+    local known,byID={},{}
+    for _,r in ipairs(R.rows) do
+        known[r.key]=r
+        if not completed and r.id and not r.own and not r.gone then byID[r.id]=r end
+    end
+    local ok,rows,missing,unreadable=pcall(R.results,R.selected,not completed and byID or nil)
     if not ok or not rows then return false,missing end
-    if not completed and #rows==0 then return false end
-    local known={}
-    for _,r in ipairs(R.rows) do known[r.key]=r end
+    local function retain(prev,latest)
+        local row=latest or prev
+        row.delisted=true
+        row.created=prev.created
+        row.sortN=prev.sortN or prev.n
+        row.filterRoles=prev.filterRoles or prev.roles
+        row.latest=nil
+        return row
+    end
     local stamp=GetTime()
-    for _,r in ipairs(rows) do
+    for i,r in ipairs(rows) do
         local prev=known[r.key]
-        if prev then
+        known[r.key]=nil
+        if prev and not completed and (prev.delisted or r.delisted) then
+            rows[i]=retain(prev,r)
+        elseif prev then
             r.fresh=prev.fresh
             if math.abs(prev.created-r.created)<2 then r.created=prev.created end
         elseif R.updated then r.fresh=stamp end
+    end
+    -- A removed ID may still expose a final roster even after leaving the list.
+    -- A successful search replaces the snapshot, including a valid empty result.
+    if not completed then
+        for _,prev in pairs(known) do
+            if not prev.own and not prev.gone then
+                if not unreadable[prev.id] or prev.delisted or (prev.latest and prev.latest.delisted) then
+                    if not prev.delisted and not prev.latest then R.captureUpdate(prev) end
+                    rows[#rows+1]=retain(prev,prev.latest)
+                else
+                    rows[#rows+1]=prev
+                end
+            end
+        end
     end
     R.rows=rows
     if completed then R.updated=stamp end
@@ -197,7 +225,17 @@ events:SetScript("OnEvent",function(_,event,first,second)
     elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then finish()
     elseif event=="LFG_LIST_SEARCH_FAILED" then finish("搜索失败")
     elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" or event=="LFG_LIST_UPDATE_SEARCH_RESULTS" then
-        if R.updated and not pending and frame:IsShown() then dirty=dirty or GetTime()+0.35 end
+        if R.updated and not pending and frame:IsShown() then
+            if event=="LFG_LIST_SEARCH_RESULT_UPDATED" and R.clean(first) then
+                for _,row in ipairs(R.rows) do
+                    if row.id==first and not row.own and not row.gone then
+                        R.captureUpdate(row)
+                        break
+                    end
+                end
+            end
+            dirty=dirty or GetTime()+0.35
+        end
     elseif event=="GROUP_ROSTER_UPDATE" or event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" then
         if (event=="GROUP_ROSTER_UPDATE" and not IsInGroup()) or
             (event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" and not C_LFGList.HasActiveEntryInfo()) then

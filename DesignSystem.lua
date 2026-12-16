@@ -68,6 +68,9 @@ DS.color = {
     danger        = parseColor("d1776e", 1.00),
 
     -- Row states
+    rowDelisted = parseColor("161616", 1),
+    delistedText = parseColor("898989", 1),
+    delistedStatus = parseColor("a9a8a6", 1),
     dimMask = parseColor("080706", 1),
     rowBg          = parseColor("181715", 1.00),
     rowHover       = parseColor("23201b", 1.00),
@@ -402,10 +405,14 @@ function DS.createRoleCounts(parent, opts)
         icon:SetPoint("LEFT", group, "LEFT", x + countWidth + DS.size.roleGap, 0)
         group.slots[i] = { count = count, icon = icon }
     end
-    function group:SetCounts(counts)
+    function group:SetCounts(counts, delisted)
         if not counts then self:Hide(); return end
         for i, role in ipairs(roleOrder) do
-            self.slots[i].count:SetText(tostring(counts[role] or "?"))
+            local slot = self.slots[i]
+            slot.count:SetText(tostring(counts[role] or "?"))
+            DS.setTextColor(slot.count, delisted and "delistedText" or "countText")
+            slot.icon:SetDesaturated(delisted == true)
+            slot.icon:SetAlpha(delisted and 0.44 or 1)
         end
         self:Show()
     end
@@ -484,6 +491,16 @@ function DS.createIcon(parent, kind, opts)
         local ext = t * 0.32
         addLineSegment(holder, lines, layer, t, -s * 0.38, s * 0.04, vx + ext, vy - ext)
         addLineSegment(holder, lines, layer, t, vx - ext, vy - ext, s * 0.40, s * 0.30)
+    elseif kind == "delisted" then
+        local r = s * 0.42
+        local step = math.pi / 8
+        for i = 0, 15 do
+            local a, b = i * step - 0.04, (i + 1) * step + 0.04
+            addLineSegment(holder, lines, layer, 1.2,
+                r * math.cos(a), r * math.sin(a), r * math.cos(b), r * math.sin(b))
+        end
+        local d = r / math.sqrt(2)
+        addLineSegment(holder, lines, layer, 1.2, -d, -d, d, d)
     elseif kind == "search" then
         local t = opts.thickness or 1.3
         local cx, cy = -s * 0.11, s * 0.11
@@ -712,6 +729,7 @@ function DS.createButton(parent, opts)
         if not b._enabled then
             return map[b._state] or map.disabled or map.default
         end
+        if b._suppressHover then return map[b._state] or map.default end
         if b._state == "contacted" then
             if b._hovered or b._parentHovered then
                 return map.contactedHover or map.contacted
@@ -769,8 +787,9 @@ function DS.createButton(parent, opts)
         self:ApplyStyle()
     end
 
-    function b:SetParentHovered(flag)
-        self._parentHovered = flag == true
+    function b:SetParentHovered(flag, suppressHover)
+        self._suppressHover = suppressHover == true
+        self._parentHovered = flag == true and not self._suppressHover
         self:ApplyStyle()
     end
 
@@ -784,7 +803,7 @@ function DS.createButton(parent, opts)
     b:SetScript("OnEnter", function(self)
         self._hovered = true
         self:ApplyStyle()
-        DS.appear(self.bg, "control")
+        if not self._suppressHover then DS.appear(self.bg, "control") end
         if opts.onEnter then opts.onEnter(self) end
     end)
     b:SetScript("OnLeave", function(self)

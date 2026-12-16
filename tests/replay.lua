@@ -22,7 +22,7 @@ for _,log in ipairs({db.log,db.round2,db.round3}) do
                 if not item.error then
                     local key=tostring(item.party or i)
                     local n=item.numMembers
-                    if not seen[key] and not item.isDelisted and n>=1 and (not max or n<max) then
+                    if not seen[key] and not item.isDelisted and n>=1 then
                         expected=expected+1
                         seen[key]=true
                     end

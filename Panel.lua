@@ -116,6 +116,12 @@ end
 
 -- Row widgets are recycled as sorting and search results change.
 local dimmed = {}
+local function maskAlpha(row)
+    if row.delisted then return 0 end
+    if dimmed[row.key] then return 0.51 end
+    return 0
+end
+
 local function rowWidget(parent)
     local b = DS.createSurface(parent, {
         kind = "Button",
@@ -132,6 +138,7 @@ local function rowWidget(parent)
 
     b.divider = DS.addDivider(b, "HORIZONTAL", { color = "borderRow" })
     b.accent = DS.addAccentBar(b, 2, 3)
+    b.dimMark = DS.addAccentBar(b, 3, (ROW_H - 18) / 2)
 
     b.activity = DS.createText(b, {
         x = COLS.activity.x,
@@ -172,6 +179,11 @@ local function rowWidget(parent)
         style = "partySize",
     })
 
+    b.statusTag = DS.createText(b, {
+        x = actionX + 23, y = 0, w = COLS.action.w - 23, h = ROW_H,
+        style = "caption", color = "delistedStatus", text = "已下架",
+    })
+
     b.composition = DS.createRoleCounts(b, {
         x = COLS.composition.x, y = 0, w = COLS.composition.w, h = ROW_H,
     })
@@ -187,9 +199,16 @@ local function rowWidget(parent)
 
     local function syncVisual()
         local hovered = b._rowHover or b._btnHover
-        local dark = b.row and dimmed[b.row.key]
-        DS.fade(b.mask, dark and (hovered and 0.38 or 0.58) or 0, DS.motion.row)
-        if dark then
+        local alpha = b.row and maskAlpha(b.row) or 0
+        DS.fade(b.mask, alpha, DS.motion.row)
+        b.dimMark:SetAccent(alpha > 0 and "accentDim" or nil)
+        DS.fade(b.action, alpha > 0 and 0.76 or 1, DS.motion.row)
+        if b.row and b.row.delisted then
+            DS.setFill(b.bg, "rowDelisted")
+            DS.setFill(b.divider, "borderRow")
+            b.accent:SetAccent(nil)
+            DS.setTextColor(b.activity, "delistedText")
+        elseif alpha > 0 then
             DS.setFill(b.bg, "rowBg")
             DS.setFill(b.divider, "borderRow")
             b.accent:SetAccent(nil)
@@ -210,7 +229,7 @@ local function rowWidget(parent)
             b.accent:SetAccent(hovered and "rowAccentHover" or nil)
             DS.setTextColor(b.activity, hovered and "textPrimary" or "textSecondary")
         end
-        b.action:SetParentHovered(hovered)
+        b.action:SetParentHovered(hovered, alpha > 0)
     end
     b.syncVisual = syncVisual
 
@@ -248,17 +267,20 @@ local function rowWidget(parent)
     })
 
     b.mask = DS.createSurface(b, { bg = "dimMask" })
-    b.mask:SetAllPoints(b)
-    b.mask:SetFrameLevel(b.action:GetFrameLevel() + 2)
+    b.mask:SetPoint("TOPLEFT", 3, 0)
+    -- Dim the entire background, keeping the whisper control independently legible.
+    b.mask:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+    b.mask:SetFrameLevel(b.composition:GetFrameLevel() + 1)
+    b.action:SetFrameLevel(b.mask:GetFrameLevel() + 1)
     b.mask:EnableMouse(false)
     b.mask:SetAlpha(0)
     b:SetScript("OnMouseDown", function(self, button)
-        self.pressedKey = button == "LeftButton" and self.row and self.row.key
+        self.pressedKey = button == "LeftButton" and self.row and not self.row.delisted and self.row.key
     end)
     b:SetScript("OnClick", function(self, button)
         local key = self.pressedKey
         self.pressedKey = nil
-        if button ~= "LeftButton" or not key or not self.row or self.row.key ~= key then return end
+        if button ~= "LeftButton" or not key or not self.row or self.row.delisted or self.row.key ~= key then return end
         dimmed[key] = not dimmed[key] or nil
         syncVisual()
     end)
@@ -292,7 +314,7 @@ end
 
 local function paint(b, row, showTeam, descriptionX)
     if row and (not b.row or b.row.key ~= row.key) then
-        DS.fade(b.mask, dimmed[row.key] and 0.58 or 0)
+        DS.fade(b.mask, maskAlpha(row))
     end
     b.row = row
     if not row then
@@ -305,7 +327,9 @@ local function paint(b, row, showTeam, descriptionX)
     local current = row.pinned == true
     b._kind = current and "pinned" or (row.fresh and "fresh" or "normal")
 
-    local extra = #row.names > 1 and (" " .. DS.colorize("+" .. (#row.names - 1), "accentDim")) or ""
+    local muted = row.delisted == true
+    local extraColor = muted and "delistedText" or "accentDim"
+    local extra = #row.names > 1 and (" " .. DS.colorize("+" .. (#row.names - 1), extraColor)) or ""
     b.activity:SetText(row.activity.name .. extra)
     b.activity:ClearAllPoints()
     if current then
@@ -320,18 +344,31 @@ local function paint(b, row, showTeam, descriptionX)
 
     -- Preserve intact native protected comment tokens without wrapping markup.
     positionNote(b.note, descriptionX, DS.space.xs)
-    b.note:SetText(row.comment ~= "" and row.comment or DS.colorize("无招募说明", "textFaint"))
+    b.note:SetText(row.comment ~= "" and row.comment or DS.colorize("无招募说明", muted and "delistedText" or "textFaint"))
     local cap = row.activity.max
+    DS.setTextColor(b.note, muted and "delistedText" or "textPrimary")
+    DS.setTextColor(b.number, muted and "delistedText" or "countText")
+    if muted and not b.statusIcon then
+        b.statusIcon = DS.createIcon(b, "delisted", {
+            x = actionX + 5, y = (ROW_H - 14) / 2, size = 14, color = "delistedStatus",
+        })
+    end
+    if b.statusIcon then b.statusIcon:SetShown(muted) end
+    b.statusTag:SetShown(muted)
+    b.action:SetShown(not muted)
+    if muted then b._btnHover = false end
     b.number:SetText(cap and (row.n .. "/" .. cap) or (row.n .. "人"))
-    b.composition:SetCounts(showTeam and not row.activity.raid and row.roles)
-    if row.leader and row.leader ~= "" then
+    b.composition:SetCounts(showTeam and not row.activity.raid and row.roles, muted)
+    if muted and row.leader and row.leader ~= "" then
+        b.leader:SetText(DS.colorize(row.leader, "delistedText"))
+    elseif row.leader and row.leader ~= "" then
         b.leader:SetText("|cff" .. DS.classHex(row.class) .. row.leader .. "|r")
     else
-        b.leader:SetText(DS.colorize("—", "textFaint"))
+        b.leader:SetText(DS.colorize("—", muted and "delistedText" or "textFaint"))
     end
 
     local sent = R.contacted(row)
-    local canWhisper = not current and row.leader ~= nil and row.leader ~= ""
+    local canWhisper = not current and not row.delisted and row.leader ~= nil and row.leader ~= ""
     if current then
         b.action:SetIconShown(false)
         b.action:SetLabel("当前队伍")
@@ -644,8 +681,6 @@ local function updateEmptyState(count)
         emptyState:SetMessage("正在搜索队伍…", R.selected.name)
     elseif not R.updated then
         emptyState:SetMessage(R.message and R.message ~= "" and R.message or "等待搜索结果", "点击右上角「刷新」重新获取列表")
-    elseif #R.rows > 0 then
-        emptyState:SetMessage("暂无可加入的队伍", "满员队伍已隐藏，可稍后刷新")
     else
         emptyState:SetMessage("当前副本暂无队伍", "可点击右上角刷新，或开启自动刷新持续关注")
     end
