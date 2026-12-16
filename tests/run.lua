@@ -20,6 +20,29 @@ assert(keys(R.visible(rows,nil,"asc"))=="three old unknown four solo")
 assert(keys(R.visible(rows,rows[3],"asc"))=="full three old unknown four solo")
 print("PASS newest, both member orders, pinned and single listings")
 
+do
+    local function team(key,tank,heal)
+        local r=row(key,3,5,1)
+        r.roles={TANK=tank,HEALER=heal}
+        return r
+    end
+    local partial,missing=team("partial",0,nil),team("unknown",nil,1)
+    local own,match=team("own",1,0),team("match",0,2)
+    local candidates={own,match,partial,missing,team("other",1,1),match,rows[3]}
+    local result,stats=R.visible(candidates,own,"latest",{TANK="none",HEALER="has"})
+    assert(keys(result)=="own match" and stats.total==4 and stats.matched==1 and stats.unknown==2)
+    result,stats=R.visible({partial,missing},nil,"latest",{TANK="none"})
+    assert(keys(result)=="partial" and stats.unknown==1)
+    for _,tank in ipairs({0,1}) do
+        for _,heal in ipairs({0,2}) do
+            local choices={TANK=tank==0 and "none" or "has",HEALER=heal==0 and "none" or "has"}
+            assert(keys(R.visible({team("yes",tank,heal),team("no",1-tank,heal),
+                team("other",tank,2-heal)},nil,"latest",choices))=="yes")
+        end
+    end
+    print("PASS all role combinations, partial counts, pinned, duplicate and full teams")
+end
+
 local now,timers,requests,frames=0,{},{},{}
 function GetTime() return now end
 C_Timer={After=function(dt,fn) timers[#timers+1]={at=now+dt,fn=fn} end}
@@ -314,6 +337,48 @@ R.selected,R.rows=a,{first}
 R.draw()
 assert(teamHeader:IsShown() and owner.note:GetWidth()==dungeonWidth)
 assert(comp:IsShown() and owner.number.text=="4/5")
+do
+    local function button(label)
+        return findWidget(function(w) return w.caption and w.caption.text==label end)
+    end
+    local before=#requests
+    local tank,heal,reset=button("无坦克"),button("有治疗"),button("重置")
+    assert(hasText("职责") and not reset:IsShown())
+    tank:OnEnter()
+    assert(tip:IsOwned(tank) and hasText("实际需求以招募说明为准"))
+    tank:OnLeave()
+    tank:OnClick()
+    assert(tank.underline:IsShown() and reset:IsShown() and owner:IsShown())
+    heal:OnClick()
+    assert(not owner:IsShown() and summary.text=="显示 0 / 1 条")
+    R.status() -- a status tick must not replace the filtered empty state
+    local clear=button("清空职责筛选")
+    assert(clear:IsShown() and clear:GetParent():IsShown())
+    local pin=R.pin
+    local mine={}
+    for key,value in pairs(first) do mine[key]=value end
+    mine.key="my-party"
+    R.pin=function() return mine end
+    R.draw()
+    assert(owner.row==mine and clear:GetParent():IsShown() and summary.text:find("另置顶 1"))
+    R.pin=pin
+    R.selected,R.rows=c,{raid}
+    R.draw()
+    assert(owner.row==raid and not clear:GetParent():IsShown() and not teamHeader:IsShown())
+    R.selected,R.rows=a,{first}
+    R.draw()
+    assert(heal.underline:IsShown() and not owner:IsShown())
+    heal:OnClick()
+    assert(owner.row==first and tank.underline:IsShown() and not heal.underline:IsShown())
+    button("有坦克"):OnClick()
+    assert(not tank.underline:IsShown() and not owner:IsShown())
+    clear:OnClick()
+    assert(owner.row==first and not reset:IsShown())
+    button("无治疗"):OnClick()
+    reset:OnClick()
+    assert(not reset:IsShown() and summary.text=="总共 1 条" and #requests==before)
+    print("PASS role controls, tooltip, local redraw, empty reset, pinned exception and raid suspension")
+end
 local edge=0
 for _,cell in ipairs({owner.activity,owner.number,owner.leader,owner.composition,owner.note,action}) do
     assert(cell.point[2]>=edge)
