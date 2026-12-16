@@ -343,7 +343,7 @@ do
     end
     local before=#requests
     local tank,heal,reset=button("无坦克"),button("有治疗"),button("重置")
-    assert(hasText("队伍配置") and not reset:IsShown())
+    assert(hasText("队伍筛选") and not reset:IsShown())
     local t,h=tank:GetParent().thumb,heal:GetParent().thumb
     local checked=0
     for _,b in ipairs(frames) do

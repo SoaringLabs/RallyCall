@@ -489,7 +489,7 @@ local toolbar = DS.createSurface(body, {
 })
 DS.addDivider(toolbar, "HORIZONTAL", { color="borderSubtle" })
 local controls = DS.createSurface(toolbar, {x=0, y=0, w=490, h=FILTER_H})
-DS.createText(controls, {x=14, y=0, w=62, h=FILTER_H, style="caption", text="队伍配置", color="textSecondary"})
+DS.createText(controls, {x=14, y=0, w=62, h=FILTER_H, style="caption", text="队伍筛选", color="textSecondary"})
 
 local function addRoleGroup(x, role, label)
     local icon = controls:CreateTexture(nil, "ARTWORK")
