@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="v2-ivory" x1="16" y1="22" x2="104" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAF7F0"/>
+      <stop offset="55%" stop-color="#ECE6DA"/>
+      <stop offset="100%" stop-color="#D2CABE"/>
+    </linearGradient>
+    <linearGradient id="v2-bevel" x1="22" y1="30" x2="96" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C8C0B2"/>
+      <stop offset="100%" stop-color="#989083"/>
+    </linearGradient>
+    <linearGradient id="v2-verm-hi" x1="68" y1="12" x2="116" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFA256"/>
+      <stop offset="48%" stop-color="#FF552F"/>
+      <stop offset="100%" stop-color="#E22E1E"/>
+    </linearGradient>
+    <linearGradient id="v2-verm-lo" x1="72" y1="24" x2="110" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E63622"/>
+      <stop offset="100%" stop-color="#A61717"/>
+    </linearGradient>
+    <linearGradient id="v2-core" x1="48" y1="54" x2="76" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFB668"/>
+      <stop offset="100%" stop-color="#FF4728"/>
+    </linearGradient>
+  </defs>
+<path fill="url(#v2-ivory)" d="M111.05,59.10 96.60,113.29 79.93,83.69 87.04,61.82Z"/><path fill="url(#v2-bevel)" d="M97.78,61.10 87.30,96.60 79.93,83.69 87.04,61.82Z"/><path fill="url(#v2-ivory)" d="M87.00,110.00 31.00,113.00 54.00,88.00 77.00,88.00Z"/><path fill="url(#v2-bevel)" d="M81.00,98.00 44.00,99.00 54.00,88.00 77.00,88.00Z"/><path fill="url(#v2-ivory)" d="M31.16,102.85 11.00,50.52 41.89,64.67 49.00,86.54Z"/><path fill="url(#v2-bevel)" d="M40.72,93.44 28.34,58.56 41.89,64.67 49.00,86.54Z"/><path fill="url(#v2-ivory)" d="M20.71,47.54 64.25,12.20 60.33,45.94 41.73,59.46Z"/><path fill="url(#v2-bevel)" d="M32.61,53.72 61.96,31.16 60.33,45.94 41.73,59.46Z"/><path fill="url(#v2-verm-hi)" d="M73.02,16.46 120.09,46.95 85.98,53.06 75.76,51.82 68.18,40.13Z"/><path fill="url(#v2-verm-lo)" d="M71.41,28.88 101.34,50.63 85.98,53.06 75.76,51.82 68.18,40.13Z"/><path fill="#ffb463" d="M73.02,16.46 91.52,28.42 75.76,51.82 68.18,40.13Z" opacity="0.33"/><path fill="#ffb96b" d="M73.02,16.46 120.09,46.95 89.64,31.01Z"/><path fill="url(#v2-core)" d="M70.47,59.10 69.59,67.12 73.71,75.05 64.88,73.59 56.36,78.52 58.41,68.88 54.29,60.95 63.12,62.41Z"/><path fill="#ffd69a" d="M56.36,78.52 58.41,68.88 54.29,60.95 63.12,62.41 70.47,59.10Z"/></svg>
