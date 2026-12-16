@@ -810,43 +810,22 @@ function DS.createButton(parent, opts)
     return b
 end
 
--- Small inset corners made from native textures. Only the thumb moves.
-local function segmentFill(frame, layer, inset)
-    local parts = {}
-    local function strip(y, trim, height)
-        local t = frame:CreateTexture(nil, layer)
-        t:SetPoint("TOPLEFT", inset + trim, -inset - y)
-        t:SetSize(frame:GetWidth() - 2 * (inset + trim), height)
-        parts[#parts+1] = t
-    end
-    local h = frame:GetHeight() - 2 * inset
-    strip(0, 3, 1)
-    strip(1, 1, 2)
-    strip(3, 0, h - 6)
-    strip(h - 3, 1, 2)
-    strip(h - 1, 3, 1)
-    return function(token)
-        for _, part in ipairs(parts) do DS.setFill(part, token) end
-    end
-end
-
 function DS.createSlidingSegments(parent, opts)
-    local width, height = opts.width, opts.h
+    local width, height, inset = opts.width, opts.h, 2
     local track = DS.createSurface(parent, {
-        x=opts.x, y=opts.y, w=width * #opts.labels + 6, h=height,
+        x=opts.x, y=opts.y, w=width * #opts.labels + 2*inset, h=height,
+        bg="bgInput", border="borderControl",
     })
-    segmentFill(track, "BACKGROUND", 0)("borderFrame")
-    segmentFill(track, "BORDER", 1)("bgInput")
-    local thumb = DS.createSurface(track, {w=width, h=height-6})
+    local thumb = DS.createSurface(track, {
+        w=width, h=height-2*inset, bg="segmentIdle", border="borderControlHover",
+    })
     track.thumb = thumb
     thumb:EnableMouse(false)
-    local rim = segmentFill(thumb, "BACKGROUND", 0)
-    local fill = segmentFill(thumb, "BORDER", 1)
-    local current, origin, goal, elapsed = 3, 3, 3, 0
+    local current, origin, goal, elapsed = inset, inset, inset, 0
     local function place(x)
         current = x
         thumb:ClearAllPoints()
-        thumb:SetPoint("TOPLEFT", x, -3)
+        thumb:SetPoint("TOPLEFT", x, -inset)
     end
     local function finish()
         thumb:SetScript("OnUpdate", nil)
@@ -867,8 +846,8 @@ function DS.createSlidingSegments(parent, opts)
     end
     for i, label in ipairs(opts.labels) do
         local button = DS.createButton(track, {
-            x=3+(i-1)*width, y=3, w=width, h=height-6, label=label,
-            fontSize=13, variant="segment", onEnter=opts.onEnter, onLeave=opts.onLeave,
+            x=inset+(i-1)*width, y=0, w=width, h=height, label=label,
+            fontSize=12, variant="segment",
             onMouseDown=function(b) pressed(b, true) end,
             onClick=function() opts.onSelect(i) end,
         })
@@ -884,12 +863,12 @@ function DS.createSlidingSegments(parent, opts)
         end
         local initial = self.selected == nil
         self.selected = index
-        rim(index == 1 and "borderControlHover" or "segmentRim")
-        fill(index == 1 and "segmentIdle" or "segmentGold")
+        thumb:SetSurface(index == 1 and "segmentIdle" or "segmentGold",
+            index == 1 and "borderControlHover" or "segmentRim")
         for i, button in ipairs(buttons) do
             button:SetState(i == index and "active" or "default")
         end
-        origin, goal, elapsed = current, 3+(index-1)*width, 0
+        origin, goal, elapsed = current, inset+(index-1)*width, 0
         if initial or snap or origin == goal then finish()
         else thumb:SetScript("OnUpdate", slide) end
     end

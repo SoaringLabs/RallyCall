@@ -344,11 +344,19 @@ do
     local before=#requests
     local tank,heal,reset=button("无坦克"),button("有治疗"),button("重置")
     assert(hasText("队伍配置") and not reset:IsShown())
-    tank:OnEnter()
-    assert(tip:IsOwned(tank) and hasText("实际需求以招募说明为准"))
-    tank:OnLeave()
     local t,h=tank:GetParent().thumb,heal:GetParent().thumb
-    assert(t.point[2]==3 and h.point[2]==3)
+    local checked=0
+    for _,b in ipairs(frames) do
+        if b.caption and (b:GetParent()==tank:GetParent() or b:GetParent()==heal:GetParent()) then
+            assert(b:GetWidth()==56 and b:GetHeight()==24)
+            b:OnEnter()
+            assert(b._hovered and not tip:IsOwned(b) and not tip:IsShown())
+            b:OnLeave()
+            checked=checked+1
+        end
+    end
+    assert(checked==6 and t:GetHeight()==20 and t.border and t.bg)
+    assert(t.point[2]==2 and h.point[2]==2)
     tank:OnMouseDown()
     assert(tank.caption.point[3]==-1)
     tank:OnMouseUp()
@@ -356,14 +364,14 @@ do
     button("有坦克"):OnClick()
     animate(.06)
     local x=t.point[2]
-    assert(x>75 and x<147 and h.point[2]==3)
+    assert(x>58 and x<114 and h.point[2]==2)
     tank:OnClick()
     assert(t.point[2]==x)
     animate(.09)
-    assert(t.point[2]>75 and t.point[2]<x)
+    assert(t.point[2]>58 and t.point[2]<x)
     R.draw()
     animate(.09)
-    assert(t.point[2]==75 and not t.OnUpdate)
+    assert(t.point[2]==58 and not t.OnUpdate)
     assert(tank._state=="active" and reset:IsShown() and owner:IsShown())
     heal:OnClick()
     assert(not owner:IsShown() and summary.text=="显示 0 / 1 条")
@@ -393,14 +401,14 @@ do
     button("无治疗"):OnClick()
     button("无坦克"):OnClick()
     animate(.18)
-    assert(t.point[2]==75 and h.point[2]==75)
+    assert(t.point[2]==58 and h.point[2]==58)
     reset:OnClick()
     animate(.09)
-    assert(t.point[2]==h.point[2] and t.point[2]>3 and t.point[2]<75)
+    assert(t.point[2]==h.point[2] and t.point[2]>2 and t.point[2]<58)
     animate(.09)
-    assert(t.point[2]==3 and h.point[2]==3 and not t.OnUpdate and not h.OnUpdate)
+    assert(t.point[2]==2 and h.point[2]==2 and not t.OnUpdate and not h.OnUpdate)
     assert(not reset:IsShown() and summary.text=="总共 1 条" and #requests==before)
-    print("PASS role controls, tooltip, local redraw, empty reset, pinned exception and raid suspension")
+    print("PASS compact role controls, unobstructed hover, local redraw, empty reset, pinned exception and raid suspension")
 end
 local edge=0
 for _,cell in ipairs({owner.activity,owner.number,owner.leader,owner.composition,owner.note,action}) do
