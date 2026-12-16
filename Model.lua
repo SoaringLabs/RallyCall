@@ -18,11 +18,13 @@ local function matchesRoles(counts, filters)
     return matches
 end
 
-function R.visible(rows, pinned, mode, filters)
+function R.visible(rows, pinned, mode, filters, groupsOnly)
     local stats = {total=0, matched=0, unknown=0}
     local out,seen={},{}
     local function add(row,own)
         if not row or row.gone or seen[row.key] then return end
+        -- Keep the last roster of a delisted group in its original view.
+        if groupsOnly and (row.sortN or row.n)<=1 then return end
         row.pinned=own
         seen[row.key]=true
         if not own then

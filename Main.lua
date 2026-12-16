@@ -51,13 +51,14 @@ end
 local function schedule()
     R.nextRefresh=R.auto and R.selected and GetTime()+R.db.delay or nil
 end
-function R.changeDelay()
-    R.db.delay=({[15]=30,[30]=60,[60]=15})[R.db.delay] or 15
+function R.changeDelay(seconds)
+    R.db.delay=seconds
     schedule()
     R.draw()
 end
 function R.toggleAuto()
     R.auto=not R.auto
+    R.db.auto=R.auto
     schedule()
     R.draw()
 end
@@ -132,7 +133,7 @@ local function finish(errorText)
         queued=false
         R.nextRefresh=nil
         if req.epoch~=epoch then
-            message("上次请求未成功，请稍后刷新当前副本")
+            message("上次请求未成功，请稍后刷新当前活动")
         else
             message(errorText.."，请稍后手动刷新")
         end
@@ -164,7 +165,7 @@ end
 
 function R.request()
     if not frame:IsShown() then return end
-    if not R.selected then message("请先选择副本"); return end
+    if not R.selected then message("请先选择活动"); return end
     if pending then
         queued=pending.epoch~=epoch
         return
@@ -216,7 +217,9 @@ events:SetScript("OnEvent",function(_,event,first,second)
     if event=="PLAYER_LOGIN" then
         RallyCallDB=RallyCallDB or {}
         R.db=RallyCallDB
-        R.db.delay=R.db.delay or 15
+        if R.db.delay~=30 and R.db.delay~=60 then R.db.delay=15 end
+        R.auto=R.db.auto==true
+        R.sortMode=R.nextSort[R.db.sortMode] and R.db.sortMode or "latest"
         R.db.angle=R.db.angle or 2.5
         R.initPanel()
         print(R.DS.colorize("集结号","accent").."  输入 /rally 打开找队伍面板")

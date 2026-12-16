@@ -6,11 +6,12 @@ local ROW_H = DS.size.rowHeight
 local NOTE_INSET = 3
 local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 24, 11 * ROW_H, 32
 local FILTER_H = 30
+local QUERY_H = TITLE_H
 local TITLE_CONTROL_Y = (TITLE_H - DS.size.controlSm) / 2
 local FILTER_CONTROL_Y = (FILTER_H - DS.size.controlSm) / 2
-local PANEL_H = TITLE_H + FILTER_H + HEAD_H + LIST_H + FOOTER_H + 2
+local PANEL_H = TITLE_H + QUERY_H + FILTER_H + HEAD_H + LIST_H + FOOTER_H + 2
 local BODY_W, BODY_H = PANEL_W - 2, PANEL_H - 2
-local LIST_Y = TITLE_H + FILTER_H + HEAD_H
+local LIST_Y = TITLE_H + QUERY_H + FILTER_H + HEAD_H
 local FOOTER_Y = LIST_Y + LIST_H
 local LIST_W = BODY_W - 10
 
@@ -340,7 +341,7 @@ local function paint(b, row, showTeam, descriptionX)
     b.action:SetShown(not muted)
     if muted then b._btnHover = false end
     b.number:SetText(cap and (row.n .. "/" .. cap) or (row.n .. "人"))
-    b.composition:SetCounts(showTeam and not row.activity.raid and row.roles, muted)
+    b.composition:SetCounts(showTeam and row.activity.category == 2 and row.roles, muted)
     if muted and row.leader and row.leader ~= "" then
         b.leader:SetText(DS.colorize(row.leader, "delistedText"))
     elseif row.leader and row.leader ~= "" then
@@ -386,7 +387,7 @@ frame:SetSize(PANEL_W, PANEL_H)
 frame:SetClampedToScreen(true)
 frame:SetMovable(true)
 frame:EnableMouse(true)
-DS.addFill(frame, "bgFrame")
+
 DS.addBorder(frame, "borderFrame", 1, "BORDER")
 DS.addCornerTicks(frame, "borderCorner", 4)
 
@@ -411,12 +412,15 @@ bar:EnableMouse(true)
 bar:RegisterForDrag("LeftButton")
 bar:SetScript("OnDragStart", function()
     tip:Hide()
-    frame:StartMoving()
+    if not R.db.locked then frame:StartMoving() end
 end)
 bar:SetScript("OnDragStop", function()
+    if R.db.locked then return end
     frame:StopMovingOrSizing()
     local x, y = frame:GetCenter()
-    R.db.x, R.db.y = x - UIParent:GetWidth() / 2, y - UIParent:GetHeight() / 2
+    local scale = frame:GetScale()
+    R.db.x = x * scale - UIParent:GetWidth() / 2
+    R.db.y = y * scale - UIParent:GetHeight() / 2
 end)
 
 local emblem = DS.createSurface(bar, {
@@ -441,37 +445,56 @@ DS.createText(bar, {
 })
 
 local closeX = BODY_W - DS.space.lg - 24
+local function reserved(x, width, title)
+    local button = DS.createButton(bar, {
+        x=x, y=TITLE_CONTROL_Y, w=width, h=DS.size.controlSm,
+        variant="ghost", label=title,
+        onEnter=function(self)
+            tip:Begin(self, {minWidth=154})
+            tip:AddTitle(title)
+            tip:AddLine("此功能暂未开放", "textSecondary")
+            tip:Finish()
+        end,
+        onLeave=function(self) tip:HideFor(self) end,
+    })
+    button:SetState("disabled")
+end
+local groupsTab = DS.createButton(bar, {
+    x=104, y=3, w=94, h=TITLE_H-6, variant="ghost", underline=true,
+    label="查找队伍", onClick=function() R.dismiss() end,
+})
+groupsTab:SetState("active")
+reserved(204, 94, "查找玩家")
+reserved(closeX-182, 100, "创建队伍")
+
+local query = DS.createSurface(body, {
+    x=0, y=TITLE_H, w=BODY_W, h=QUERY_H, bg="bgToolbar",
+})
+DS.addDivider(query, "HORIZONTAL", {color="borderSubtle"})
 local refreshW = 100 -- room for 搜索中 29秒 without moving adjacent controls
-local refreshX = closeX - 2 * DS.space.md - refreshW
-local autoX = refreshX - DS.space.md - 98 - 56
-local selectX, selectW = 102, 222
-local selector = DS.createSelectTrigger(bar, {
+local refreshX = BODY_W - DS.space.lg - refreshW
+local autoX = refreshX - DS.space.md - 98
+local selectX, selectW = 14, 244
+local selector = DS.createSelectTrigger(query, {
     x = selectX, y = (TITLE_H - DS.size.controlMd) / 2, w = selectW, h = DS.size.controlMd,
-    placeholder = "选择副本",
+    placeholder = "选择活动",
     onClick = function() R.menu() end,
     onClear = function() R.select(nil) end,
 })
 local statusX = selectX + selectW + DS.space.lg
-local statusBadge = DS.createStatusBadge(bar, {
+local statusBadge = DS.createStatusBadge(query, {
     x = statusX,
     y = TITLE_CONTROL_Y,
     w = autoX - statusX - DS.space.md,
     h = DS.size.controlSm,
 })
 
-local autoControl = DS.createSegmentedControl(bar, {
-    x = autoX,
-    y = TITLE_CONTROL_Y,
-    leftW = 98,
-    rightW = 56,
-    h = DS.size.controlSm,
-    leftLabel = "自动刷新",
-    rightLabel = "15 秒",
-    onLeftClick = function() R.toggleAuto() end,
-    onRightClick = function() R.changeDelay() end,
+local autoControl = DS.createToggleChip(query, {
+    x=autoX, y=TITLE_CONTROL_Y, w=98, h=DS.size.controlSm,
+    label="自动刷新", onClick=function() R.toggleAuto() end,
 })
 
-local refreshBtn = DS.createButton(bar, {
+local refreshBtn = DS.createButton(query, {
     x = refreshX,
     y = TITLE_CONTROL_Y,
     w = refreshW,
@@ -504,7 +527,7 @@ DS.createButton(bar, {
 local filters, roleGroups = {}, {}
 local roleChoices = {[2]="none", [3]="has"}
 local toolbar = DS.createSurface(body, {
-    x=0, y=TITLE_H, w=BODY_W, h=FILTER_H, bg="bgToolbar",
+    x=0, y=TITLE_H + QUERY_H, w=BODY_W, h=FILTER_H, bg="bgToolbar",
 })
 DS.addDivider(toolbar, "HORIZONTAL", { color="borderSubtle" })
 local controls = DS.createSurface(toolbar, {x=0, y=0, w=490, h=FILTER_H})
@@ -541,7 +564,7 @@ local paused = DS.createText(toolbar, {
 -- Column Header
 local head = DS.createSurface(body, {
     x = 0,
-    y = TITLE_H + FILTER_H,
+    y = TITLE_H + QUERY_H + FILTER_H,
     w = BODY_W,
     h = HEAD_H,
     bg = "bgColHead",
@@ -552,7 +575,7 @@ local function heading(col, text, align)
     return DS.createText(head, { x = col.x, y = 0, w = col.w, h = HEAD_H, style = "caption",
         color = "textFaint", align = align, text = text })
 end
-heading(COLS.activity, "副本")
+heading(COLS.activity, "活动")
 local sortLabels = {latest="最新发布优先", desc="人数从多到少", asc="人数从少到多"}
 local footerSort = {latest="最新发布优先", desc="人数多优先", asc="人数少优先"}
 local function showSortHint(button)
@@ -577,6 +600,7 @@ local sortBtn = DS.createButton(head, {
     onLeave = function(self) tip:HideFor(self) end,
     onClick = function(self)
         R.sortMode = R.nextSort[R.sortMode]
+        R.db.sortMode = R.sortMode
         R.draw(true)
         if tip:IsOwned(self) then showSortHint(self) end
     end,
@@ -658,13 +682,13 @@ local function updateEmptyState(count)
         return
     end
     if not R.selected then
-        emptyState:SetMessage("请选择一个副本", "从左上角下拉菜单选择地下城或团队副本")
+        emptyState:SetMessage("请选择一个活动", "从左上角下拉菜单选择要查找的活动")
     elseif R.searchStart then
         emptyState:SetMessage("正在搜索队伍…", R.selected.name)
     elseif not R.updated then
         emptyState:SetMessage(R.message and R.message ~= "" and R.message or "等待搜索结果", "点击右上角「刷新」重新获取列表")
     else
-        emptyState:SetMessage("当前副本暂无队伍", "可点击右上角刷新，或开启自动刷新持续关注")
+        emptyState:SetMessage("当前活动暂无队伍", "可点击右上角刷新，或开启自动刷新持续关注")
     end
     emptyState:Show()
 end
@@ -675,15 +699,16 @@ local function draw(reset)
     local anchor = display[math.floor(y / ROW_H) + 1]
     local ok, pinned = pcall(R.pin, R.selected, R.rows)
     -- The selected activity controls the entire table, including pinned rows.
+    if ok and pinned and pinned.n <= 1 then pinned = nil end
     local activity = R.selected or (ok and pinned and pinned.activity)
-    local showTeam = not (activity and activity.raid)
+    local showTeam = not activity or activity.category == 2
     local descriptionX = showTeam and COLS.note.x or COLS.composition.x
     teamHeader:SetShown(showTeam)
     positionNote(noteHeader, descriptionX, 0)
     local active = next(filters) ~= nil
     controls:SetShown(showTeam)
     paused:SetShown(not showTeam)
-    paused:SetText(active and "团本已暂停职责筛选，切回地下城后恢复" or "团队副本不提供职责筛选")
+    paused:SetText(active and "已暂停职责筛选，切回地下城后恢复" or "此活动不提供职责筛选")
     resetFilters:SetShown(active)
     for role, group in pairs(roleGroups) do
         local choice = filters[role]
@@ -691,7 +716,7 @@ local function draw(reset)
     end
     local applied = showTeam and active
     local stats
-    display, stats = R.visible(R.rows, ok and pinned or nil, R.sortMode, applied and filters or nil)
+    display, stats = R.visible(R.rows, ok and pinned or nil, R.sortMode, applied and filters or nil, true)
 
     local contentH = math.max(LIST_H, #display * ROW_H)
     listScroll:SetContentHeight(contentH)
@@ -720,8 +745,7 @@ local function draw(reset)
         arrow:SetColor(latest and "textSecondary" or "accentBright")
         arrow:SetShown(latest or R.sortMode == direction)
     end
-    autoControl:SetActive(R.auto)
-    autoControl:SetRightLabel(R.db.delay .. " 秒")
+    autoControl:SetChecked(R.auto)
 
     local summary = "总共 " .. #display .. " 条"
     if applied then
@@ -761,10 +785,10 @@ function R.status()
 end
 
 -- Dungeon Dropdown Popover
-local MENU_W, MENU_MAX_H = 252, 340
+local MENU_W, MENU_MAX_H, CATEGORY_W = 412, 336, 134
 local menu = DS.createPopover(body, {
     x = selectX,
-    y = TITLE_H - 2,
+    y = TITLE_H + QUERY_H - 2,
     w = MENU_W,
     h = MENU_MAX_H + 8,
 })
@@ -772,39 +796,25 @@ menu:HookScript("OnShow", function() selector:SetOpen(true) end)
 menu:SetScript("OnHide", function() selector:SetOpen(false) end)
 
 local menuScroll = DS.createScrollArea(menu, {
-    x = 1,
+    x = CATEGORY_W,
     y = 4,
-    w = MENU_W - 8,
+    w = MENU_W - CATEGORY_W - 8,
     h = MENU_MAX_H,
     step = 28,
     trackOffset = 2,
 })
 
-local menuItems, menuHeaders = {}, {}
-local function acquireHeader(idx)
-    if not menuHeaders[idx] then
-        local h = CreateFrame("Frame", nil, menuScroll.child)
-        h:SetSize(MENU_W - 8, 24)
-        h.rule = DS.addDivider(h, "HORIZONTAL", { edge = "TOP", insetLeft = 10, insetRight = 10, color = "borderSubtle" })
-        h.label = DS.createText(h, {
-            x = DS.space.lg,
-            y = 2,
-            w = MENU_W - 28,
-            h = 22,
-            style = "caption",
-                color = "accentDim",
-        })
-        menuHeaders[idx] = h
-    end
-    return menuHeaders[idx]
-end
-
+local menuItems, categoryButtons = {}, {}
+local catalog
+local noActivities = DS.createText(menu, {
+    x=CATEGORY_W, y=38, w=260, h=24, align="CENTER", color="textMuted", text="暂无可选活动",
+})
 local function acquireItem(idx)
     if not menuItems[idx] then
         menuItems[idx] = DS.createButton(menuScroll.child, {
             x = 0,
             y = 0,
-            w = MENU_W - 8,
+            w = MENU_W - CATEGORY_W - 8,
             h = 28,
             variant = "menuItem",
             textStyle = "control",
@@ -821,70 +831,225 @@ local function acquireItem(idx)
     return menuItems[idx]
 end
 
-function R.menu()
-    if menu:IsShown() then
-        menu:Hide()
-        return
+local function showCategory(category)
+    for id, button in pairs(categoryButtons) do
+        button:SetState(id == category and "active" or "default")
     end
-    tip:Hide()
+    local count, scroll = 0, 0
+    for _, a in ipairs(catalog) do
+        if a.category == category then
+            count = count + 1
+            local btn = acquireItem(count)
+            local selected = R.selected and R.selected.id == a.id
+            btn:ClearAllPoints()
+            btn:SetPoint("TOPLEFT", 0, -(count-1)*28)
+            btn.activity = a
+            btn:SetLabel(a.name)
+            btn:SetState(selected and "active" or "default")
+            btn:Show()
+            if selected then scroll = (count-1)*28 end
+        end
+    end
+    for i=count+1,#menuItems do menuItems[i]:Hide() end
+    noActivities:SetShown(count == 0)
+    local height = math.min(MENU_MAX_H, math.max(#R.categories*32, count*28))
+    menuScroll:SetViewportHeight(height)
+    menuScroll:SetContentHeight(math.max(height, count*28))
+    menuScroll:ScrollTo(scroll)
+    menu:SetHeight(height+8)
+end
+
+DS.addDivider(menu, "VERTICAL", {x=CATEGORY_W-1, color="borderSubtle"})
+for index, category in ipairs(R.categories) do
+    categoryButtons[category.id] = DS.createButton(menu, {
+        x=4, y=4+(index-1)*32, w=CATEGORY_W-8, h=32, variant="menuItem",
+        align="LEFT", accentBar=true, label=category.name,
+        onClick=function() showCategory(category.id) end,
+    })
+end
+
+function R.menu()
+    if menu:IsShown() then menu:Hide(); return end
+    R.dismiss()
     local ok, items = pcall(R.catalog)
     if not ok or #items == 0 then
-        R.message = "副本目录暂不可用"
+        R.message = "活动目录暂不可用"
         R.status()
         return
     end
-    for _, h in ipairs(menuHeaders) do h:Hide() end
-    for _, b in ipairs(menuItems) do b:Hide() end
-
-    local yOffset, hIdx, iIdx, cat = 0, 0, 0, nil
-    local selectedId = R.selected and R.selected.id
-    for _, a in ipairs(items) do
-        if cat ~= a.category then
-            cat = a.category
-            hIdx = hIdx + 1
-            local header = acquireHeader(hIdx)
-            header:ClearAllPoints()
-            header:SetPoint("TOPLEFT", 0, -yOffset)
-            header.rule:SetShown(hIdx > 1)
-            header.label:SetText(a.raid and "团队副本" or "地下城")
-            header:Show()
-            yOffset = yOffset + 24
-        end
-        iIdx = iIdx + 1
-        local btn = acquireItem(iIdx)
-        btn:ClearAllPoints()
-        btn:SetPoint("TOPLEFT", 0, -yOffset)
-        btn.activity = a
-        btn:SetLabel(a.name)
-        btn:SetState(selectedId == a.id and "active" or "default")
-        btn:Show()
-        yOffset = yOffset + 28
-    end
-
-    local visibleH = math.min(MENU_MAX_H, yOffset)
-    menuScroll:SetViewportHeight(visibleH)
-    menuScroll:SetContentHeight(yOffset)
-    menuScroll:ScrollTo(0)
-    menu:SetHeight(visibleH + 8)
+    catalog = items
+    showCategory(R.selected and R.selected.category or items[1].category)
     menu:Show()
 end
 
+-- The drawer stays inside the panel. Only the empty background and normal
+-- listing surface fade, leaving text, icons and interactive controls opaque.
+local drawer = DS.createSurface(body, {
+    x=BODY_W-312, y=TITLE_H, w=312, h=BODY_H-TITLE_H,
+    bg="bgDropdown", border="borderDropdown",
+})
+drawer:SetFrameStrata("FULLSCREEN_DIALOG")
+drawer:EnableMouse(true)
+drawer:EnableMouseWheel(true)
+drawer:Hide()
+local mini, positionMini
+local function positionPanel()
+    frame:ClearAllPoints()
+    local scale = frame:GetScale()
+    frame:SetPoint("CENTER", UIParent, "CENTER", (R.db.x or 0)/scale, (R.db.y or 0)/scale)
+end
+
+local function buildSettings()
+    local db = R.db
+    local function label(y, value, title)
+        return DS.createText(drawer, {
+            x=16, y=y, w=280, h=22, text=value,
+            style=title and "title" or "control", color=title and "accent" or "textSecondary",
+        })
+    end
+    local function toggle(y, text, key, default, apply)
+        if db[key] == nil then db[key] = default end
+        local chip
+        chip = DS.createToggleChip(drawer, {
+            x=16, y=y, w=280, h=26, label=text,
+            onClick=function()
+                db[key] = not db[key]
+                chip:SetChecked(db[key])
+                if apply then apply(db[key]) end
+            end,
+        })
+        chip:SetChecked(db[key])
+        if apply then apply(db[key]) end
+    end
+    label(10, "设置", true)
+    DS.createButton(drawer, {
+        x=272, y=8, w=24, h=24, variant="ghost", icon="close", iconOnly=true,
+        onClick=function() drawer:Hide() end,
+    })
+    toggle(46, "显示小地图按钮", "showMinimap", true, function(show) mini:SetShown(show) end)
+    toggle(80, "锁定窗口位置", "locked", false)
+    DS.createButton(drawer, {
+        x=16, y=114, w=280, h=26, label="重置界面位置",
+        onClick=function()
+            db.x, db.y, db.angle = nil, nil, 2.5
+            positionPanel()
+            positionMini()
+        end,
+    })
+    label(154, "自动刷新间隔")
+    local intervals = {}
+    local function syncInterval()
+        for seconds, button in pairs(intervals) do
+            button:SetState(db.delay == seconds and "active" or "default")
+        end
+    end
+    for i, seconds in ipairs({15, 30, 60}) do
+        intervals[seconds] = DS.createButton(drawer, {
+            x=16+(i-1)*96, y=182, w=88, h=26, variant="ghost", underline=true,
+            label=seconds.." 秒", onClick=function()
+                R.changeDelay(seconds)
+                syncInterval()
+            end,
+        })
+    end
+    syncInterval()
+
+    local function slider(y, title, key, low, high, default, apply)
+        local caption = label(y, title)
+        local control = CreateFrame("Slider", nil, drawer)
+        control:SetPoint("TOPLEFT", 16, -y-24)
+        control:SetSize(280, 20)
+        control:SetOrientation("HORIZONTAL")
+        control:SetMinMaxValues(low, high)
+        control:SetValueStep(1)
+        control:SetObeyStepOnDrag(true)
+        local track = control:CreateTexture(nil, "BACKGROUND")
+        track:SetPoint("CENTER")
+        track:SetSize(280, 3)
+        DS.setFill(track, "borderControlHover")
+        local thumb = control:CreateTexture(nil, "ARTWORK")
+        thumb:SetSize(10, 16)
+        DS.setFill(thumb, "accent")
+        control:SetThumbTexture(thumb)
+        local function update(_, value)
+            db[key] = math.floor(value+0.5)
+            caption:SetText(title.."    "..db[key].."%")
+            apply(db[key]/100)
+        end
+        local value = math.min(high, math.max(low, tonumber(db[key]) or default))
+        control:SetValue(value)
+        update(control, value)
+        control:SetScript("OnValueChanged", update)
+        DS.createButton(drawer, {
+            x=236, y=y, w=60, h=22, label="默认", variant="ghost",
+            onClick=function() control:SetValue(default) end,
+        })
+    end
+    slider(224, "窗口缩放", "scale", 75, 125, 100, function(value)
+        frame:SetScale(value)
+        positionPanel()
+    end)
+    slider(280, "背景透明度", "transparency", 0, 80, 2, function(value)
+        local r, g, b = DS.rgba("bgFrame")
+        body.bg:SetColorTexture(r, g, b, 1-value)
+    end)
+
+    label(346, "关于", true)
+    local logo = DS.createSurface(drawer, {x=16, y=380, w=36, h=36})
+    DS.createLogo(logo, 32)
+    local version = C_AddOns and C_AddOns.GetAddOnMetadata("RallyCall", "Version") or ""
+    DS.createText(drawer, {x=62, y=376, w=236, h=22, text="集结号  "..version, color="textPrimary"})
+    DS.createText(drawer, {x=62, y=398, w=236, h=22, text="人齐了，出发！  ·  SoaringLabs", color="accent"})
+    label(432, "开源  github.com/SoaringLabs/RallyCall")
+    label(456, "反馈  请在 GitHub Issues 提交问题")
+    label(490, "输入 /rally 打开或关闭集结号")
+    label(514, "快捷键  游戏设置 → 按键绑定 → 集结号")
+end
+
+local settingsButton
+drawer:SetScript("OnHide", function() settingsButton:SetState("default") end)
+settingsButton = DS.createButton(bar, {
+    x=closeX-46, y=TITLE_CONTROL_Y, w=30, h=DS.size.controlSm,
+    variant="ghost", icon="gear", iconSize=17, iconOnly=true,
+    onEnter=function(self)
+        tip:Begin(self, {minWidth=80})
+        tip:AddTitle("设置")
+        tip:Finish()
+    end,
+    onLeave=function(self) tip:HideFor(self) end,
+    onClick=function()
+        if drawer:IsShown() then drawer:Hide(); return end
+        R.dismiss()
+        settingsButton:SetState("active")
+        drawer:Show()
+        DS.appear(drawer, "menu", function(remaining)
+            drawer:SetPoint("TOPLEFT", body, "TOPLEFT", BODY_W-312+18*remaining, -TITLE_H)
+        end)
+    end,
+})
+frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
+frame:SetScript("OnEvent", function()
+    if not frame:IsShown() then return end
+    if menu:IsShown() and not menu:IsMouseOver() and not selector:IsMouseOver() then menu:Hide() end
+    if drawer:IsShown() and not drawer:IsMouseOver() and not settingsButton:IsMouseOver() then drawer:Hide() end
+end)
+
 function R.dismiss()
+    drawer:Hide()
     menu:Hide()
     tip:Hide()
 end
 
 function R.initPanel()
-    frame:SetPoint("CENTER", UIParent, "CENTER", R.db.x or 0, R.db.y or 0)
-    local mini = DS.createMinimapButton({
+    mini = DS.createMinimapButton({
         name = "RallyCallMinimap",
     })
-    local function position()
+    positionMini = function()
         local r = Minimap:GetWidth() / 2 + 4
         mini:ClearAllPoints()
         mini:SetPoint("CENTER", Minimap, "CENTER", r * math.cos(R.db.angle), r * math.sin(R.db.angle))
     end
-    position()
+    positionMini()
     mini:RegisterForDrag("LeftButton")
     mini:SetScript("OnDragStart", function()
         tip:HideFor(mini)
@@ -893,7 +1058,7 @@ function R.initPanel()
             local cx, cy = Minimap:GetCenter()
             local scale = Minimap:GetEffectiveScale()
             R.db.angle = math.atan2(y / scale - cy, x / scale - cx)
-            position()
+            positionMini()
         end)
     end)
     mini:SetScript("OnDragStop", function() mini:SetScript("OnUpdate", nil) end)
@@ -909,5 +1074,6 @@ function R.initPanel()
         mini:SetHovered(false)
         tip:HideFor(mini)
     end)
+    buildSettings()
     table.insert(UISpecialFrames, "RallyCallPanel")
 end

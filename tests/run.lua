@@ -64,6 +64,10 @@ local function animate(dt)
     end
 end
 local methods={}
+function methods:SetValue(v) self.value=v; if self.OnValueChanged then self:OnValueChanged(v) end end
+function methods:IsMouseOver() return self.over end
+function methods:SetScale(v) self.scale=v end
+function methods:GetScale() return self.scale or 1 end
 function methods:GetAlpha() return self.alpha or 1 end
 function methods:SetAlpha(v) assert(v>=0 and v<=1);self.alpha=v end
 function methods:HookScript(k,hook)
@@ -71,7 +75,7 @@ function methods:HookScript(k,hook)
     self[k]=function(...) old(...);hook(...) end
 end
 for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStrata
-    SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
+    SetOrientation SetMinMaxValues SetValueStep SetObeyStepOnDrag SetThumbTexture SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
     SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag
     SetAutoFocus SetMaxLetters ClearFocus SetNormalTexture SetHighlightTexture SetScrollChild
     RegisterEvent AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
@@ -116,7 +120,7 @@ function methods:Show() self.shown=true;if self.OnShow then self:OnShow() end en
 function methods:SetShown(v) if v then self:Show() else self:Hide() end end
 function methods:IsShown() return self.shown end
 function CreateFrame(kind,name,parent)
-    local o=setmetatable({kind=kind,parent=parent},{__index=methods})
+    local o=setmetatable({kind=kind,parent=parent,name=name},{__index=methods})
     frames[#frames+1]=o
     return o
 end
@@ -126,6 +130,7 @@ function methods:CreateFontString() return CreateFrame("Font",nil,self) end
 UISpecialFrames,SlashCmdList,RAID_CLASS_COLORS,LOCALIZED_CLASS_NAMES_MALE={},{},{},{MAGE="法师"}
 Minimap,UIParent,GameTooltip=CreateFrame(),CreateFrame(),CreateFrame()
 UIParent:SetSize(1440,900)
+C_AddOns={GetAddOnMetadata=function() return "test-version" end}
 local active
 function IsInGroup() return active~=nil end
 function UnitLevel() return 60 end
@@ -425,7 +430,7 @@ for _,cell in ipairs({owner.activity,owner.number,owner.leader,owner.composition
     edge=cell.point[2]+cell:GetWidth()
 end
 assert(edge<=owner:GetWidth() and owner.note:GetWidth()>346)
-for text,cell in pairs({["副本"]=owner.activity,["队长"]=owner.leader,["团队"]=owner.composition,["说明"]=owner.note,["联系"]=action}) do
+for text,cell in pairs({["活动"]=owner.activity,["队长"]=owner.leader,["团队"]=owner.composition,["说明"]=owner.note,["联系"]=action}) do
     local header=findWidget(function(w) return w.text==text end)
     assert(header.point[2]==cell.point[2])
 end
@@ -493,7 +498,7 @@ do
     local view=owner:GetParent():GetParent()
     local height=owner:GetHeight()
     local visible=view:GetHeight()/height
-    assert(visible==11 and R.panel:GetHeight()==566)
+    assert(visible==11 and R.panel:GetHeight()==604)
     assert(action:GetHeight()==24 and -action.point[3]*2+action:GetHeight()==height)
     assert(owner.note:GetHeight()>=34 and owner.note:GetHeight()-2*owner.note.point[3]==height)
     local saved=R.rows
@@ -745,8 +750,92 @@ active={activityIDs={800},comment="自己的活动"}
 assert(#R.catalog()==4 and R.pin(a,R.rows).activity.id==800)
 R.draw()
 R.select(nil)
-assert(#R.rows==0 and R.selected==nil and summary.text=="总共 1 条") -- still pinned
+assert(#R.rows==0 and R.selected==nil and summary.text=="总共 0 条") -- single-player entries belong to the player view
 active=nil
 R.draw()
 assert(summary.text=="总共 0 条")
 print("PASS login, level filter, latest selection, refresh, whisper, pin, close and timeout")
+
+-- RALLYCALL-4: exercise the actual UI callbacks rather than just the catalog.
+do
+    local function find(match)
+        for _,w in ipairs(frames) do if match(w) then return w end end
+        error("missing widget")
+    end
+    local function button(label)
+        return find(function(w) return w.text==label and w.parent.kind=="Button" end).parent
+    end
+    local gear=find(function(w) return w._kind=="gear" end).parent
+    local drawer=button("重置界面位置").parent
+    local mini=find(function(w) return w.name=="RallyCallMinimap" end)
+    assert(not button("查找玩家").OnClick and not button("创建队伍").OnClick)
+    gear:OnClick()
+    assert(drawer:IsShown() and hasText("test-version"))
+    button("显示小地图按钮"):OnClick()
+    assert(not mini:IsShown() and R.db.showMinimap==false)
+    button("显示小地图按钮"):OnClick()
+    assert(mini:IsShown())
+    button("锁定窗口位置"):OnClick()
+    assert(R.db.locked)
+    R.db.x,R.db.y,R.db.angle=42,25,1
+    button("重置界面位置"):OnClick()
+    assert(not R.db.x and not R.db.y and R.db.angle==2.5)
+    button("60 秒"):OnClick()
+    assert(R.db.delay==60)
+    for _,w in ipairs(frames) do
+        if w.kind=="Slider" then w:SetValue(w.value==100 and 110 or 40) end
+    end
+    assert(R.panel.scale==1.1 and R.db.transparency==40)
+    drawer.over=true
+    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    assert(drawer:IsShown())
+    drawer.over=false
+    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    assert(not drawer:IsShown())
+    button("人数"):OnClick()
+    assert(R.db.sortMode==R.sortMode)
+    button("自动刷新"):OnClick()
+    assert(R.db.auto and not R.nextRefresh)
+    local before=#requests
+    local categories={[116]="任务和地图",[118]="战场",[120]="自定义"}
+    C_LFGList.GetAvailableActivities=function(cat) return categories[cat] and {cat+1000} or {} end
+    C_LFGList.GetActivityInfoTable=function(id)
+        return {categoryID=id-1000, fullName="目标"..id, maxNumPlayers=0}
+    end
+    C_LFGList.Search=function(cat,_,_,_,_,_,ids)
+        assert(#ids==1 and cat==ids[1]-1000)
+        requests[#requests+1]=ids[1]
+    end
+    for _,cat in ipairs({116,118,120}) do
+        selector:OnClick()
+        button(categories[cat]):OnClick()
+        assert(#requests==before and menu:IsShown())
+        result=cat+1000
+        button("目标"..result):OnClick()
+        before=before+1
+        assert(not menu:IsShown() and requests[before]==result and not R.selected.max)
+        assert(R.nextRefresh==now+60)
+        info.numMembers=1
+        fire(done)
+        assert(summary.text=="总共 0 条")
+        R.request()
+        before=before+1
+        info.numMembers=2
+        fire(done)
+        assert(summary.text=="总共 1 条")
+    end
+    R.panel:Hide()
+    assert(not R.nextRefresh and R.db.auto and not R.db.selected)
+    local restored={}
+    for line in io.lines(root.."RallyCall.toc") do
+        local path=line:match("^([%w_]+%.lua)%s*$")
+        if path then assert(loadfile(root..path))("RallyCall",restored) end
+    end
+    local login=frames[#frames]
+    login:OnEvent("PLAYER_LOGIN")
+    restored.panel:Show()
+    assert(restored.db.delay==60 and restored.auto and restored.sortMode==R.sortMode)
+    assert(restored.panel.scale==1.1 and restored.db.locked and restored.db.transparency==40)
+    assert(not restored.selected and not restored.nextRefresh and #requests==before)
+    print("PASS navigation, three new categories, single search, group-only results and settings")
+end

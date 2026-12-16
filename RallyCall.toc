@@ -2,11 +2,11 @@
 ## AllowLoadGameType: camelot
 ## Title: RallyCall
 ## Title-zhCN: 集结号 |cffc8a86bRallyCall|r
-## Notes: Browse official dungeon and raid listings. /rally
-## Notes-zhCN: 查找地下城与团队副本队伍。/rally
+## Notes: Browse official activity listings. /rally
+## Notes-zhCN: 查找活动队伍。/rally
 ## Author: SoaringLabs
 ## X-License: MIT
-## Version: 0.1.0-alpha.21
+## Version: 0.1.0-alpha.22
 ## SavedVariables: RallyCallDB
 DesignSystem.lua
 Model.lua
