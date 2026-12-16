@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "states": {},
+  "status_sync": {
+    "enabled": false
+  },
+  "plane": {
+    "api_url": "https://api.plane.so",
+    "app_url": "https://app.plane.so",
+    "workspace": "soaring-labs",
+    "project_id": "c2d25508-7c83-42e6-9b43-5c6c6122d449",
+    "project_identifier": "RALLYCALL"
+  },
+  "github": {
+    "repository": "SoaringLabs/RallyCall",
+    "base_branch": "main"
+  },
+  "completion": {
+    "policy": "manual",
+    "manual_label": "manual-acceptance"
+  }
+}
