@@ -392,6 +392,8 @@ do
     R.pin=function() return mine end
     R.draw()
     assert(owner.row==mine and clear:GetParent():IsShown() and summary.text:find("另置顶 1"))
+    assert(action.caption.text=="当前队伍" and not action._enabled)
+    assert(owner.activity:GetHeight()==owner:GetHeight())
     R.pin=pin
     R.selected,R.rows=c,{raid}
     R.draw()
@@ -487,6 +489,30 @@ local function copyRow(row)
     return copy
 end
 local originalRow=R.rows[1]
+do
+    local view=owner:GetParent():GetParent()
+    local height=owner:GetHeight()
+    local visible=view:GetHeight()/height
+    assert(visible==11 and R.panel:GetHeight()==566)
+    assert(action:GetHeight()==24 and -action.point[3]*2+action:GetHeight()==height)
+    assert(owner.note:GetHeight()>=34 and owner.note:GetHeight()-2*owner.note.point[3]==height)
+    local saved=R.rows
+    R.rows={}
+    for i=1,visible+1 do
+        local entry=copyRow(originalRow)
+        entry.key="scroll-"..i
+        R.rows[i]=entry
+    end
+    R.draw(true)
+    view:OnMouseWheel(-1)
+    assert(view:GetVerticalScroll()==height)
+    view:OnMouseWheel(-1)
+    assert(view:GetVerticalScroll()==height)
+    R.rows=saved
+    R.draw(true)
+    assert(view:GetVerticalScroll()==0)
+    print("PASS compact viewport, two-line notes, centered actions and whole-row scrolling")
+end
 local other=copyRow(originalRow)
 other.key,other.n,other.created="team2",2,originalRow.created+1
 R.rows={copyRow(originalRow),other}

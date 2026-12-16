@@ -3,8 +3,11 @@ local DS = R.DS
 
 local PANEL_W = 940
 local ROW_H = DS.size.rowHeight
-local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 28, 9 * ROW_H, 34
-local FILTER_H = 32
+local NOTE_INSET = 3
+local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 24, 11 * ROW_H, 32
+local FILTER_H = 30
+local TITLE_CONTROL_Y = (TITLE_H - DS.size.controlSm) / 2
+local FILTER_CONTROL_Y = (FILTER_H - DS.size.controlSm) / 2
 local PANEL_H = TITLE_H + FILTER_H + HEAD_H + LIST_H + FOOTER_H + 2
 local BODY_W, BODY_H = PANEL_W - 2, PANEL_H - 2
 local LIST_Y = TITLE_H + FILTER_H + HEAD_H
@@ -150,27 +153,16 @@ local function rowWidget(parent)
         color = "textSecondary",
     })
     if b.activity.SetNonSpaceWrap then b.activity:SetNonSpaceWrap(true) end
-    b.pinnedTag = DS.createText(b, {
-        x = COLS.activity.x,
-        y = 31,
-        w = COLS.activity.w,
-        h = 15,
-        style = "micro",
-        color = "accent",
-        text = "当前队伍",
-    })
-    b.pinnedTag:Hide()
-
     b.note = DS.createText(b, {
         x = COLS.note.x,
-        y = 4,
+        y = NOTE_INSET,
         w = COLS.note.w,
-        h = ROW_H - 8,
+        h = ROW_H - 2 * NOTE_INSET,
         style = "body",
         color = "textPrimary",
         wrap = true,
         maxLines = 2,
-        spacing = 3,
+        spacing = 2,
         valign = "MIDDLE",
     })
 
@@ -331,19 +323,9 @@ local function paint(b, row, showTeam, descriptionX)
     local extraColor = muted and "delistedText" or "accentDim"
     local extra = #row.names > 1 and (" " .. DS.colorize("+" .. (#row.names - 1), extraColor)) or ""
     b.activity:SetText(row.activity.name .. extra)
-    b.activity:ClearAllPoints()
-    if current then
-        b.activity:SetPoint("TOPLEFT", COLS.activity.x, -1)
-        b.activity:SetSize(COLS.activity.w, 30)
-        b.pinnedTag:Show()
-    else
-        b.activity:SetPoint("TOPLEFT", COLS.activity.x, 0)
-        b.activity:SetSize(COLS.activity.w, ROW_H)
-        b.pinnedTag:Hide()
-    end
 
     -- Preserve intact native protected comment tokens without wrapping markup.
-    positionNote(b.note, descriptionX, DS.space.xs)
+    positionNote(b.note, descriptionX, NOTE_INSET)
     b.note:SetText(row.comment ~= "" and row.comment or DS.colorize("无招募说明", muted and "delistedText" or "textFaint"))
     local cap = row.activity.max
     DS.setTextColor(b.note, muted and "delistedText" or "textPrimary")
@@ -439,7 +421,7 @@ end)
 
 local emblem = DS.createSurface(bar, {
     x = DS.space.lg,
-    y = 9,
+    y = (TITLE_H - 20) / 2,
     w = 20,
     h = 20,
     bg = "bgEmblem",
@@ -464,7 +446,7 @@ local refreshX = closeX - 2 * DS.space.md - refreshW
 local autoX = refreshX - DS.space.md - 98 - 56
 local selectX, selectW = 102, 222
 local selector = DS.createSelectTrigger(bar, {
-    x = selectX, y = 5, w = selectW, h = DS.size.controlMd,
+    x = selectX, y = (TITLE_H - DS.size.controlMd) / 2, w = selectW, h = DS.size.controlMd,
     placeholder = "选择副本",
     onClick = function() R.menu() end,
     onClear = function() R.select(nil) end,
@@ -472,14 +454,14 @@ local selector = DS.createSelectTrigger(bar, {
 local statusX = selectX + selectW + DS.space.lg
 local statusBadge = DS.createStatusBadge(bar, {
     x = statusX,
-    y = 7,
+    y = TITLE_CONTROL_Y,
     w = autoX - statusX - DS.space.md,
     h = DS.size.controlSm,
 })
 
 local autoControl = DS.createSegmentedControl(bar, {
     x = autoX,
-    y = 7,
+    y = TITLE_CONTROL_Y,
     leftW = 98,
     rightW = 56,
     h = DS.size.controlSm,
@@ -491,7 +473,7 @@ local autoControl = DS.createSegmentedControl(bar, {
 
 local refreshBtn = DS.createButton(bar, {
     x = refreshX,
-    y = 7,
+    y = TITLE_CONTROL_Y,
     w = refreshW,
     h = DS.size.controlSm,
     variant = "primary",
@@ -508,7 +490,7 @@ DS.addDivider(bar, "VERTICAL", { x = closeX - DS.space.md, insetTop = 11, insetB
 
 DS.createButton(bar, {
     x = closeX,
-    y = 7,
+    y = TITLE_CONTROL_Y,
     w = 24,
     h = DS.size.controlSm,
     variant = "ghost",
@@ -534,7 +516,7 @@ local function addRoleGroup(x, role, label)
     icon:SetSize(18, 18)
     icon:SetPoint("LEFT", controls, "LEFT", x, 0)
     roleGroups[role] = DS.createSlidingSegments(controls, {
-        x=x+24, y=4, width=56, h=DS.size.controlSm, labels={"不限", "无"..label, "有"..label},
+        x=x+24, y=FILTER_CONTROL_Y, width=56, h=DS.size.controlSm, labels={"不限", "无"..label, "有"..label},
         onSelect=function(index)
             local choice = roleChoices[index]
             if filters[role] == choice then filters[role] = nil
@@ -550,7 +532,7 @@ local function clearFilters()
     R.draw(true)
 end
 local resetFilters = DS.createButton(toolbar, {
-    x=498, y=4, w=64, h=24, label="重置", icon="close", variant="ghost", onClick=clearFilters,
+    x=498, y=FILTER_CONTROL_Y, w=64, h=DS.size.controlSm, label="重置", icon="close", variant="ghost", onClick=clearFilters,
 })
 local paused = DS.createText(toolbar, {
     x=14, y=0, w=460, h=FILTER_H, style="caption", color="textMuted",

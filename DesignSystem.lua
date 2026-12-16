@@ -128,7 +128,7 @@ DS.size = {
     roleGap = 1,
     controlSm = 24,
     controlMd = 28,
-    rowHeight = 48,
+    rowHeight = 40,
     scrollW   = 4,
     border    = 1,
 }
