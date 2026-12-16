@@ -1,0 +1,1627 @@
+local _, R = ...
+
+local DS = {}
+R.DS = DS
+
+local FONT_PATH = STANDARD_TEXT_FONT or "Fonts\\ARKai_T.ttf"
+
+local function parseColor(hex, alpha)
+    return {
+        tonumber(hex:sub(1, 2), 16) / 255,
+        tonumber(hex:sub(3, 4), 16) / 255,
+        tonumber(hex:sub(5, 6), 16) / 255,
+        alpha or 1,
+        hex = hex,
+    }
+end
+
+-- Design Tokens: Warm Charcoal & Antique Bronze palette
+DS.color = {
+    -- Surfaces
+    bgFrame         = parseColor("181715", 0.98),
+    bgTitlebar      = parseColor("211f1b", 1.00),
+    bgToolbar       = parseColor("1c1a17", 1.00),
+    bgColHead       = parseColor("141311", 1.00),
+    bgFooter        = parseColor("151412", 1.00),
+    bgInput         = parseColor("12110f", 1.00),
+    bgDropdown      = parseColor("1c1a17", 0.99),
+    bgTooltip       = parseColor("191714", 0.98),
+    bgControl       = parseColor("24211c", 1.00),
+    bgControlHover  = parseColor("2e2922", 1.00),
+    bgControlActive = parseColor("332b1f", 1.00),
+    bgControlSubtle = parseColor("171512", 1.00),
+    bgShadow        = parseColor("080706", 0.55),
+    bgEmblem        = parseColor("14120f", 1.00),
+    transparent     = parseColor("000000", 0.00),
+
+    -- Borders & hairlines (restrained bronze/charcoal framing)
+    borderFrame        = parseColor("3b342a", 0.86),
+    borderCorner       = parseColor("c8a86b", 0.28),
+    borderSubtle       = parseColor("2b2721", 0.74),
+    borderRow          = parseColor("24211c", 0.58),
+    borderRowPinned    = parseColor("5a4b33", 0.48),
+    borderControl      = parseColor("342e26", 0.82),
+    borderControlHover = parseColor("786445", 0.84),
+    borderFocus        = parseColor("c8a86b", 0.72),
+    borderDropdown     = parseColor("433a2d", 0.90),
+    borderTooltip      = parseColor("443b2e", 0.88),
+    tooltipRule        = parseColor("332d25", 0.72),
+
+    -- Accent & semantic states
+    accent        = parseColor("c8a86b", 1.00),
+    accentBright  = parseColor("ead4a4", 1.00),
+    accentDim     = parseColor("927b52", 1.00),
+    accentSoft    = parseColor("c8a86b", 0.14),
+    accentTint    = parseColor("c8a86b", 0.08),
+    accentBorder  = parseColor("c8a86b", 0.44),
+
+    success       = parseColor("7bb88e", 1.00),
+    successBright = parseColor("9ad4ac", 1.00),
+    successBg     = parseColor("7bb88e", 0.11),
+    successHover  = parseColor("7bb88e", 0.17),
+    successBorder = parseColor("7bb88e", 0.40),
+
+    warning       = parseColor("d8a062", 1.00),
+    danger        = parseColor("d1776e", 1.00),
+
+    -- Row states
+    dimMask = parseColor("080706", 1),
+    rowBg          = parseColor("181715", 1.00),
+    rowHover       = parseColor("23201b", 1.00),
+    rowPinned      = parseColor("252017", 1.00),
+    rowPinnedHover = parseColor("2e271c", 1.00),
+    rowFresh       = parseColor("222019", 1.00),
+    rowFreshHover  = parseColor("2b271e", 1.00),
+    rowAccentHover  = parseColor("c8a86b", 0.50),
+    rowAccentPinned = parseColor("c8a86b", 0.95),
+    rowAccentFresh  = parseColor("c8a86b", 0.72),
+
+    -- Typography
+    textPrimary   = parseColor("ece7de", 1.00),
+    textSecondary = parseColor("cac2b5", 1.00),
+    textMuted     = parseColor("948d81", 1.00),
+    textFaint     = parseColor("666056", 1.00),
+    textDisabled  = parseColor("585249", 1.00),
+
+    countText = parseColor("fffaf0", 1.00),
+
+    -- Scrollbar
+    scrollTrack      = parseColor("141311", 0.55),
+    scrollThumb      = parseColor("7d6b4f", 0.58),
+    scrollThumbHover = parseColor("ab9266", 0.84),
+
+    -- Ghost hover wash
+    ghostHover       = parseColor("f0e4cc", 0.055),
+    ghostBorderHover = parseColor("f0e4cc", 0.12),
+}
+
+DS.type = {
+    partySize = { size = 15, color = "countText" },
+    roleCount = { size = 14, color = "countText" },
+    title   = { size = 14, color = "textPrimary" },
+    body    = { size = 13, color = "textPrimary" },
+    control = { size = 12, color = "textPrimary" },
+    meta    = { size = 12, color = "textSecondary" },
+    caption = { size = 11, color = "textMuted" },
+    micro   = { size = 10, color = "accent" },
+}
+
+DS.space = {
+    xs = 4,
+    sm = 6,
+    md = 8,
+    lg = 12,
+    xl = 16,
+}
+
+DS.size = {
+    roleIcon = 22,
+    detailIcon = 18,
+    detailRow = 21,
+    roleSlot = 45,
+    roleGap = 1,
+    controlSm = 24,
+    controlMd = 28,
+    rowHeight = 48,
+    scrollW   = 4,
+    border    = 1,
+}
+
+-- Camelot RoleCountLargeNoScriptsTemplate
+DS.media = {
+    logo = "Interface\\AddOns\\RallyCall\\RallyCall.tga",
+    refresh = "Interface\\AddOns\\RallyCall\\Refresh.tga",
+    roleAtlas = {
+        TANK    = "groupfinder-icon-role-large-tank",
+        HEALER  = "groupfinder-icon-role-large-heal",
+        DAMAGER = "groupfinder-icon-role-large-dps",
+    },
+}
+
+function DS.resolveColor(token)
+    if type(token) == "table" then return token end
+    return DS.color[token] or DS.color.textPrimary
+end
+
+function DS.rgba(token)
+    local c = DS.resolveColor(token)
+    return c[1], c[2], c[3], c[4]
+end
+
+function DS.hex(token)
+    return DS.resolveColor(token).hex
+end
+
+function DS.colorize(text, token)
+    return "|cff" .. DS.hex(token) .. (text or "") .. "|r"
+end
+
+function DS.classHex(classFilename)
+    local c = classFilename and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFilename]
+    if c and c.colorStr then return c.colorStr:sub(-6) end
+    return DS.hex("textPrimary")
+end
+
+function DS.setFill(tex, token)
+    tex:SetColorTexture(DS.rgba(token))
+end
+
+function DS.setTextColor(fs, token)
+    local r, g, b = DS.rgba(token)
+    fs:SetTextColor(r, g, b)
+end
+
+-- A single driver runs only while transitions are active. Reversals start
+-- at the current opacity, and recycled rows can snap to their new state.
+DS.motion = { panel=0.12, menu=0.14, tooltip=0.09, control=0.08, row=0.14, refreshTurn=1.1, refreshStop=0.36 }
+local transitions, driver = {}, nil
+local function tick(self, dt)
+    for target, t in pairs(transitions) do
+        t.elapsed = t.elapsed + dt
+        local remaining = math.max(0, 1 - t.elapsed / t.duration)
+        target:SetAlpha(t.goal + (t.start - t.goal) * remaining * remaining)
+        if t.position then t.position(remaining * remaining) end
+        if remaining == 0 then transitions[target] = nil end
+    end
+    if not next(transitions) then self:Hide() end
+end
+
+function DS.fade(target, goal, duration)
+    local current = transitions[target]
+    if not duration or duration <= 0 then
+        transitions[target] = nil
+        target:SetAlpha(goal)
+        return
+    end
+    if current and current.goal == goal then return end
+    local start = target:GetAlpha()
+    if start == goal then transitions[target] = nil; return end
+    if not driver then
+        driver = CreateFrame("Frame")
+        driver:SetScript("OnUpdate", tick)
+    end
+    transitions[target] = {start=start, goal=goal, elapsed=0, duration=duration}
+    driver:Show()
+end
+
+function DS.appear(target, kind, position)
+    DS.fade(target, kind == "control" and 0.55 or 0)
+    DS.fade(target, 1, DS.motion[kind])
+    if position then
+        position(1)
+        transitions[target].position = position
+    end
+end
+
+-- Surface & framing primitives
+function DS.addFill(parent, token, layer, sublevel)
+    local t = parent:CreateTexture(nil, layer or "BACKGROUND", nil, sublevel or 0)
+    t:SetAllPoints()
+    DS.setFill(t, token or "transparent")
+    return t
+end
+
+function DS.addBorder(parent, token, thickness, layer)
+    local size = thickness or DS.size.border
+    local drawLayer = layer or "BORDER"
+    local edges = {}
+    local function edge()
+        local t = parent:CreateTexture(nil, drawLayer)
+        DS.setFill(t, token or "borderSubtle")
+        return t
+    end
+    edges.top = edge()
+    edges.top:SetPoint("TOPLEFT", 0, 0)
+    edges.top:SetPoint("TOPRIGHT", 0, 0)
+    edges.top:SetHeight(size)
+
+    edges.bottom = edge()
+    edges.bottom:SetPoint("BOTTOMLEFT", 0, 0)
+    edges.bottom:SetPoint("BOTTOMRIGHT", 0, 0)
+    edges.bottom:SetHeight(size)
+
+    edges.left = edge()
+    edges.left:SetPoint("TOPLEFT", 0, -size)
+    edges.left:SetPoint("BOTTOMLEFT", 0, size)
+    edges.left:SetWidth(size)
+
+    edges.right = edge()
+    edges.right:SetPoint("TOPRIGHT", 0, -size)
+    edges.right:SetPoint("BOTTOMRIGHT", 0, size)
+    edges.right:SetWidth(size)
+
+    function edges:SetColor(nextToken)
+        for _, side in ipairs({ self.top, self.bottom, self.left, self.right }) do
+            DS.setFill(side, nextToken)
+        end
+    end
+    function edges:SetShown(visible)
+        for _, side in ipairs({ self.top, self.bottom, self.left, self.right }) do
+            side:SetShown(visible)
+        end
+    end
+    return edges
+end
+
+function DS.addCornerTicks(parent, token, length)
+    local len = length or 4
+    local color = token or "borderCorner"
+    local function seg()
+        local t = parent:CreateTexture(nil, "OVERLAY")
+        DS.setFill(t, color)
+        return t
+    end
+    local specs = {
+        { "TOPLEFT", len, 1 }, { "TOPLEFT", 1, len },
+        { "TOPRIGHT", len, 1 }, { "TOPRIGHT", 1, len },
+        { "BOTTOMLEFT", len, 1 }, { "BOTTOMLEFT", 1, len },
+        { "BOTTOMRIGHT", len, 1 }, { "BOTTOMRIGHT", 1, len },
+    }
+    for _, s in ipairs(specs) do
+        local t = seg()
+        t:SetPoint(s[1], 0, 0)
+        t:SetSize(s[2], s[3])
+    end
+end
+
+function DS.addDivider(parent, orientation, opts)
+    opts = opts or {}
+    local t = parent:CreateTexture(nil, opts.layer or "BORDER")
+    DS.setFill(t, opts.color or "borderSubtle")
+    if orientation == "VERTICAL" then
+        t:SetWidth(opts.thickness or 1)
+        if opts.x then
+            t:SetPoint("TOPLEFT", opts.x, -(opts.insetTop or 0))
+            t:SetPoint("BOTTOMLEFT", opts.x, opts.insetBottom or 0)
+        else
+            t:SetPoint("TOP", 0, -(opts.insetTop or 0))
+            t:SetPoint("BOTTOM", 0, opts.insetBottom or 0)
+        end
+    else
+        t:SetHeight(opts.thickness or 1)
+        if opts.edge == "TOP" then
+            t:SetPoint("TOPLEFT", opts.insetLeft or 0, 0)
+            t:SetPoint("TOPRIGHT", -(opts.insetRight or 0), 0)
+        elseif opts.y then
+            t:SetPoint("TOPLEFT", opts.insetLeft or 0, -opts.y)
+            t:SetPoint("TOPRIGHT", -(opts.insetRight or 0), -opts.y)
+        else
+            t:SetPoint("BOTTOMLEFT", opts.insetLeft or 0, 0)
+            t:SetPoint("BOTTOMRIGHT", -(opts.insetRight or 0), 0)
+        end
+    end
+    return t
+end
+
+function DS.addAccentBar(parent, width, insetY)
+    local bar = parent:CreateTexture(nil, "ARTWORK")
+    local pad = insetY or 0
+    bar:SetPoint("TOPLEFT", 0, -pad)
+    bar:SetPoint("BOTTOMLEFT", 0, pad)
+    bar:SetWidth(width or 2)
+    bar:Hide()
+    function bar:SetAccent(token)
+        if token then
+            DS.setFill(self, token)
+            self:Show()
+        else
+            self:Hide()
+        end
+    end
+    return bar
+end
+
+function DS.createSurface(parent, opts)
+    opts = opts or {}
+    local f = CreateFrame(opts.kind or "Frame", opts.name, parent)
+    if opts.x ~= nil or opts.y ~= nil then
+        f:SetPoint("TOPLEFT", opts.x or 0, -(opts.y or 0))
+    end
+    if opts.w and opts.h then
+        f:SetSize(opts.w, opts.h)
+    end
+    if opts.bg then
+        f.bg = DS.addFill(f, opts.bg)
+    end
+    if opts.border then
+        f.border = DS.addBorder(f, opts.border, opts.borderSize)
+    end
+    if opts.corners then
+        DS.addCornerTicks(f, opts.cornerColor, opts.cornerLen)
+    end
+    function f:SetSurface(bgToken, borderToken)
+        if self.bg and bgToken then DS.setFill(self.bg, bgToken) end
+        if self.border and borderToken then self.border:SetColor(borderToken) end
+    end
+    return f
+end
+
+-- Typography primitive
+function DS.createText(parent, opts)
+    opts = opts or {}
+    local preset = DS.type[opts.style or "control"] or DS.type.control
+    local fs = parent:CreateFontString(nil, opts.layer or "OVERLAY", "GameFontHighlight")
+    if opts.x ~= nil or opts.y ~= nil then
+        fs:SetPoint("TOPLEFT", opts.x or 0, -(opts.y or 0))
+    end
+    if opts.w and opts.h then
+        fs:SetSize(opts.w, opts.h)
+    end
+    fs:SetJustifyH(opts.align or "LEFT")
+    if fs.SetJustifyV then
+        fs:SetJustifyV(opts.valign or "MIDDLE")
+    end
+    fs:SetWordWrap(opts.wrap == true)
+    if opts.maxLines then fs:SetMaxLines(opts.maxLines) end
+    if opts.spacing then fs:SetSpacing(opts.spacing) end
+    fs:SetFont(FONT_PATH, opts.size or preset.size, "")
+    DS.setTextColor(fs, opts.color or preset.color)
+    fs:SetText(opts.text or "")
+    return fs
+end
+
+-- Keep every count and badge on a fixed grid, including zero and unknown counts.
+local roleOrder = { "TANK", "HEALER", "DAMAGER" }
+function DS.createRoleCounts(parent, opts)
+    local group = DS.createSurface(parent, opts)
+    group.slots = {}
+    local size, step = DS.size.roleIcon, DS.size.roleSlot
+    local countWidth = step - size - DS.space.xs - DS.size.roleGap
+    for i, role in ipairs(roleOrder) do
+        local x = (i - 1) * step
+        local count = DS.createText(group, {
+            x = x, y = 0, w = countWidth, h = opts.h,
+            style = "roleCount", align = "CENTER",
+        })
+        local icon = group:CreateTexture(nil, "ARTWORK")
+        icon:SetAtlas(DS.media.roleAtlas[role], false)
+        icon:SetSize(size, size)
+        icon:SetPoint("LEFT", group, "LEFT", x + countWidth + DS.size.roleGap, 0)
+        group.slots[i] = { count = count, icon = icon }
+    end
+    function group:SetCounts(counts)
+        if not counts then self:Hide(); return end
+        for i, role in ipairs(roleOrder) do
+            self.slots[i].count:SetText(tostring(counts[role] or "?"))
+        end
+        self:Show()
+    end
+    return group
+end
+
+-- Centralized geometric vector icons (native lines and tintable masks, mouse click-through)
+local function addLineSegment(holder, lines, layer, thickness, x1, y1, x2, y2, alphaScale)
+    local line = holder:CreateLine(nil, layer)
+    line:SetThickness(thickness)
+    line:SetStartPoint("CENTER", holder, x1, y1)
+    line:SetEndPoint("CENTER", holder, x2, y2)
+    lines[#lines + 1] = { line = line, alphaScale = alphaScale or 1 }
+    return line
+end
+
+local function updateChevronGeometry(holder, dir)
+    local s = holder._size
+    local t = holder._thickness
+    local hw = s * 0.36
+    local hh = s * 0.18
+    local len = math.sqrt(hw * hw + (2 * hh) * (2 * hh))
+    local d = (t * hh / hw) * 0.90
+    local extX = d * (hw / len)
+    local extY = d * (2 * hh / len)
+    local shiftY = (dir == "up" and -extY or extY) * 0.25
+
+    local l1 = holder._lines[1].line
+    local l2 = holder._lines[2].line
+    if dir == "up" then
+        l1:SetStartPoint("CENTER", holder, -hw, -hh + shiftY)
+        l1:SetEndPoint("CENTER", holder, extX, hh + extY + shiftY)
+        l2:SetStartPoint("CENTER", holder, hw, -hh + shiftY)
+        l2:SetEndPoint("CENTER", holder, -extX, hh + extY + shiftY)
+    else
+        l1:SetStartPoint("CENTER", holder, -hw, hh + shiftY)
+        l1:SetEndPoint("CENTER", holder, extX, -hh - extY + shiftY)
+        l2:SetStartPoint("CENTER", holder, hw, hh + shiftY)
+        l2:SetEndPoint("CENTER", holder, -extX, -hh - extY + shiftY)
+    end
+end
+
+function DS.createIcon(parent, kind, opts)
+    opts = opts or {}
+    local s = opts.size or 12
+    local layer = opts.layer or "OVERLAY"
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:EnableMouse(false)
+    holder:SetSize(s, s)
+    if opts.point then
+        holder:SetPoint(opts.point, opts.relTo or parent, opts.relPoint or opts.point, opts.ox or 0, opts.oy or 0)
+    elseif opts.x ~= nil or opts.y ~= nil then
+        holder:SetPoint("TOPLEFT", opts.x or 0, -(opts.y or 0))
+    end
+
+    local lines = {}
+    holder._kind = kind
+    holder._size = s
+    holder._lines = lines
+
+    if kind == "chevron" then
+        local t = opts.thickness or 1.4
+        holder._thickness = t
+        holder._direction = opts.direction or "down"
+        addLineSegment(holder, lines, layer, t, 0, 0, 0, 0)
+        addLineSegment(holder, lines, layer, t, 0, 0, 0, 0)
+        updateChevronGeometry(holder, holder._direction)
+    elseif kind == "close" then
+        local t = opts.thickness or 1.35
+        local r = s * 0.34
+        addLineSegment(holder, lines, layer, t, -r, r, r, -r)
+        addLineSegment(holder, lines, layer, t, -r, -r, r, r)
+    elseif kind == "check" then
+        local t = opts.thickness or 1.45
+        local vx, vy = -s * 0.12, -s * 0.22
+        local ext = t * 0.32
+        addLineSegment(holder, lines, layer, t, -s * 0.38, s * 0.04, vx + ext, vy - ext)
+        addLineSegment(holder, lines, layer, t, vx - ext, vy - ext, s * 0.40, s * 0.30)
+    elseif kind == "search" then
+        local t = opts.thickness or 1.3
+        local cx, cy = -s * 0.11, s * 0.11
+        local r = s * 0.28
+        local steps = 10
+        local step = (2 * math.pi) / steps
+        local pad = step * 0.08
+        for i = 0, steps - 1 do
+            local a1 = i * step - pad
+            local a2 = (i + 1) * step + pad
+            addLineSegment(
+                holder, lines, layer, t,
+                cx + r * math.cos(a1), cy + r * math.sin(a1),
+                cx + r * math.cos(a2), cy + r * math.sin(a2)
+            )
+        end
+        local diag = 0.7071
+        addLineSegment(
+            holder, lines, layer, t * 1.12,
+            cx + r * diag, cy - r * diag,
+            s * 0.40, -s * 0.40
+        )
+    elseif kind == "refresh" then
+        local mask = holder:CreateTexture(nil, layer)
+        mask:SetAllPoints(holder)
+        mask:SetTexture(DS.media.refresh)
+        holder.mask = mask
+        -- The two arrows are symmetric. Settle at the next half turn.
+        local phase, busy, start, elapsed = 0, false, 0, 0
+        local function rotate(self, dt)
+            if busy then
+                phase = (phase + 2 * dt / DS.motion.refreshTurn) % 1
+            else
+                elapsed = elapsed + dt
+                local left = math.max(0, 1 - elapsed / DS.motion.refreshStop)
+                phase = 1 - (1 - start) * left * left
+                if left == 0 then
+                    phase = 0
+                    self:SetScript("OnUpdate", nil)
+                end
+            end
+            mask:SetRotation(-math.pi * phase)
+        end
+        function holder:SetBusy(active)
+            if busy == active then return end
+            busy = active
+            start, elapsed = phase, 0
+            self:SetScript("OnUpdate", rotate)
+        end
+
+    end
+
+    function holder:SetColor(token)
+        local r, g, b, a = DS.rgba(token)
+        if self.mask then self.mask:SetVertexColor(r, g, b, a or 1) end
+        for _, entry in ipairs(self._lines) do
+            entry.line:SetColorTexture(r, g, b, (a or 1) * entry.alphaScale)
+        end
+    end
+
+    function holder:SetDirection(dir)
+        if self._kind ~= "chevron" then return end
+        local nextDir = (dir == "up") and "up" or "down"
+        if self._direction == nextDir then return end
+        self._direction = nextDir
+        updateChevronGeometry(self, nextDir)
+    end
+
+    holder:SetColor(opts.color or "textMuted")
+    return holder
+end
+
+-- Button style matrix (centralized states for every button variant)
+local BUTTON_STYLES = {
+    secondary = {
+        default  = { bg = "bgControl",       border = "borderControl",      text = "textSecondary" },
+        hover    = { bg = "bgControlHover",  border = "borderControlHover", text = "textPrimary" },
+        active   = { bg = "bgControlActive", border = "borderFocus",        text = "accentBright" },
+        disabled = { bg = "bgControlSubtle", border = "borderSubtle",       text = "textDisabled" },
+    },
+    primary = {
+        default  = { bg = "bgControlActive", border = "borderControlHover", text = "accentBright" },
+        hover    = { bg = "accentSoft",      border = "borderFocus",        text = "textPrimary" },
+        busy     = { bg = "bgControlSubtle", border = "accentBorder",       text = "accent" },
+        disabled = { bg = "bgControlSubtle", border = "borderSubtle",       text = "textDisabled" },
+    },
+    ghost = {
+        default  = { bg = "transparent",     border = "transparent",        text = "textMuted" },
+        hover    = { bg = "ghostHover",      border = "ghostBorderHover",   text = "textPrimary" },
+        active   = { bg = "accentTint",      border = "transparent",        text = "accent" },
+        activeHover = { bg = "accentSoft",   border = "accentBorder",       text = "accentBright" },
+        disabled = { bg = "transparent",     border = "transparent",        text = "textDisabled" },
+    },
+    rowAction = {
+        default        = { bg = "transparent", border = "borderSubtle",       text = "textMuted" },
+        parentHover    = { bg = "accentTint",  border = "accentBorder",       text = "accentBright" },
+        hover          = { bg = "accentSoft",  border = "borderFocus",        text = "textPrimary" },
+        contacted      = { bg = "successBg",   border = "successBorder",      text = "success" },
+        contactedHover = { bg = "successHover", border = "success",           text = "successBright" },
+        pinned         = { bg = "transparent", border = "transparent",        text = "accentDim" },
+        disabled       = { bg = "transparent", border = "borderRow",          text = "textDisabled" },
+    },
+    menuItem = {
+        default     = { bg = "transparent", border = "transparent", text = "textSecondary" },
+        hover       = { bg = "ghostHover",  border = "transparent", text = "textPrimary" },
+        active      = { bg = "accentSoft",  border = "transparent", text = "accentBright" },
+        activeHover = { bg = "accentSoft",  border = "transparent", text = "textPrimary" },
+        disabled    = { bg = "transparent", border = "transparent", text = "textFaint" },
+    },
+}
+
+function DS.createButton(parent, opts)
+    opts = opts or {}
+    local btnW = opts.w or 60
+    local btnH = opts.h or DS.size.controlSm
+    local b = DS.createSurface(parent, {
+        kind = "Button",
+        x = opts.x,
+        y = opts.y,
+        w = btnW,
+        h = btnH,
+        bg = "transparent",
+        border = "transparent",
+    })
+    b._variant = opts.variant or "secondary"
+    b._state = opts.state or "default"
+    b._enabled = true
+    b._hovered = false
+    b._parentHovered = false
+    b._iconOnly = opts.iconOnly == true
+    b._iconShown = opts.icon ~= nil and (opts.iconShown ~= false)
+    b._iconSize = opts.iconSize or 12
+    b._iconGap = opts.iconGap or 5
+    b._align = opts.align or "CENTER"
+
+    local padL = opts.padLeft or 0
+    local padR = opts.padRight or 0
+    b.caption = DS.createText(b, {
+        x = padL,
+        y = 0,
+        w = math.max(1, btnW - padL - padR),
+        h = btnH,
+        style = opts.textStyle or "control",
+        size = opts.fontSize,
+        align = b._align,
+        text = opts.label or "",
+    })
+    if b._iconOnly then
+        b.caption:Hide()
+    end
+
+    if opts.icon then
+        b.icon = DS.createIcon(b, opts.icon, {
+            size = b._iconSize,
+            thickness = opts.iconThickness,
+            color = opts.iconColor or "textMuted",
+            point = "CENTER",
+        })
+        b.icon:SetShown(b._iconShown)
+    end
+
+    local function layoutContent()
+        if not b.icon then return end
+        if b._iconOnly then
+            b.icon:ClearAllPoints()
+            b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
+            b.icon:SetShown(b._iconShown)
+            return
+        end
+        if not b._iconShown then
+            b.icon:Hide()
+            b.caption:ClearAllPoints()
+            b.caption:SetPoint("TOPLEFT", b, "TOPLEFT", padL, 0)
+            b.caption:SetSize(math.max(1, btnW - padL - padR), btnH)
+            b.caption:SetJustifyH(b._align)
+            return
+        end
+        b.icon:Show()
+        if b._align == "LEFT" then
+            local iconX = padL > 0 and padL or 8
+            local textX = iconX + b._iconSize + b._iconGap
+            b.icon:ClearAllPoints()
+            b.icon:SetPoint("LEFT", b, "LEFT", iconX, 0)
+            b.caption:ClearAllPoints()
+            b.caption:SetPoint("LEFT", b, "LEFT", textX, 0)
+            b.caption:SetSize(math.max(1, btnW - textX - padR), btnH)
+            b.caption:SetJustifyH("LEFT")
+        else
+            b.caption:SetWidth(btnW)
+            local textW = b.caption:GetStringWidth() or 0
+            if textW <= 0 then
+                textW = opts.fallbackTextW or 24
+            end
+            textW = math.min(textW, math.max(1, btnW - b._iconSize - b._iconGap - 8))
+            local totalW = b._iconSize + b._iconGap + textW
+            local startX = math.max(5, math.floor((btnW - totalW) / 2 + 0.5))
+            local textX = startX + b._iconSize + b._iconGap
+            b.icon:ClearAllPoints()
+            b.icon:SetPoint("LEFT", b, "LEFT", startX, 0)
+            b.caption:ClearAllPoints()
+            b.caption:SetPoint("LEFT", b, "LEFT", textX, 0)
+            b.caption:SetSize(math.max(1, btnW - textX - 4), btnH)
+            b.caption:SetJustifyH("LEFT")
+        end
+    end
+
+    if opts.accentBar then
+        b.accentBar = DS.addAccentBar(b, 2, opts.accentInset or 0)
+    end
+    if opts.underline then
+        b.underline = b:CreateTexture(nil, "OVERLAY")
+        b.underline:SetPoint("BOTTOMLEFT", padL, 0)
+        b.underline:SetPoint("BOTTOMRIGHT", -padR, 0)
+        b.underline:SetHeight(2)
+        DS.setFill(b.underline, "accent")
+        b.underline:Hide()
+    end
+
+    local function resolvePalette()
+        local map = BUTTON_STYLES[b._variant] or BUTTON_STYLES.secondary
+        if not b._enabled then
+            return map[b._state] or map.disabled or map.default
+        end
+        if b._state == "contacted" then
+            if b._hovered or b._parentHovered then
+                return map.contactedHover or map.contacted
+            end
+            return map.contacted
+        end
+        if b._state == "active" then
+            if b._hovered and map.activeHover then return map.activeHover end
+            return map.active or map.default
+        end
+        if b._state == "busy" then
+            return map.busy or map.default
+        end
+        if b._hovered then return map.hover or map.default end
+        if b._parentHovered and map.parentHover then return map.parentHover end
+        return map.default
+    end
+
+    function b:ApplyStyle()
+        local p = resolvePalette()
+        self:SetSurface(p.bg, p.border)
+        DS.setTextColor(self.caption, p.text)
+        if self.icon then
+            self.icon:SetColor(p.icon or p.text)
+        end
+        if self.accentBar then
+            self.accentBar:SetAccent(self._state == "active" and "accent" or nil)
+        end
+        if self.underline then
+            self.underline:SetShown(self._state == "active")
+        end
+    end
+
+    function b:SetLabel(text)
+        self.caption:SetText(text or "")
+        layoutContent()
+    end
+
+    function b:SetIconShown(shown)
+        if not self.icon then return end
+        local flag = shown == true
+        if self._iconShown == flag then return end
+        self._iconShown = flag
+        layoutContent()
+    end
+
+    function b:SetVariant(variant)
+        self._variant = variant
+        self:ApplyStyle()
+    end
+
+    function b:SetState(state)
+        self._state = state or "default"
+        if self.icon and self.icon.SetBusy then self.icon:SetBusy(self._state == "busy") end
+        self:ApplyStyle()
+    end
+
+    function b:SetParentHovered(flag)
+        self._parentHovered = flag == true
+        self:ApplyStyle()
+    end
+
+    function b:SetControlEnabled(enabled)
+        self._enabled = enabled ~= false
+        self:SetEnabled(self._enabled)
+        if not self._enabled then self._hovered = false end
+        self:ApplyStyle()
+    end
+
+    b:SetScript("OnEnter", function(self)
+        self._hovered = true
+        self:ApplyStyle()
+        DS.appear(self.bg, "control")
+        if opts.onEnter then opts.onEnter(self) end
+    end)
+    b:SetScript("OnLeave", function(self)
+        self._hovered = false
+        self:ApplyStyle()
+        if opts.onLeave then opts.onLeave(self) end
+    end)
+    b:SetScript("OnHide", function(self)
+        if self._hovered then
+            self._hovered = false
+            self:ApplyStyle()
+        end
+    end)
+    if opts.onMouseDown then
+        b:SetScript("OnMouseDown", opts.onMouseDown)
+    end
+    if opts.onClick then
+        b:SetScript("OnClick", opts.onClick)
+    end
+
+    layoutContent()
+    b:ApplyStyle()
+    return b
+end
+
+-- Segmented two-part toggle + cycle control (e.g. Auto-Refresh ON/OFF | 15s)
+function DS.createSegmentedControl(parent, opts)
+    local h = opts.h or DS.size.controlSm
+    local leftW = opts.leftW or 96
+    local rightW = opts.rightW or 56
+    local box = DS.createSurface(parent, {
+        x = opts.x,
+        y = opts.y,
+        w = leftW + rightW,
+        h = h,
+        bg = "bgControlSubtle",
+        border = "borderControl",
+    })
+
+    local left = CreateFrame("Button", nil, box)
+    left:SetPoint("TOPLEFT", 1, -1)
+    left:SetSize(leftW - 1, h - 2)
+    left.bg = DS.addFill(left, "transparent")
+
+    local dot = left:CreateTexture(nil, "OVERLAY")
+    dot:SetPoint("LEFT", 9, 0)
+    dot:SetSize(5, 5)
+    DS.setFill(dot, "textFaint")
+
+    local leftLabel = DS.createText(left, {
+        x = 20,
+        y = 0,
+        w = leftW - 24,
+        h = h - 2,
+        style = "caption",
+        size = 11,
+        align = "LEFT",
+        text = opts.leftLabel or "",
+    })
+
+    DS.addDivider(box, "VERTICAL", { x = leftW, insetTop = 3, insetBottom = 3, color = "borderSubtle" })
+
+    local right = CreateFrame("Button", nil, box)
+    right:SetPoint("TOPLEFT", leftW + 1, -1)
+    right:SetSize(rightW - 2, h - 2)
+    right.bg = DS.addFill(right, "transparent")
+
+    local rightLabel = DS.createText(right, {
+        x = 0,
+        y = 0,
+        w = rightW - 2,
+        h = h - 2,
+        style = "caption",
+        size = 11,
+        align = "CENTER",
+        text = opts.rightLabel or "",
+    })
+
+    box._active = false
+    box._leftHover = false
+    box._rightHover = false
+
+    local function sync()
+        if box._active then
+            box.border:SetColor(box._leftHover and "success" or "successBorder")
+            DS.setFill(dot, box._leftHover and "successBright" or "success")
+            DS.setFill(left.bg, box._leftHover and "successHover" or "successBg")
+            DS.setTextColor(leftLabel, box._leftHover and "successBright" or "success")
+            DS.setFill(right.bg, box._rightHover and "ghostHover" or "transparent")
+            DS.setTextColor(rightLabel, box._rightHover and "textPrimary" or "textSecondary")
+        else
+            box.border:SetColor((box._leftHover or box._rightHover) and "borderControlHover" or "borderControl")
+            DS.setFill(dot, box._leftHover and "textMuted" or "textFaint")
+            DS.setFill(left.bg, box._leftHover and "ghostHover" or "transparent")
+            DS.setTextColor(leftLabel, box._leftHover and "textPrimary" or "textMuted")
+            DS.setFill(right.bg, box._rightHover and "ghostHover" or "transparent")
+            DS.setTextColor(rightLabel, box._rightHover and "textPrimary" or "textMuted")
+        end
+    end
+
+    left:SetScript("OnEnter", function() box._leftHover = true; sync(); DS.appear(left.bg, "control") end)
+    left:SetScript("OnLeave", function() box._leftHover = false; sync() end)
+    left:SetScript("OnClick", function() if opts.onLeftClick then opts.onLeftClick() end end)
+
+    right:SetScript("OnEnter", function() box._rightHover = true; sync(); DS.appear(right.bg, "control") end)
+    right:SetScript("OnLeave", function() box._rightHover = false; sync() end)
+    right:SetScript("OnClick", function() if opts.onRightClick then opts.onRightClick() end end)
+
+    function box:SetActive(active)
+        self._active = active == true
+        sync()
+    end
+    function box:SetRightLabel(text)
+        rightLabel:SetText(text or "")
+    end
+
+    sync()
+    return box
+end
+
+-- Toggle chip with geometric checkbox indicator
+function DS.createToggleChip(parent, opts)
+    local w = opts.w or 112
+    local h = opts.h or DS.size.controlMd
+    local b = DS.createSurface(parent, {
+        kind = "Button",
+        x = opts.x,
+        y = opts.y,
+        w = w,
+        h = h,
+        bg = "bgInput",
+        border = "borderControl",
+    })
+    b._checked = false
+    b._hovered = false
+
+    local checkBox = DS.createSurface(b, {
+        w = 13,
+        h = 13,
+        bg = "bgControlSubtle",
+        border = "borderControlHover",
+    })
+    checkBox:EnableMouse(false)
+    checkBox:SetPoint("LEFT", b, "LEFT", 10, 0)
+
+    local checkMark = DS.createIcon(checkBox, "check", {
+        size = 9,
+        thickness = 1.45,
+        color = "accentBright",
+        point = "CENTER",
+    })
+    checkMark:Hide()
+
+    local label = DS.createText(b, {
+        w = w - 34,
+        h = h,
+        style = "control",
+        align = "LEFT",
+        text = opts.label or "",
+    })
+    label:SetPoint("LEFT", b, "LEFT", 28, 0)
+
+    local function sync()
+        if b._checked then
+            b:SetSurface(b._hovered and "accentSoft" or "accentTint", b._hovered and "borderFocus" or "accentBorder")
+            checkBox:SetSurface("bgControlActive", "accent")
+            checkMark:SetColor(b._hovered and "textPrimary" or "accentBright")
+            checkMark:Show()
+            DS.setTextColor(label, b._hovered and "textPrimary" or "accentBright")
+        else
+            b:SetSurface(b._hovered and "bgControl" or "bgInput", b._hovered and "borderControlHover" or "borderControl")
+            checkBox:SetSurface("bgControlSubtle", b._hovered and "borderControlHover" or "borderControl")
+            checkMark:Hide()
+            DS.setTextColor(label, b._hovered and "textSecondary" or "textMuted")
+        end
+    end
+
+    b:SetScript("OnEnter", function() b._hovered = true; sync(); DS.appear(b.bg, "control") end)
+    b:SetScript("OnLeave", function() b._hovered = false; sync() end)
+    b:SetScript("OnClick", function() if opts.onClick then opts.onClick() end end)
+
+    function b:SetChecked(checked)
+        self._checked = checked == true
+        sync()
+    end
+
+    sync()
+    return b
+end
+
+-- Dropdown trigger with inline clear action & frameless thin-line chevron on a shared vertical centerline
+function DS.createSelectTrigger(parent, opts)
+    local w = opts.w or 206
+    local h = opts.h or DS.size.controlMd
+    local b = DS.createSurface(parent, {
+        kind = "Button",
+        x = opts.x,
+        y = opts.y,
+        w = w,
+        h = h,
+        bg = "bgInput",
+        border = "borderControl",
+    })
+    b._open = false
+    b._hovered = false
+    b._clearHover = false
+    b._hasValue = false
+
+    local label = DS.createText(b, {
+        w = w - 34,
+        h = h,
+        style = "control",
+        align = "LEFT",
+        text = opts.placeholder or "",
+    })
+    label:SetPoint("LEFT", b, "LEFT", 10, 0)
+
+    -- Independently centered against RIGHT edge of trigger; never affected by text baseline/length
+    local chevron = DS.createIcon(b, "chevron", {
+        size = 10,
+        thickness = 1.4,
+        direction = "down",
+        color = "textMuted",
+        point = "RIGHT",
+        relTo = b,
+        relPoint = "RIGHT",
+        ox = -9,
+        oy = 0,
+    })
+
+    local function sync()
+        if b._open then
+            b:SetSurface("bgControlSubtle", "borderFocus")
+            chevron:SetColor("accentBright")
+        elseif b._hovered or b._clearHover then
+            b:SetSurface("bgControl", "borderControlHover")
+            chevron:SetColor("textPrimary")
+        else
+            b:SetSurface("bgInput", "borderControl")
+            chevron:SetColor("textMuted")
+        end
+        DS.setTextColor(label, b._hasValue and "textPrimary" or "textMuted")
+    end
+
+    -- Shares exact RIGHT/CENTER vertical centerline (oy = 0) with chevron
+    local clearBtn = DS.createButton(b, {
+        w = 18,
+        h = 18,
+        variant = "ghost",
+        icon = "close",
+        iconSize = 9,
+        iconOnly = true,
+        onEnter = function() b._clearHover = true; sync() end,
+        onLeave = function() b._clearHover = false; sync() end,
+        onClick = function()
+            if opts.onClear then opts.onClear() end
+        end,
+    })
+    clearBtn:ClearAllPoints()
+    clearBtn:SetPoint("RIGHT", b, "RIGHT", -24, 0)
+    clearBtn:SetFrameLevel(b:GetFrameLevel() + 2)
+    clearBtn:Hide()
+
+    b:SetScript("OnEnter", function() b._hovered = true; sync(); DS.appear(b.bg, "control") end)
+    b:SetScript("OnLeave", function() b._hovered = false; sync() end)
+    b:SetScript("OnClick", function() if opts.onClick then opts.onClick() end end)
+
+    function b:SetValue(text)
+        self._hasValue = text ~= nil and text ~= ""
+        label:SetText(self._hasValue and text or (opts.placeholder or ""))
+        label:SetWidth(self._hasValue and (w - 56) or (w - 34))
+        clearBtn:SetShown(self._hasValue)
+        sync()
+    end
+
+    function b:SetOpen(open)
+        self._open = open == true
+        chevron:SetDirection(self._open and "up" or "down")
+        sync()
+    end
+
+    b.caption = label
+    b.chevron = chevron
+    b.clearBtn = clearBtn
+    b:SetValue(nil)
+    return b
+end
+
+-- Titlebar status badge (hides cleanly when empty)
+function DS.createStatusBadge(parent, opts)
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetPoint("TOPLEFT", opts.x or 0, -(opts.y or 0))
+    holder:SetSize(opts.w or 360, opts.h or 24)
+    holder:Hide()
+
+    DS.addDivider(holder, "VERTICAL", { x = 0, insetTop = 5, insetBottom = 5, color = "borderSubtle" })
+
+    local dot = holder:CreateTexture(nil, "OVERLAY")
+    dot:SetPoint("LEFT", 10, 0)
+    dot:SetSize(5, 5)
+    DS.setFill(dot, "textMuted")
+
+    local text = DS.createText(holder, {
+        x = 21,
+        y = 0,
+        w = (opts.w or 360) - 24,
+        h = opts.h or 24,
+        style = "caption",
+        size = 11,
+        color = "textMuted",
+        align = "LEFT",
+    })
+
+    local TONES = {
+        info    = { dot = "textMuted", text = "textMuted" },
+        busy    = { dot = "accent",    text = "accentBright" },
+        warning = { dot = "warning",   text = "warning" },
+        danger  = { dot = "danger",    text = "danger" },
+    }
+
+    function holder:SetStatus(msg, tone)
+        if not msg or msg == "" then
+            text:SetText("")
+            self:Hide()
+            return
+        end
+        local palette = TONES[tone or "info"] or TONES.info
+        DS.setFill(dot, palette.dot)
+        DS.setTextColor(text, palette.text)
+        text:SetText(msg)
+        self:Show()
+    end
+
+    holder.label = text
+    return holder
+end
+
+-- Reusable ScrollArea with slim bronze thumb that hides when content fits
+function DS.createScrollArea(parent, opts)
+    local x = opts.x or 0
+    local y = opts.y or 0
+    local w = opts.w or 300
+    local h = opts.h or 300
+    local step = opts.step or DS.size.rowHeight
+    local trackOffset = opts.trackOffset or 2
+
+    local view = CreateFrame("ScrollFrame", nil, parent)
+    view:SetPoint("TOPLEFT", x, -y)
+    view:SetSize(w, h)
+
+    local child = CreateFrame("Frame", nil, view)
+    child:SetSize(w, h)
+    view:SetScrollChild(child)
+    view:EnableMouseWheel(true)
+
+    local track = DS.createSurface(parent, {
+        x = x + w + trackOffset,
+        y = y,
+        w = DS.size.scrollW,
+        h = h,
+        bg = "scrollTrack",
+    })
+    local thumb = DS.createSurface(track, {
+        x = 0,
+        y = 0,
+        w = DS.size.scrollW,
+        h = h,
+        bg = "scrollThumb",
+    })
+    track:Hide()
+
+    local viewHeight = h
+    local contentHeight = h
+
+    local function syncThumb(offset)
+        local range = math.max(0, contentHeight - viewHeight)
+        if range <= 0 then
+            track:Hide()
+            return
+        end
+        track:Show()
+        local thumbH = math.max(28, math.floor(viewHeight * viewHeight / contentHeight))
+        local maxTravel = math.max(1, viewHeight - thumbH)
+        local ratio = math.max(0, math.min(1, (offset or 0) / range))
+        thumb:SetHeight(thumbH)
+        thumb:ClearAllPoints()
+        thumb:SetPoint("TOP", 0, -math.floor(ratio * maxTravel))
+    end
+
+    view:SetScript("OnMouseWheel", function(self, delta)
+        local range = self.GetVerticalScrollRange and self:GetVerticalScrollRange()
+            or math.max(0, contentHeight - viewHeight)
+        local nextY = math.max(0, math.min(range, self:GetVerticalScroll() - delta * step))
+        self:SetVerticalScroll(nextY)
+        syncThumb(nextY)
+        if opts.onScroll then opts.onScroll(nextY) end
+    end)
+
+    view:SetScript("OnVerticalScroll", function(_, offset)
+        syncThumb(offset)
+    end)
+
+    local api = { view = view, child = child, track = track, thumb = thumb }
+
+    function api:SetViewportHeight(nextH)
+        viewHeight = nextH
+        view:SetHeight(nextH)
+        track:SetHeight(nextH)
+        syncThumb(view:GetVerticalScroll())
+    end
+
+    function api:SetContentHeight(nextH)
+        contentHeight = math.max(viewHeight, nextH)
+        child:SetHeight(contentHeight)
+        syncThumb(view:GetVerticalScroll())
+    end
+
+    function api:ScrollTo(offset)
+        local range = math.max(0, contentHeight - viewHeight)
+        local clamped = math.max(0, math.min(range, offset or 0))
+        view:SetVerticalScroll(clamped)
+        syncThumb(clamped)
+    end
+
+    function api:GetScroll()
+        return view:GetVerticalScroll()
+    end
+
+    return api
+end
+
+-- Elevated popover surface (dropdown menus, floating overlays)
+function DS.createPopover(parent, opts)
+    local pop = DS.createSurface(parent, {
+        x = opts.x,
+        y = opts.y,
+        w = opts.w,
+        h = opts.h,
+        bg = "bgDropdown",
+        border = "borderDropdown",
+    })
+    pop:SetFrameStrata("FULLSCREEN_DIALOG")
+    pop:EnableMouse(true)
+    local function position(remaining)
+        pop:SetPoint("TOPLEFT", parent, "TOPLEFT", opts.x, -opts.y + 4 * remaining)
+    end
+    pop:SetScript("OnShow", function(self) DS.appear(self, "menu", position) end)
+    pop:Hide()
+    return pop
+end
+
+-- Centered empty-state panel for zero-row views
+function DS.createEmptyState(parent, opts)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetPoint("TOPLEFT", opts.x or 0, -(opts.y or 0))
+    box:SetSize(opts.w or 400, opts.h or 300)
+    box:Hide()
+
+    local centerY = math.floor((opts.h or 300) / 2) - 24
+    local accentRule = box:CreateTexture(nil, "ARTWORK")
+    accentRule:SetPoint("TOP", 0, -(centerY - 12))
+    accentRule:SetSize(28, 2)
+    DS.setFill(accentRule, "accentDim")
+
+    local title = DS.createText(box, {
+        x = 40,
+        y = centerY,
+        w = (opts.w or 400) - 80,
+        h = 22,
+        style = "body",
+        color = "textSecondary",
+        align = "CENTER",
+    })
+
+    local subtitle = DS.createText(box, {
+        x = 40,
+        y = centerY + 24,
+        w = (opts.w or 400) - 80,
+        h = 20,
+        style = "caption",
+        color = "textFaint",
+        align = "CENTER",
+    })
+
+    function box:SetMessage(heading, detail)
+        title:SetText(heading or "")
+        subtitle:SetText(detail or "")
+    end
+
+    return box
+end
+
+-- Keep the full-color artwork independent of control tint and hover state.
+function DS.createLogo(parent, size)
+    local logo = parent:CreateTexture(nil, "ARTWORK")
+    logo:SetTexture(DS.media.logo)
+    logo:SetSize(size, size)
+    logo:SetPoint("CENTER", parent, "CENTER", 0, 0)
+    return logo
+end
+
+function DS.createMinimapButton(opts)
+    opts = opts or {}
+    local mini = CreateFrame("Button", opts.name, Minimap)
+    mini:SetSize(30, 30)
+    mini:SetFrameStrata("MEDIUM")
+    mini:SetFrameLevel(Minimap:GetFrameLevel() + 12)
+
+    local bg = DS.addFill(mini, "bgEmblem", "BACKGROUND")
+    local border = DS.addBorder(mini, "borderControl", 1, "OVERLAY")
+
+    local icon = DS.createLogo(mini, 24)
+
+    local glow = mini:CreateTexture(nil, "HIGHLIGHT")
+    glow:SetPoint("TOPLEFT", 1, -1)
+    glow:SetPoint("BOTTOMRIGHT", -1, 1)
+    DS.setFill(glow, "accentTint")
+
+    function mini:SetHovered(hovered)
+        local active = hovered == true
+        border:SetColor(active and "borderFocus" or "borderControl")
+        DS.setFill(bg, active and "bgControl" or "bgEmblem")
+    end
+
+    mini.bg = bg
+    mini.border = border
+    mini.icon = icon
+    return mini
+end
+
+-- Unified self-drawn tooltip (pooled lines/dividers, word wrap, dynamic size, screen-edge clamping)
+local sharedTooltip
+
+function DS.createTooltip()
+    local tip = DS.createSurface(UIParent, {
+        w = 220,
+        h = 60,
+        bg = "bgTooltip",
+        border = "borderTooltip",
+    })
+    tip:SetFrameStrata("TOOLTIP")
+    tip:SetClampedToScreen(true)
+    tip:EnableMouse(false)
+    tip:Hide()
+
+    -- Subtle warm-bronze top accent hairline inside the tooltip border
+    local topAccent = tip:CreateTexture(nil, "ARTWORK")
+    topAccent:SetPoint("TOPLEFT", 1, -1)
+    topAccent:SetPoint("TOPRIGHT", -1, -1)
+    topAccent:SetHeight(1)
+    DS.setFill(topAccent, "accentBorder")
+
+    local linePool = {}
+    local dividerPool = {}
+    local columnPool = {}
+    local entries = {}
+    local entryCount = 0
+
+    local PAD_X = 12
+    local PAD_Y = 10
+    local LINE_GAP = 4
+
+    local function acquireLine(idx)
+        local fs = linePool[idx]
+        if not fs then
+            fs = tip:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            fs:SetJustifyH("LEFT")
+            if fs.SetJustifyV then
+                fs:SetJustifyV("TOP")
+            end
+            linePool[idx] = fs
+        end
+        return fs
+    end
+
+    local function acquireDivider(idx)
+        local d = dividerPool[idx]
+        if not d then
+            d = tip:CreateTexture(nil, "ARTWORK")
+            DS.setFill(d, "tooltipRule")
+            d:SetHeight(1)
+            dividerPool[idx] = d
+        end
+        return d
+    end
+
+    local function pushEntry(kind)
+        entryCount = entryCount + 1
+        local e = entries[entryCount]
+        if not e then
+            e = {}
+            entries[entryCount] = e
+        end
+        e.kind = kind
+        return e
+    end
+
+    function tip:Begin(owner, opts)
+        opts = opts or {}
+        self._owner = owner
+        self._anchor = opts.anchor or "RIGHT"
+        self._minW = opts.minWidth or 180
+        self._maxW = opts.maxWidth or 340
+        self._gap = opts.gap or 8
+        entryCount = 0
+    end
+
+    function tip:AddTitle(text, colorToken)
+        local e = pushEntry("text")
+        e.text = text or ""
+        e.color = colorToken or "textPrimary"
+        e.size = DS.type.body.size
+        e.wrap = true
+        e.spacing = 2
+        e.padTop = 0
+        e.padBottom = 1
+    end
+
+    function tip:AddLine(text, colorToken, opts)
+        opts = opts or {}
+        local preset = DS.type[opts.style or "meta"] or DS.type.meta
+        local e = pushEntry("text")
+        -- Store verbatim so native protected comment tokens pass directly to FontString:SetText
+        e.text = text or ""
+        e.color = colorToken or preset.color
+        e.size = opts.size or preset.size
+        e.wrap = opts.wrap == true
+        e.spacing = opts.spacing or 2
+        e.padTop = opts.padTop
+        e.padBottom = opts.padBottom or 0
+    end
+
+    function tip:AddDivider(padTop, padBottom)
+        local e = pushEntry("divider")
+        e.padTop = padTop or 6
+        e.padBottom = padBottom or 6
+    end
+
+    -- Column rows share the tooltip's vertical flow but have independent anchors.
+    function tip:AddColumns(layout, values, atlas, gap)
+        local e = pushEntry("columns")
+        e.layout, e.values, e.atlas = layout, values, atlas
+        e.padTop, e.padBottom = gap or 0, 0
+    end
+
+    local function placeColumns(index, entry, y, width)
+        local row = columnPool[index]
+        if not row then
+            row = DS.createSurface(tip, {})
+            row:EnableMouse(false)
+            row.cells = {}
+            row.icon = row:CreateTexture(nil, "ARTWORK")
+            row.icon:SetSize(DS.size.detailIcon, DS.size.detailIcon)
+            row.icon:SetPoint("LEFT", row, "LEFT", 0, 0)
+            columnPool[index] = row
+        end
+        row:SetSize(width, DS.size.detailRow)
+        row:SetPoint("TOPLEFT", tip, "TOPLEFT", PAD_X, -y)
+        if entry.atlas then row.icon:SetAtlas(entry.atlas, false) end
+        row.icon:SetShown(entry.atlas ~= nil)
+        for i, col in ipairs(entry.layout) do
+            local cell = row.cells[i]
+            if not cell then
+                cell = DS.createText(row, { style = "meta" })
+                row.cells[i] = cell
+            end
+            local x = math.floor(width * (col.at or 0)) + (col.offset or 0)
+            cell:SetPoint("LEFT", row, "LEFT", x, 0)
+            cell:SetSize(col.width, DS.size.detailRow)
+            cell:SetJustifyH(col.align or "LEFT")
+            DS.setTextColor(cell, col.color or "textPrimary")
+            cell:SetText(entry.values[i] or "")
+            cell:Show()
+        end
+        for i = #entry.layout + 1, #row.cells do row.cells[i]:Hide() end
+        row:Show()
+    end
+
+    function tip:Finish()
+        local minContentW = math.max(80, self._minW - PAD_X * 2)
+        local maxContentW = math.max(minContentW, self._maxW - PAD_X * 2)
+
+        local lineIdx = 0
+        local divIdx, columnIdx = 0, 0
+        local measuredW = 0
+
+        -- Pass 1: configure pooled FontStrings and measure natural width
+        for i = 1, entryCount do
+            local e = entries[i]
+            if e.kind == "text" then
+                lineIdx = lineIdx + 1
+                local fs = acquireLine(lineIdx)
+                e._fs = fs
+                fs:SetFont(FONT_PATH, e.size, "")
+                DS.setTextColor(fs, e.color)
+                fs:SetWordWrap(e.wrap)
+                if fs.SetNonSpaceWrap then
+                    fs:SetNonSpaceWrap(e.wrap)
+                end
+                fs:SetSpacing(e.spacing)
+                fs:SetWidth(0)
+                fs:SetHeight(0)
+                fs:SetText(e.text)
+                local w = (fs:GetStringWidth() or 0) + 2
+                if w > measuredW then measuredW = w end
+            end
+        end
+
+        for i = lineIdx + 1, #linePool do
+            linePool[i]:Hide()
+        end
+
+        local contentW = math.max(minContentW, math.min(maxContentW, math.ceil(measuredW)))
+
+        -- Pass 2: position entries and compute exact dynamic wrapped height
+        local y = PAD_Y
+        local prevKind = nil
+        for i = 1, entryCount do
+            local e = entries[i]
+            if i > 1 then
+                if e.kind == "divider" then
+                    y = y + e.padTop
+                elseif prevKind == "divider" then
+                    y = y + (e.padTop or 0)
+                else
+                    y = y + (e.padTop or LINE_GAP)
+                end
+            end
+
+            if e.kind == "divider" then
+                divIdx = divIdx + 1
+                local d = acquireDivider(divIdx)
+                d:ClearAllPoints()
+                d:SetPoint("TOPLEFT", self, "TOPLEFT", PAD_X, -y)
+                d:SetPoint("TOPRIGHT", self, "TOPRIGHT", -PAD_X, -y)
+                d:Show()
+                y = y + 1 + e.padBottom
+            elseif e.kind == "columns" then
+                columnIdx = columnIdx + 1
+                placeColumns(columnIdx, e, y, contentW)
+                y = y + DS.size.detailRow
+            else
+                local fs = e._fs
+                fs:ClearAllPoints()
+                fs:SetPoint("TOPLEFT", self, "TOPLEFT", PAD_X, -y)
+                fs:SetWidth(contentW)
+                fs:SetHeight(0)
+                fs:Show()
+                local h = math.ceil(fs:GetStringHeight() or 0)
+                local minH = e.size + 3
+                if h < minH then h = minH end
+                y = y + h + e.padBottom
+            end
+            prevKind = e.kind
+        end
+
+        for i = columnIdx + 1, #columnPool do columnPool[i]:Hide() end
+        for i = divIdx + 1, #dividerPool do
+            dividerPool[i]:Hide()
+        end
+
+        local totalW = contentW + PAD_X * 2
+        local totalH = y + PAD_Y
+        self:SetSize(totalW, totalH)
+
+        -- Position relative to owner in UIParent coordinates with screen-edge flipping & clamping
+        local owner = self._owner
+        local screenW = UIParent:GetWidth()
+        local screenH = UIParent:GetHeight()
+        local uiScale = UIParent:GetEffectiveScale()
+        local ownerScale = owner and owner:GetEffectiveScale() or uiScale
+        local scaleRatio = (uiScale and uiScale > 0 and ownerScale and ownerScale > 0) and (ownerScale / uiScale) or 1
+
+        local oLeft = owner and owner:GetLeft()
+        local oRight = owner and owner:GetRight()
+        local oTop = owner and owner:GetTop()
+        local oBottom = owner and owner:GetBottom()
+
+        self:ClearAllPoints()
+        if oLeft and oRight and oTop and oBottom and screenW and screenH and screenW > 0 and screenH > 0 then
+            oLeft = oLeft * scaleRatio
+            oRight = oRight * scaleRatio
+            oTop = oTop * scaleRatio
+            oBottom = oBottom * scaleRatio
+
+            local edge = 12
+            local gap = self._gap
+            local x
+            if self._anchor == "LEFT" then
+                x = oLeft - gap - totalW
+                if x < edge then
+                    x = oRight + gap
+                end
+            else
+                x = oRight + gap
+                if x + totalW > screenW - edge then
+                    x = oLeft - gap - totalW
+                end
+            end
+            x = math.max(edge, math.min(screenW - edge - totalW, x))
+
+            local yTop = oTop
+            if yTop - totalH < edge then
+                yTop = totalH + edge
+            end
+            if yTop > screenH - edge then
+                yTop = screenH - edge
+            end
+
+            self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", math.floor(x + 0.5), math.floor(yTop + 0.5))
+        elseif owner then
+            if self._anchor == "LEFT" then
+                self:SetPoint("TOPRIGHT", owner, "TOPLEFT", -self._gap, 0)
+            else
+                self:SetPoint("TOPLEFT", owner, "TOPRIGHT", self._gap, 0)
+            end
+        else
+            self:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        end
+
+        if not self:IsShown() then DS.appear(self, "tooltip") end
+        self:Show()
+    end
+
+    function tip:IsOwned(owner)
+        return self:IsShown() and self._owner == owner
+    end
+
+    function tip:HideFor(owner)
+        if not owner or self._owner == owner then
+            self._owner = nil
+            self:Hide()
+        end
+    end
+
+    tip:SetScript("OnHide", function(self)
+        self._owner = nil
+    end)
+
+    return tip
+end
+
+function DS.getTooltip()
+    if not sharedTooltip then
+        sharedTooltip = DS.createTooltip()
+    end
+    return sharedTooltip
+end

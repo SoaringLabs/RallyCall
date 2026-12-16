@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="RALLYCALL_TOGGLE" header="RALLYCALL">
+        RallyCall_Toggle()
+    </Binding>
+</Bindings>
