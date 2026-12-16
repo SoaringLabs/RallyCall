@@ -30,6 +30,9 @@ DS.color = {
     bgControlHover  = parseColor("2e2922", 1.00),
     bgControlActive = parseColor("332b1f", 1.00),
     bgControlSubtle = parseColor("171512", 1.00),
+    segmentIdle     = parseColor("3b352d"),
+    segmentGold     = parseColor("574225"),
+    segmentRim      = parseColor("9d7946"),
     bgShadow        = parseColor("080706", 0.55),
     bgEmblem        = parseColor("14120f", 1.00),
     transparent     = parseColor("000000", 0.00),
@@ -173,7 +176,7 @@ end
 
 -- A single driver runs only while transitions are active. Reversals start
 -- at the current opacity, and recycled rows can snap to their new state.
-DS.motion = { panel=0.12, menu=0.14, tooltip=0.09, control=0.08, row=0.14, refreshTurn=1.1, refreshStop=0.36 }
+DS.motion = { segment=0.18, panel=0.12, menu=0.14, tooltip=0.09, control=0.08, row=0.14, refreshTurn=1.1, refreshStop=0.36 }
 local transitions, driver = {}, nil
 local function tick(self, dt)
     for target, t in pairs(transitions) do
@@ -555,6 +558,11 @@ end
 
 -- Button style matrix (centralized states for every button variant)
 local BUTTON_STYLES = {
+    segment = {
+        default = { bg="transparent", border="transparent", text="textMuted" },
+        hover   = { bg="transparent", border="transparent", text="textPrimary" },
+        active  = { bg="transparent", border="transparent", text="accentBright" },
+    },
     secondary = {
         default  = { bg = "bgControl",       border = "borderControl",      text = "textSecondary" },
         hover    = { bg = "bgControlHover",  border = "borderControlHover", text = "textPrimary" },
@@ -800,6 +808,92 @@ function DS.createButton(parent, opts)
     layoutContent()
     b:ApplyStyle()
     return b
+end
+
+-- Small inset corners made from native textures. Only the thumb moves.
+local function segmentFill(frame, layer, inset)
+    local parts = {}
+    local function strip(y, trim, height)
+        local t = frame:CreateTexture(nil, layer)
+        t:SetPoint("TOPLEFT", inset + trim, -inset - y)
+        t:SetSize(frame:GetWidth() - 2 * (inset + trim), height)
+        parts[#parts+1] = t
+    end
+    local h = frame:GetHeight() - 2 * inset
+    strip(0, 3, 1)
+    strip(1, 1, 2)
+    strip(3, 0, h - 6)
+    strip(h - 3, 1, 2)
+    strip(h - 1, 3, 1)
+    return function(token)
+        for _, part in ipairs(parts) do DS.setFill(part, token) end
+    end
+end
+
+function DS.createSlidingSegments(parent, opts)
+    local width, height = opts.width, opts.h
+    local track = DS.createSurface(parent, {
+        x=opts.x, y=opts.y, w=width * #opts.labels + 6, h=height,
+    })
+    segmentFill(track, "BACKGROUND", 0)("borderFrame")
+    segmentFill(track, "BORDER", 1)("bgInput")
+    local thumb = DS.createSurface(track, {w=width, h=height-6})
+    track.thumb = thumb
+    thumb:EnableMouse(false)
+    local rim = segmentFill(thumb, "BACKGROUND", 0)
+    local fill = segmentFill(thumb, "BORDER", 1)
+    local current, origin, goal, elapsed = 3, 3, 3, 0
+    local function place(x)
+        current = x
+        thumb:ClearAllPoints()
+        thumb:SetPoint("TOPLEFT", x, -3)
+    end
+    local function finish()
+        thumb:SetScript("OnUpdate", nil)
+        place(goal)
+    end
+    local function slide(_, dt)
+        elapsed = elapsed + dt
+        if elapsed >= DS.motion.segment then finish(); return end
+        local left = 1 - elapsed / DS.motion.segment
+        place(goal + (origin - goal) * left^3)
+    end
+    thumb:SetScript("OnHide", finish)
+    thumb:Show()
+    local buttons = {}
+    local function pressed(button, down)
+        button.caption:ClearAllPoints()
+        button.caption:SetPoint("TOPLEFT", 0, down and -1 or 0)
+    end
+    for i, label in ipairs(opts.labels) do
+        local button = DS.createButton(track, {
+            x=3+(i-1)*width, y=3, w=width, h=height-6, label=label,
+            fontSize=13, variant="segment", onEnter=opts.onEnter, onLeave=opts.onLeave,
+            onMouseDown=function(b) pressed(b, true) end,
+            onClick=function() opts.onSelect(i) end,
+        })
+        button:SetFrameLevel(thumb:GetFrameLevel()+1)
+        button:SetScript("OnMouseUp", function(b) pressed(b, false) end)
+        button:HookScript("OnHide", function(b) pressed(b, false) end)
+        buttons[i] = button
+    end
+    function track:Select(index, snap)
+        if self.selected == index then
+            if snap then finish() end
+            return
+        end
+        local initial = self.selected == nil
+        self.selected = index
+        rim(index == 1 and "borderControlHover" or "segmentRim")
+        fill(index == 1 and "segmentIdle" or "segmentGold")
+        for i, button in ipairs(buttons) do
+            button:SetState(i == index and "active" or "default")
+        end
+        origin, goal, elapsed = current, 3+(index-1)*width, 0
+        if initial or snap or origin == goal then finish()
+        else thumb:SetScript("OnUpdate", slide) end
+    end
+    return track
 end
 
 -- Segmented two-part toggle + cycle control (e.g. Auto-Refresh ON/OFF | 15s)

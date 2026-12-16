@@ -4,7 +4,7 @@ local DS = R.DS
 local PANEL_W = 940
 local ROW_H = DS.size.rowHeight
 local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 28, 9 * ROW_H, 34
-local FILTER_H = 32
+local FILTER_H = 40
 local PANEL_H = TITLE_H + FILTER_H + HEAD_H + LIST_H + FOOTER_H + 2
 local BODY_W, BODY_H = PANEL_W - 2, PANEL_H - 2
 local LIST_Y = TITLE_H + FILTER_H + HEAD_H
@@ -482,22 +482,20 @@ DS.createButton(bar, {
 })
 
 -- Session-local choices survive dungeon changes and pause in raids.
-local filters, roleButtons = {}, {}
+local filters, roleGroups = {}, {}
+local roleChoices = {[2]="none", [3]="has"}
 local toolbar = DS.createSurface(body, {
     x=0, y=TITLE_H, w=BODY_W, h=FILTER_H, bg="bgToolbar",
 })
 DS.addDivider(toolbar, "HORIZONTAL", { color="borderSubtle" })
-local controls = DS.createSurface(toolbar, {x=0, y=0, w=470, h=FILTER_H})
-DS.createText(controls, {x=14, y=0, w=36, h=FILTER_H, style="caption", text="职责", color="textSecondary"})
+local controls = DS.createSurface(toolbar, {x=0, y=0, w=610, h=FILTER_H})
+DS.createText(controls, {x=14, y=0, w=68, h=FILTER_H, style="control", text="队伍配置", color="textSecondary"})
 
 local function addRoleGroup(x, role, label)
-    local group = DS.createSurface(controls, {
-        x=x, y=4, w=202, h=24, bg="bgInput", border="borderControl",
-    })
-    local icon = group:CreateTexture(nil, "ARTWORK")
+    local icon = controls:CreateTexture(nil, "ARTWORK")
     icon:SetAtlas(DS.media.roleAtlas[role], false)
-    icon:SetSize(18, 18)
-    icon:SetPoint("LEFT", group, "LEFT", 6, 0)
+    icon:SetSize(20, 20)
+    icon:SetPoint("LEFT", controls, "LEFT", x, 0)
     local function showHint(button)
         tip:Begin(button, {minWidth=240})
         tip:AddTitle(label .. "登记人数")
@@ -505,31 +503,25 @@ local function addRoleGroup(x, role, label)
         tip:AddLine("实际需求以招募说明为准。", "textSecondary")
         tip:Finish()
     end
-    local function option(offset, width, text, choice)
-        local button = DS.createButton(group, {
-            x=offset, y=0, w=width, h=24, label=text, fontSize=13,
-            variant=choice and "secondary" or "menuItem", underline=choice ~= nil,
-            onEnter=showHint, onLeave=function(b) tip:HideFor(b) end,
-            onClick=function()
-                if filters[role] == choice then filters[role] = nil
-                else filters[role] = choice end
-                R.draw(true)
-            end,
-        })
-        roleButtons[#roleButtons+1] = {button=button, role=role, choice=choice}
-    end
-    option(30, 44, "不限")
-    option(74, 64, "无" .. label, "none")
-    option(138, 64, "有" .. label, "has")
+    roleGroups[role] = DS.createSlidingSegments(controls, {
+        x=x+27, y=4, width=72, h=32, labels={"不限", "无"..label, "有"..label},
+        onEnter=showHint, onLeave=function(b) tip:HideFor(b) end,
+        onSelect=function(index)
+            local choice = roleChoices[index]
+            if filters[role] == choice then filters[role] = nil
+            else filters[role] = choice end
+            R.draw(true)
+        end,
+    })
 end
-addRoleGroup(54, "TANK", "坦克")
-addRoleGroup(268, "HEALER", "治疗")
+addRoleGroup(90, "TANK", "坦克")
+addRoleGroup(357, "HEALER", "治疗")
 local function clearFilters()
     filters = {}
     R.draw(true)
 end
 local resetFilters = DS.createButton(toolbar, {
-    x=482, y=4, w=68, h=24, label="重置", icon="close", variant="ghost", onClick=clearFilters,
+    x=620, y=8, w=68, h=24, label="重置", icon="close", variant="ghost", onClick=clearFilters,
 })
 local paused = DS.createText(toolbar, {
     x=14, y=0, w=460, h=FILTER_H, style="caption", color="textMuted",
@@ -684,8 +676,9 @@ local function draw(reset)
     paused:SetShown(not showTeam)
     paused:SetText(active and "团本已暂停职责筛选，切回地下城后恢复" or "团队副本不提供职责筛选")
     resetFilters:SetShown(active)
-    for _, item in ipairs(roleButtons) do
-        item.button:SetState(filters[item.role] == item.choice and "active" or "default")
+    for role, group in pairs(roleGroups) do
+        local choice = filters[role]
+        group:Select(choice == "none" and 2 or choice == "has" and 3 or 1, not showTeam)
     end
     local applied = showTeam and active
     local stats
