@@ -20,11 +20,18 @@ local function number(v)
     v=clean(v)
     if type(v)=="number" then return v end
 end
+-- Camelot LFGVanilla_Constants, in selector order.
+R.categories={
+    {id=2,name="地下城"}, {id=114,name="团队副本"},
+    {id=116,name="任务和地图"}, {id=118,name="战场"}, {id=120,name="自定义"},
+}
+local supported={}
+for _,cat in ipairs(R.categories) do supported[cat.id]=true end
 local function activity(id)
     local a=read(api.GetActivityInfoTable,id)
     if not a then return end
     local cat=number(a.categoryID)
-    if cat~=2 and cat~=114 then return end
+    if not supported[cat] then return end
     local name=text(a.fullName)
     if name=="" then name=text(a.shortName) end
     return R.activity(id,name,cat,number(a.minLevelSuggestion) or number(a.minLevel),number(a.maxNumPlayers))
@@ -38,11 +45,12 @@ function R.catalog()
     local active=read(api.GetActiveEntryInfo)
     local ignore=GetCVarBool("disableSuggestedLevelActivityFilter")
     local level=UnitLevel("player")
-    for _,cat in ipairs({2,114}) do
+    for _,category in ipairs(R.categories) do
+        local cat=category.id
         local native=read(LFGUtil_GetFilteredActivities,cat)
         for _,id in ipairs(native or read(api.GetAvailableActivities,cat) or {}) do
             local a=activity(id)
-            if a then
+            if a and a.category==cat then
                 local info=read(api.GetActivityInfoTable,id) or {}
                 local lo,hi=number(info.minLevelSuggestion) or 0,number(info.maxLevelSuggestion) or 0
                 if native or ignore or (active and contains(clean(active.activityIDs),id))

@@ -72,7 +72,7 @@ DS.color = {
     delistedText = parseColor("898989", 1),
     delistedStatus = parseColor("a9a8a6", 1),
     dimMask = parseColor("080706", 1),
-    rowBg          = parseColor("181715", 1.00),
+    rowBg          = parseColor("181715", 0),
     rowHover       = parseColor("23201b", 1.00),
     rowPinned      = parseColor("252017", 1.00),
     rowPinnedHover = parseColor("2e271c", 1.00),
@@ -491,6 +491,14 @@ function DS.createIcon(parent, kind, opts)
         local ext = t * 0.32
         addLineSegment(holder, lines, layer, t, -s * 0.38, s * 0.04, vx + ext, vy - ext)
         addLineSegment(holder, lines, layer, t, vx - ext, vy - ext, s * 0.40, s * 0.30)
+    elseif kind == "gear" then
+        for i=0,7 do
+            local a = i * math.pi / 4
+            local b = a + math.pi / 4
+            local x, y = math.cos(a), math.sin(a)
+            addLineSegment(holder, lines, layer, 1.5, s*.3*x, s*.3*y, s*.3*math.cos(b), s*.3*math.sin(b))
+            addLineSegment(holder, lines, layer, 2, s*.28*x, s*.28*y, s*.46*x, s*.46*y)
+        end
     elseif kind == "delisted" then
         local r = s * 0.42
         local step = math.pi / 8
@@ -726,6 +734,7 @@ function DS.createButton(parent, opts)
 
     local function resolvePalette()
         local map = BUTTON_STYLES[b._variant] or BUTTON_STYLES.secondary
+        if b._state == "disabled" then return map.disabled end
         if not b._enabled then
             return map[b._state] or map.disabled or map.default
         end
