@@ -228,12 +228,14 @@ local function invalidateMenu()
     end
 end
 local events=CreateFrame("Frame")
-for _,event in ipairs({"PLAYER_LOGIN","LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED",
+for _,event in ipairs({"PLAYER_LOGIN","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
+    "LFG_LIST_ENTRY_CREATION_FAILED","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED",
     "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_UPDATE_SEARCH_RESULTS","LFG_LIST_ACTIVE_ENTRY_UPDATE",
     "GROUP_ROSTER_UPDATE","CHAT_MSG_WHISPER_INFORM","PLAYER_LEVEL_UP","CVAR_UPDATE","LFG_LIST_AVAILABILITY_UPDATE"}) do
     events:RegisterEvent(event)
 end
 events:SetScript("OnEvent",function(_,event,first,second)
+    if R.db then R.recruitEvent(event) end
     if event=="PLAYER_LOGIN" then
         RallyCallDB=RallyCallDB or {}
         R.db=RallyCallDB
@@ -259,6 +261,8 @@ events:SetScript("OnEvent",function(_,event,first,second)
             end
             dirty=dirty or GetTime()+0.35
         end
+    elseif event=="LFG_LIST_ROLE_UPDATE" then
+        if frame:IsShown() then R.draw() end
     elseif event=="GROUP_ROSTER_UPDATE" or event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" then
         if (event=="GROUP_ROSTER_UPDATE" and not IsInGroup()) or
             (event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" and not C_LFGList.HasActiveEntryInfo()) then
@@ -273,10 +277,12 @@ events:SetScript("OnEvent",function(_,event,first,second)
     end
 end)
 frame:SetScript("OnHide",function()
+    R.closeRecruit()
     R.dismiss()
     R.nextRefresh,dirty,queued=nil,nil,false
 end)
 frame:SetScript("OnShow",function()
+    R.recruitEvent("SHOW")
     R.DS.appear(frame, "panel")
     R.draw()
     R.status()

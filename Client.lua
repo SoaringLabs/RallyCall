@@ -68,6 +68,15 @@ function R.catalog()
     return rows
 end
 
+-- FontString resolves intact search (Kt) and active-entry (Ku) tokens.
+-- Never pass through arbitrary embedded markup or try to decode the text.
+function R.displayComment(value)
+    local comment=clean(value)
+    if type(comment)~="string" then return nil end
+    if comment:match("^|K[tu]%d+|k$") then return comment end
+    return text(comment)
+end
+
 local function base(a,info)
     local names={}
     for _,id in ipairs(clean(info.activityIDs) or {}) do
@@ -75,11 +84,31 @@ local function base(a,info)
         if entry then names[#names+1]=entry.name end
     end
     local style=number(info.generalPlaystyle)
-    -- Only pass intact native LFG tokens through to FontString. Escape ordinary markup.
-    local comment=clean(info.comment)
-    local native=type(comment)=="string" and comment:match("^|Kt%d+|k$")~=nil
-    return {activity=a,names=names,comment=native and comment or text(comment),members={},
+    return {activity=a,names=names,comment=R.displayComment(info.comment) or "",members={},
         style=style and read(GetGeneralPlaystyleString,style),roles={}}
+end
+
+local soloFields={TANK="tank",HEALER="healer",DAMAGER="dps"}
+local function applySoloRoles(row,roles)
+    if type(roles)~="table" then return end
+    for role,field in pairs(soloFields) do
+        local selected=clean(roles[field])
+        if type(selected)=="boolean" then row.roles[role]=selected and 1 or 0 end
+    end
+end
+
+-- Solo listings have independent role flags. The party assignment can be NONE
+-- even with several LFG roles selected. Keep the existing data if unavailable.
+local function withLiveRoles(row)
+    if row.n~=1 or not C_LFGListRoles then return row end
+    local live=read(C_LFGListRoles.GetRoles)
+    if type(live)~="table" then return row end
+    -- Never overwrite the search snapshot with the player's current selection.
+    local pin={roles={}}
+    for key,value in pairs(row) do if key~="roles" then pin[key]=value end end
+    for key,value in pairs(row.roles) do pin.roles[key]=value end
+    applySoloRoles(pin,live)
+    return pin
 end
 
 local function listing(id,a,previous)
@@ -135,13 +164,7 @@ local function listing(id,a,previous)
         if m then
             if n==1 then
                 row.class=clean(m.classFilename) or row.class
-                local roles=clean(m.lfgRoles)
-                if type(roles)=="table" then
-                    for role,field in pairs({TANK="tank",HEALER="healer",DAMAGER="dps"}) do
-                        local selected=clean(roles[field])
-                        if type(selected)=="boolean" then row.roles[role]=selected and 1 or 0 end
-                    end
-                end
+                applySoloRoles(row,clean(m.lfgRoles))
             end
             local member={class=clean(m.classFilename),level=number(m.level),
                 role=clean(m.assignedRole),leader=clean(m.isLeader)}
@@ -190,7 +213,7 @@ function R.pin(a,rows)
     local selected=a and contains(ids,a.id) and a or nil
     local own
     for _,r in ipairs(rows) do if r.own and not r.gone then own=r;break end end
-    if own and (not ids or selected) then return own end
+    if own and (not ids or selected) then return withLiveRoles(own) end
     if not ids then return end
     for _,id in ipairs(ids) do
         selected=selected or activity(clean(id))
@@ -211,7 +234,7 @@ function R.pin(a,rows)
         if row.roles[role] then row.roles[role]=row.roles[role]+1 end
         row.members[i]={class=clean(class),level=clean(UnitLevel(unit)),role=role,leader=leader}
     end
-    return row
+    return withLiveRoles(row)
 end
 
 function R.canInvite(row)

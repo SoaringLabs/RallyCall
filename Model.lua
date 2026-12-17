@@ -58,7 +58,8 @@ function R.players(rows, pinned, classes, roles)
     for _, row in ipairs(rows) do
         if (row.sortN or row.n)==1 and not row.gone then
             candidates[#candidates+1]=row
-            if row.own then pinned=row end
+            -- Keep the live role selection when the search also contains our listing.
+            if row.own and (not pinned or pinned.key~=row.key) then pinned=row end
         end
     end
     if pinned and pinned.n~=1 then pinned=nil end
