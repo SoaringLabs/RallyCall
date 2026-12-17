@@ -48,6 +48,25 @@ do
     print("PASS all role combinations, partial counts, pinned, duplicate and full teams")
 end
 
+do
+    local function solo(key,class,age,roles)
+        local r=row(key,1,5,age)
+        r.class,r.roles=class,roles
+        return r
+    end
+    local me=solo("me","PRIEST",100,{HEALER=1})
+    local bear=solo("bear","DRUID",3,{TANK=1,HEALER=1})
+    local mage=solo("mage","MAGE",1,{DAMAGER=1})
+    local other=solo("other","PRIEST",5,{HEALER=1})
+    me.own=true
+    local pool={rows[1],bear,me,mage,mage,other}
+    local visible,stats,counts=R.players(pool,me,{DRUID=true,MAGE=true},{HEALER=true,DAMAGER=true})
+    assert(keys(visible)=="me mage bear" and stats.total==3 and stats.matched==2)
+    assert(counts.HEALER==2 and counts.TANK==1 and counts.PRIEST==1 and counts.MAGE==1)
+    assert(keys(R.players(pool,me,{MAGE=true},{TANK=true}))=="me")
+    print("PASS player ordering, duplicates, pinned exception, class and role counts")
+end
+
 local now,timers,requests,frames=0,{},{},{}
 function GetTime() return now end
 C_Timer={After=function(dt,fn) timers[#timers+1]={at=now+dt,fn=fn} end}
@@ -109,6 +128,7 @@ function methods:SetDesaturated(v) self.desaturated=v end
 function methods:SetAtlas(atlas) self.atlas=atlas end
 function methods:SetRotation(angle) self.rotation=angle end
 function methods:SetVertexColor(r,g,b,a) self.tint={r,g,b,a} end
+function methods:SetTexCoord(...) self.coords={...} end
 function methods:SetTexture(path) self.texture=path end
 function methods:SetHeight(h) self.h=h end
 function methods:GetHeight() return self.h or 432 end
@@ -131,6 +151,7 @@ UISpecialFrames,SlashCmdList,RAID_CLASS_COLORS,LOCALIZED_CLASS_NAMES_MALE={},{},
 Minimap,UIParent,GameTooltip=CreateFrame(),CreateFrame(),CreateFrame()
 UIParent:SetSize(1440,900)
 C_AddOns={GetAddOnMetadata=function() return "test-version" end}
+CLASS_ICON_TCOORDS={DRUID={.75,1,0,.25}}
 local active
 function IsInGroup() return active~=nil end
 function UnitLevel() return 60 end
@@ -768,7 +789,7 @@ do
     local gear=find(function(w) return w._kind=="gear" end).parent
     local drawer=button("重置界面位置").parent
     local mini=find(function(w) return w.name=="RallyCallMinimap" end)
-    assert(not button("查找玩家").OnClick and not button("创建队伍").OnClick)
+    assert(button("查找玩家").OnClick and not button("创建队伍").OnClick)
     gear:OnClick()
     assert(drawer:IsShown() and hasText("test-version"))
     -- Simulate a collector that re-parents icons and tracks only explicit Show/Hide calls.
@@ -835,6 +856,93 @@ do
         fire(done)
         assert(summary.text=="总共 1 条")
     end
+    -- Exercise the player tab through live callbacks, including stale search IDs.
+    local invited={}
+    C_PartyInfo={InviteUnit=function(name) invited[#invited+1]=name end}
+    C_LFGList.GetSearchResultPlayerInfo=function()
+        return {classFilename="DRUID",level=59,lfgRoles={tank=true,healer=true,dps=false}}
+    end
+    info.numMembers,info.partyGUID,info.leaderName,info.isDelisted=1,"solo5","小熊-一区",false
+    R.request()
+    before=before+1
+    fire(done)
+    button("查找玩家"):OnClick()
+    local b=button("邀请").parent
+    assert(b.row and b.row.class=="DRUID" and b.number.text=="59")
+    assert(b.icons[1]:IsShown() and b.icons[2]:IsShown() and not b.icons[3]:IsShown())
+    assert(b.h==40 and b.action.w==62 and b.invite.w==62 and b.note.point[2]==398)
+    local tank=find(function(w) return w.count and w.caption and w.caption.text=="坦克" end)
+    local dps=find(function(w) return w.count and w.caption and w.caption.text=="输出" end)
+    local mage=find(function(w) return w.group and w.count and w.point[2]==254 end)
+    local druid=find(function(w) return w.group and w.count and w.point[2]==338 end)
+    local function texture(button)
+        return find(function(w) return w.parent==button and w.kind=="Texture" and (w.atlas or w.texture) end)
+    end
+    assert(mage.parent==druid.parent and tank.parent==dps.parent and mage.parent~=tank.parent)
+    assert(mage.parent.w==9*42+4 and tank.parent.w==3*72+4 and tank.parent.h==24)
+    assert(mage._variant=="segment" and tank._variant=="segment")
+    mage:OnEnter()
+    animate(.3)
+    assert(mage.highlight:GetAlpha()==1)
+    mage:OnLeave()
+    animate(.3)
+    assert(mage.highlight:GetAlpha()==0)
+    assert(texture(tank).atlas==R.DS.media.roleAtlas.TANK)
+    assert(texture(dps).atlas==R.DS.media.roleAtlas.DAMAGER)
+    assert(b.icons[1].atlas==texture(tank).atlas and b.icons[2].atlas==R.DS.media.roleAtlas.HEALER)
+    assert(b.portrait.texture:find("UI-CHARACTERCREATE-CLASSES",1,true))
+    assert(texture(druid).texture==b.portrait.texture and texture(druid).coords[1]==.75)
+    assert(texture(mage).texture:find("ClassIcon_MAGE",1,true))
+    assert(tank.count.text=="1" and dps.count.text=="0" and druid.count.text=="1")
+    dps:OnClick()
+    assert(not b:IsShown())
+    tank:OnClick()
+    assert(b:IsShown())
+    mage:OnClick()
+    assert(not b:IsShown() and druid.count.text=="1")
+    druid:OnClick()
+    animate(.3)
+    assert(mage.highlight:GetAlpha()==1 and druid.highlight:GetAlpha()==1)
+    assert(tank.highlight:GetAlpha()==1 and dps.highlight:GetAlpha()==1)
+    assert(b:IsShown() and #requests==before)
+    local function press(action)
+        action:OnMouseDown("LeftButton")
+        action:OnClick("LeftButton")
+    end
+    info.partyGUID="reused"
+    press(b.invite)
+    assert(#invited==0)
+    info.partyGUID="solo5"
+    press(b.invite)
+    press(b.invite)
+    assert(#invited==1 and invited[1]==info.leaderName and b.invite.caption.text=="5s")
+    assert(not b.action._iconShown)
+    press(b.action)
+    assert(target==info.leaderName)
+    fire("CHAT_MSG_WHISPER_INFORM","hello",target)
+    advance(5)
+    assert(b.invite._enabled and b.invite._iconShown and b.action._iconShown)
+    UnitIsGroupLeader=function() return false end
+    UnitIsGroupAssistant=function() return false end
+    active={activityIDs={result}}
+    assert(not R.canInvite(b.row))
+    active=nil
+    b.row.own=true
+    R.draw()
+    assert(b.me:IsShown() and not b.invite:IsShown() and not b.action:IsShown() and tank.count.text=="0")
+    b.row.own=false
+    R.draw()
+    info.isDelisted=true
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+    advance(.5)
+    assert(b.row.delisted and b.statusTag:IsShown() and not b.invite:IsShown() and not b.action:IsShown())
+    button("查找队伍"):OnClick()
+    assert(not b:IsShown() and #requests==before)
+    button("查找玩家"):OnClick()
+    assert(b:IsShown() and tank._state=="active")
+    R.select(nil)
+    assert(tank._state=="default" and druid._state=="default" and not b:IsShown())
+    print("PASS player layout, local multi-select, counts, stale target, invite cooldown, whisper, self and delisting")
     R.panel:Hide()
     assert(not R.nextRefresh and R.db.auto and not R.db.selected)
     local restored={}

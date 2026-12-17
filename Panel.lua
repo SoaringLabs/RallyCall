@@ -31,6 +31,11 @@ local COLS = {
     action      = { x = actionX, w = 66 },
 }
 
+local players = false
+local PLAYER = {
+    activity={x=14,w=110}, leader={x=126,w=146}, number={x=272,w=48},
+    composition={x=320,w=78}, note={x=398,w=374}, action={x=782,w=134},
+}
 local ROLES = { TANK = "坦克", HEALER = "治疗", DAMAGER = "输出" }
 
 local tip = DS.getTooltip()
@@ -103,7 +108,16 @@ local function showRowTooltip(b)
         tip:AddLine(row.comment, "textPrimary", { style = "body", wrap = true, spacing = 3 })
     end
 
-    addRoster(row)
+    if players then
+        local roles={}
+        for _,key in ipairs(detailRoles) do
+            if (row.roles[key] or 0)>0 then roles[#roles+1]=ROLES[key] end
+        end
+        tip:AddLine(classLabel(row.class) .. "  " .. table.concat(roles," / "), "textSecondary")
+        if R.inviteState(row) then tip:AddLine("已尝试邀请", "success") end
+    else
+        addRoster(row)
+    end
 
     local hasFooter = #row.names > 1 or R.contacted(row)
     if hasFooter then
@@ -113,7 +127,7 @@ local function showRowTooltip(b)
         tip:AddLine("报名活动：" .. table.concat(row.names, "、"), "accentDim", { style = "caption", wrap = true, spacing = 2 })
     end
     if R.contacted(row) then
-        tip:AddLine("已联系过该队长", "success", { style = "caption" })
+        tip:AddLine(players and "已密语该玩家" or "已联系过该队长", "success", { style = "caption" })
     end
     tip:Finish()
 end
@@ -126,7 +140,81 @@ local function maskAlpha(row)
     return 0
 end
 
-local function rowWidget(parent)
+-- Share the group view's role art and the client's class portraits.
+local function playerIcon(icon,key)
+    icon:SetShown(key~=nil)
+    if not key then return end
+    local role=DS.media.roleAtlas[key]
+    if role then
+        icon:SetAtlas(role,false)
+        return
+    end
+    local coords=CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[key]
+    if coords then
+        icon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+        icon:SetTexCoord(unpack(coords))
+    else
+        icon:SetTexture("Interface\\Icons\\ClassIcon_"..key)
+        icon:SetTexCoord(0,1,0,1)
+    end
+end
+
+local function playerDetails(b)
+    b.portrait=b:CreateTexture(nil,"ARTWORK")
+    b.portrait:SetSize(20,20)
+    b.portrait:SetPoint("LEFT",126,0)
+    b.me=DS.createSurface(b,{y=12,w=20,h=16,bg="bgInput",border="accentDim"})
+    DS.createText(b.me,{x=0,y=0,w=20,h=16,style="caption",align="CENTER",color="accentBright",text="我"})
+    b.icons={}
+    for i=1,3 do
+        local icon=b:CreateTexture(nil,"ARTWORK")
+        icon:SetSize(20,20)
+        icon:SetPoint("LEFT",320+(i-1)*24,0)
+        b.icons[i]=icon
+    end
+end
+
+local function paintInvite(b,row)
+    local used,seconds=R.inviteState(row)
+    local enabled=seconds==0 and R.canInvite(row) or false
+    b.invite:SetIconShown(used and seconds==0)
+    b.invite:SetLabel(seconds>0 and seconds.."s" or "邀请")
+    b.invite:SetState(not enabled and "disabled" or used and "contacted" or "default")
+    b.invite:SetControlEnabled(enabled)
+    if seconds>0 then
+        b.invite:SetSurface("accentTint","accentBorder")
+        DS.setTextColor(b.invite.caption,"warning")
+    end
+end
+
+local function paintPlayer(b,row)
+    local muted=row.delisted
+    local level=row.members[1] and row.members[1].level
+    b.number:SetText(level and level>0 and tostring(level) or "—")
+    playerIcon(b.portrait,row.class)
+    b.portrait:SetDesaturated(muted)
+    b.leader:SetWidth(row.pinned and 90 or 116)
+    b.me:SetShown(row.pinned)
+    if row.pinned then
+        b.me:ClearAllPoints()
+        b.me:SetPoint("LEFT",158+math.min(90,b.leader:GetStringWidth()),0)
+    end
+    local n=0
+    for _,key in ipairs(detailRoles) do
+        if ROLES[key] and (row.roles[key] or 0)>0 then
+            n=n+1
+            playerIcon(b.icons[n],key)
+            b.icons[n]:SetDesaturated(muted)
+        end
+    end
+    for i,icon in ipairs(b.icons) do icon:SetShown(i<=n) end
+    b.action:SetShown(not muted and not row.pinned)
+    b.invite:SetShown(not muted and not row.pinned)
+    if not muted and not row.pinned then paintInvite(b,row) end
+end
+
+local function rowWidget(parent,solo)
+    local cols=solo and PLAYER or COLS
     local b = DS.createSurface(parent, {
         kind = "Button",
         x = 0,
@@ -145,9 +233,9 @@ local function rowWidget(parent)
     b.dimMark = DS.addAccentBar(b, 3, (ROW_H - 18) / 2)
 
     b.activity = DS.createText(b, {
-        x = COLS.activity.x,
+        x = cols.activity.x,
         y = 0,
-        w = COLS.activity.w,
+        w = cols.activity.w,
         h = ROW_H,
         wrap = true, maxLines = 2,
         style = "meta",
@@ -155,9 +243,9 @@ local function rowWidget(parent)
     })
     if b.activity.SetNonSpaceWrap then b.activity:SetNonSpaceWrap(true) end
     b.note = DS.createText(b, {
-        x = COLS.note.x,
+        x = cols.note.x,
         y = NOTE_INSET,
-        w = COLS.note.w,
+        w = cols.note.w,
         h = ROW_H - 2 * NOTE_INSET,
         style = "body",
         color = "textPrimary",
@@ -168,23 +256,28 @@ local function rowWidget(parent)
     })
 
     b.number = DS.createText(b, {
-        x = COLS.number.x, y = 0, w = COLS.number.w, h = ROW_H,
+        x = cols.number.x, y = 0, w = cols.number.w, h = ROW_H,
         style = "partySize",
     })
 
     b.statusTag = DS.createText(b, {
-        x = actionX + 23, y = 0, w = COLS.action.w - 23, h = ROW_H,
+        x = solo and 837 or actionX + 23, y = 0, w = 43, h = ROW_H,
         style = "caption", color = "delistedStatus", text = "已下架",
     })
 
-    b.composition = DS.createRoleCounts(b, {
-        x = COLS.composition.x, y = 0, w = COLS.composition.w, h = ROW_H,
-    })
+    if solo then
+        playerDetails(b)
+        b.number:SetJustifyH("CENTER")
+    else
+        b.composition = DS.createRoleCounts(b, {
+            x = cols.composition.x, y = 0, w = cols.composition.w, h = ROW_H,
+        })
+    end
 
     b.leader = DS.createText(b, {
-        x = COLS.leader.x,
+        x = solo and 153 or cols.leader.x,
         y = 0,
-        w = COLS.leader.w,
+        w = cols.leader.w,
         h = ROW_H,
         style = "meta",
         color = "textPrimary",
@@ -222,49 +315,60 @@ local function rowWidget(parent)
             b.accent:SetAccent(hovered and "rowAccentHover" or nil)
             DS.setTextColor(b.activity, hovered and "textPrimary" or "textSecondary")
         end
+        if b.invite then
+            if b.invite._enabled then b.invite:SetParentHovered(hovered, alpha > 0) end
+            DS.fade(b.invite, alpha > 0 and 0.76 or 1, DS.motion.row)
+        end
         b.action:SetParentHovered(hovered, alpha > 0)
     end
     b.syncVisual = syncVisual
 
-    b.action = DS.createButton(b, {
-        x = COLS.action.x,
-        y = math.floor((ROW_H - DS.size.controlSm) / 2),
-        w = COLS.action.w,
-        h = DS.size.controlSm,
-        variant = "rowAction",
-        textStyle = "caption",
-        label = "密语",
-        icon = "check",
-        iconSize = 10,
-        iconGap = 4,
-        iconShown = false,
-        fallbackTextW = 22,
-        onMouseDown = function(self)
-            self.target = b.row
-        end,
-        onClick = function(self)
-            local row = b.row
-            if self.target == row and row then R.tell(row) end
-            self.target = nil
-        end,
-        onEnter = function()
-            b._btnHover = true
-            syncVisual()
-            showRowTooltip(b)
-        end,
-        onLeave = function()
-            b._btnHover = false
-            syncVisual()
-            if not b._rowHover then tip:HideFor(b) end
-        end,
-    })
+    local function actionButton(x,label,handler)
+        return DS.createButton(b, {
+            x = x,
+            y = math.floor((ROW_H - DS.size.controlSm) / 2),
+            w = solo and 62 or cols.action.w,
+            h = DS.size.controlSm,
+            variant = "rowAction",
+            textStyle = "caption",
+            label = label,
+            icon = "check",
+            iconSize = 10,
+            iconGap = 4,
+            iconShown = false,
+            fallbackTextW = 22,
+            onMouseDown = function(self)
+                self.target = b.row
+            end,
+            onClick = function(self)
+                local row = b.row
+                if self.target == row and row and self._enabled then handler(row) end
+                self.target = nil
+            end,
+            onEnter = function()
+                b._btnHover = true
+                syncVisual()
+                showRowTooltip(b)
+            end,
+            onLeave = function()
+                b._btnHover = false
+                syncVisual()
+                if not b._rowHover then tip:HideFor(b) end
+            end,
+        })
+    end
+    b.action=actionButton(solo and 784 or actionX,"密语",function(row) R.tell(row) end)
+    if solo then
+        b.invite=actionButton(852,"邀请",function(row) R.invite(row) end)
+    end
 
     b.mask = DS.createSurface(b, { bg = "dimMask" })
     b.mask:SetPoint("TOPLEFT", 3, 0)
     -- Dim the entire background, keeping the whisper control independently legible.
     b.mask:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
-    b.mask:SetFrameLevel(b.composition:GetFrameLevel() + 1)
+    b.mask:SetFrameLevel((b.composition or b.me):GetFrameLevel() + 1)
     b.action:SetFrameLevel(b.mask:GetFrameLevel() + 1)
+    if solo then b.invite:SetFrameLevel(b.mask:GetFrameLevel()+1) end
     b.mask:EnableMouse(false)
     b.mask:SetAlpha(0)
     b:SetScript("OnMouseDown", function(self, button)
@@ -326,22 +430,24 @@ local function paint(b, row, showTeam, descriptionX)
     b.activity:SetText(row.activity.name .. extra)
 
     -- Preserve intact native protected comment tokens without wrapping markup.
-    positionNote(b.note, descriptionX, NOTE_INSET)
+    if not b.invite then positionNote(b.note, descriptionX, NOTE_INSET) end
     b.note:SetText(row.comment ~= "" and row.comment or DS.colorize("无招募说明", muted and "delistedText" or "textFaint"))
     local cap = row.activity.max
     DS.setTextColor(b.note, muted and "delistedText" or "textPrimary")
     DS.setTextColor(b.number, muted and "delistedText" or "countText")
     if muted and not b.statusIcon then
         b.statusIcon = DS.createIcon(b, "delisted", {
-            x = actionX + 5, y = (ROW_H - 14) / 2, size = 14, color = "delistedStatus",
+            x = b.invite and 819 or actionX + 5, y = (ROW_H - 14) / 2, size = 14, color = "delistedStatus",
         })
     end
     if b.statusIcon then b.statusIcon:SetShown(muted) end
     b.statusTag:SetShown(muted)
     b.action:SetShown(not muted)
     if muted then b._btnHover = false end
-    b.number:SetText(cap and (row.n .. "/" .. cap) or (row.n .. "人"))
-    b.composition:SetCounts(showTeam and row.activity.category == 2 and row.roles, muted)
+    if not b.invite then
+        b.number:SetText(cap and (row.n .. "/" .. cap) or (row.n .. "人"))
+        b.composition:SetCounts(showTeam and row.activity.category == 2 and row.roles, muted)
+    end
     if muted and row.leader and row.leader ~= "" then
         b.leader:SetText(DS.colorize(row.leader, "delistedText"))
     elseif row.leader and row.leader ~= "" then
@@ -374,6 +480,7 @@ local function paint(b, row, showTeam, descriptionX)
         b.action:SetControlEnabled(true)
     end
 
+    if b.invite then paintPlayer(b,row) end
     b.syncVisual()
     if tip:IsOwned(b) then showRowTooltip(b) end
 end
@@ -459,12 +566,21 @@ local function reserved(x, width, title)
     })
     button:SetState("disabled")
 end
+local function switchTab(solo)
+    R.dismiss()
+    if players==solo then return end
+    players=solo
+    R.draw(true)
+end
 local groupsTab = DS.createButton(bar, {
     x=104, y=3, w=94, h=TITLE_H-6, variant="ghost", underline=true,
-    label="查找队伍", onClick=function() R.dismiss() end,
+    label="查找队伍", onClick=function() switchTab(false) end,
 })
 groupsTab:SetState("active")
-reserved(204, 94, "查找玩家")
+local playersTab=DS.createButton(bar,{
+    x=204,y=3,w=94,h=TITLE_H-6,variant="ghost",underline=true,
+    label="查找玩家",onClick=function() switchTab(true) end,
+})
 reserved(closeX-182, 100, "创建队伍")
 
 local query = DS.createSurface(body, {
@@ -550,8 +666,13 @@ local function addRoleGroup(x, role, label)
 end
 addRoleGroup(80, "TANK", "坦克")
 addRoleGroup(292, "HEALER", "治疗")
+local classes,roles={},{}
+function R.resetPlayerFilters()
+    for k in pairs(classes) do classes[k]=nil end
+    for k in pairs(roles) do roles[k]=nil end
+end
 local function clearFilters()
-    filters = {}
+    if players then R.resetPlayerFilters() else filters = {} end
     R.draw(true)
 end
 local resetFilters = DS.createButton(toolbar, {
@@ -560,6 +681,85 @@ local resetFilters = DS.createButton(toolbar, {
 local paused = DS.createText(toolbar, {
     x=14, y=0, w=460, h=FILTER_H, style="caption", color="textMuted",
 })
+
+local playerBar=DS.createSurface(toolbar,{x=0,y=0,w=BODY_W,h=FILTER_H})
+local choices={}
+-- Match the team segments, with a separate highlight for each selected value.
+local function playerSegments(x,title,keys,group,width)
+    local h,inset=DS.size.controlSm,2
+    DS.createText(playerBar,{x=x,y=0,w=34,h=FILTER_H,style="caption",text=title,color="textSecondary"})
+    local track=DS.createSurface(playerBar,{
+        x=x+36,y=FILTER_CONTROL_Y,w=#keys*width+2*inset,h=h,bg="bgInput",border="borderControl",
+    })
+    for i,key in ipairs(keys) do
+        local left=inset+(i-1)*width
+        local role=ROLES[key]
+        local label=role or classLabel(key)
+        local highlight=DS.createSurface(track,{
+            x=left,y=inset,w=width,h=h-2*inset,bg="segmentGold",border="segmentRim",
+        })
+        highlight:EnableMouse(false)
+        highlight:SetAlpha(0)
+        local button=DS.createButton(track,{
+            x=left,y=0,w=width,h=h,label=role or "",fontSize=12,variant="segment",
+            padLeft=22,padRight=20,
+            onClick=function()
+                group[key]=not group[key] or nil
+                R.draw(true)
+            end,
+            onEnter=function(self)
+                tip:Begin(self,{minWidth=110})
+                tip:AddTitle(label.."  "..self.count:GetText().." 人")
+                tip:Finish()
+                if not group[key] then
+                    highlight:SetSurface("segmentIdle","borderControlHover")
+                    DS.fade(highlight,1,DS.motion.segment)
+                end
+            end,
+            onLeave=function(self)
+                tip:HideFor(self)
+                if not group[key] then DS.fade(highlight,0,DS.motion.segment) end
+            end,
+        })
+        button:SetFrameLevel(highlight:GetFrameLevel()+1)
+        local icon=button:CreateTexture(nil,"ARTWORK")
+        icon:SetSize(18,18)
+        icon:SetPoint("LEFT",4,0)
+        playerIcon(icon,key)
+        button.count=DS.createText(button,{x=width-20,y=0,w=19,h=h,
+            align="CENTER",style="caption",size=10,color="textSecondary"})
+        button.group=group
+        button.highlight=highlight
+        choices[key]=button
+    end
+end
+playerSegments(14,"职业",{"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"},classes,42)
+playerSegments(448,"职责",{"TANK","HEALER","DAMAGER"},roles,72)
+local hint=DS.createText(playerBar,{x=708,y=0,w=142,h=FILTER_H,style="caption",align="RIGHT",color="textMuted"})
+local resetPlayers=DS.createButton(playerBar,{x=860,y=3,w=64,h=24,label="重置",icon="close",variant="ghost",onClick=clearFilters})
+local function updateChoices(counts)
+    local c,r=0,0
+    for key,button in pairs(choices) do
+        local selected=button.group[key]
+        if selected then
+            if ROLES[key] then r=r+1 else c=c+1 end
+        end
+        button.count:SetText(tostring(counts[key] or 0))
+        button:SetState(selected and "active" or "default")
+        local highlight=button.highlight
+        highlight:SetSurface(selected and "segmentGold" or "segmentIdle",
+            selected and "segmentRim" or "borderControlHover")
+        DS.fade(highlight,(selected or button._hovered) and 1 or 0,DS.motion.segment)
+        DS.setTextColor(button.count,selected and "accentBright" or "textSecondary")
+        button:SetAlpha((selected or counts[key]) and 1 or .55)
+    end
+    local active=c+r>0
+    hint:SetText(active and ("已选 "..c.." 职业 · "..r.." 职责") or "多选即时筛选")
+    DS.setTextColor(hint,active and "accentBright" or "textMuted")
+    resetPlayers:SetControlEnabled(active)
+    resetPlayers:SetState(active and "active" or "disabled")
+    return active
+end
 
 -- Column Header
 local head = DS.createSurface(body, {
@@ -575,7 +775,7 @@ local function heading(col, text, align)
     return DS.createText(head, { x = col.x, y = 0, w = col.w, h = HEAD_H, style = "caption",
         color = "textFaint", align = align, text = text })
 end
-heading(COLS.activity, "活动")
+local activityHeader=heading(COLS.activity, "活动")
 local sortLabels = {latest="最新发布优先", desc="人数从多到少", asc="人数从少到多"}
 local footerSort = {latest="最新发布优先", desc="人数多优先", asc="人数少优先"}
 local function showSortHint(button)
@@ -611,10 +811,14 @@ sortBtn.up = DS.createIcon(sortBtn, "chevron", {
 sortBtn.down = DS.createIcon(sortBtn, "chevron", {
     size = 7, thickness = 1, point = "LEFT", ox = 32, oy = -3, direction = "down", color = "textSecondary",
 })
-heading(COLS.leader, "队长")
+local leaderHeader=heading(COLS.leader, "队长")
 local teamHeader = heading(COLS.composition, "团队")
 local noteHeader = heading(COLS.note, "说明")
-heading(COLS.action, "联系", "CENTER")
+local actionHeader=heading(COLS.action, "联系", "CENTER")
+local playerHeaders={
+    heading(PLAYER.activity,"活动"),heading(PLAYER.leader,"玩家"),heading(PLAYER.number,"等级","CENTER"),
+    heading(PLAYER.composition,"职责"),heading(PLAYER.note,"说明"),heading(PLAYER.action,"操作","CENTER"),
+}
 
 -- Listing Viewport & Empty State
 local listScroll = DS.createScrollArea(body, {
@@ -672,6 +876,12 @@ local clearEmpty = DS.createButton(emptyState, {
 local filteredOut = false
 local function updateEmptyState(count)
     clearEmpty:SetShown(filteredOut)
+    clearEmpty:SetLabel(players and "清空玩家筛选" or "清空职责筛选")
+    if filteredOut and players then
+        emptyState:SetMessage("没有符合条件的玩家","试试放宽职业或职责条件")
+        emptyState:Show()
+        return
+    end
     if filteredOut then
         emptyState:SetMessage("没有符合条件的队伍", "试试放宽坦克或治疗条件")
         emptyState:Show()
@@ -684,46 +894,66 @@ local function updateEmptyState(count)
     if not R.selected then
         emptyState:SetMessage("请选择一个活动", "从左上角下拉菜单选择要查找的活动")
     elseif R.searchStart then
-        emptyState:SetMessage("正在搜索队伍…", R.selected.name)
+        emptyState:SetMessage(players and "正在搜索玩家…" or "正在搜索队伍…", R.selected.name)
     elseif not R.updated then
         emptyState:SetMessage(R.message and R.message ~= "" and R.message or "等待搜索结果", "点击右上角「刷新」重新获取列表")
     else
-        emptyState:SetMessage("当前活动暂无队伍", "可点击右上角刷新，或开启自动刷新持续关注")
+        emptyState:SetMessage(players and "当前活动暂无玩家" or "当前活动暂无队伍", "可点击右上角刷新，或开启自动刷新持续关注")
     end
     emptyState:Show()
 end
 
-local widgets, display = {}, {}
+local groupWidgets,playerWidgets,display={},{},{}
+function R.updateInvites(cooldown)
+    if not players then return end
+    for _,b in ipairs(playerWidgets) do
+        if b.row and cooldown[b.row.leader] and b.invite:IsShown() then paintInvite(b,b.row) end
+    end
+end
 local function draw(reset)
     local y = reset and 0 or listScroll:GetScroll()
     local anchor = display[math.floor(y / ROW_H) + 1]
     local ok, pinned = pcall(R.pin, R.selected, R.rows)
     -- The selected activity controls the entire table, including pinned rows.
-    if ok and pinned and pinned.n <= 1 then pinned = nil end
-    local activity = R.selected or (ok and pinned and pinned.activity)
-    local showTeam = not activity or activity.category == 2
+    local widgets=players and playerWidgets or groupWidgets
+    for _,b in ipairs(players and groupWidgets or playerWidgets) do
+        if b.row then paint(b,nil) end
+    end
+    for _,h in ipairs(playerHeaders) do h:SetShown(players) end
+    for _,h in ipairs({activityHeader,leaderHeader,sortBtn,noteHeader,actionHeader}) do h:SetShown(not players) end
+    groupsTab:SetState(players and "default" or "active")
+    playersTab:SetState(players and "active" or "default")
+    playerBar:SetShown(players)
+    if not ok or (not players and pinned and pinned.n<=1) then pinned=nil end
+    local activity = R.selected or (pinned and pinned.activity)
+    local showTeam = not players and (not activity or activity.category == 2)
     local descriptionX = showTeam and COLS.note.x or COLS.composition.x
     teamHeader:SetShown(showTeam)
     positionNote(noteHeader, descriptionX, 0)
     local active = next(filters) ~= nil
     controls:SetShown(showTeam)
-    paused:SetShown(not showTeam)
+    paused:SetShown(not players and not showTeam)
     paused:SetText(active and "已暂停职责筛选，切回地下城后恢复" or "此活动不提供职责筛选")
-    resetFilters:SetShown(active)
+    resetFilters:SetShown(not players and active)
     for role, group in pairs(roleGroups) do
         local choice = filters[role]
         group:Select(choice == "none" and 2 or choice == "has" and 3 or 1, not showTeam)
     end
     local applied = showTeam and active
-    local stats
-    display, stats = R.visible(R.rows, ok and pinned or nil, R.sortMode, applied and filters or nil, true)
+    local stats,counts
+    if players then
+        display,stats,counts=R.players(R.rows,pinned,classes,roles)
+        applied=updateChoices(counts)
+    else
+        display,stats=R.visible(R.rows,pinned,R.sortMode,applied and filters or nil,true)
+    end
 
     local contentH = math.max(LIST_H, #display * ROW_H)
     listScroll:SetContentHeight(contentH)
 
     for i = 1, math.max(#display, #widgets) do
         if not widgets[i] then
-            local b = rowWidget(listScroll.child)
+            local b = rowWidget(listScroll.child,players)
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
             widgets[i] = b
@@ -748,13 +978,20 @@ local function draw(reset)
     autoControl:SetChecked(R.auto)
 
     local summary = "总共 " .. #display .. " 条"
-    if applied then
+    if applied and not players then
         summary = "显示 " .. stats.matched .. " / " .. stats.total .. " 条"
         if #display > stats.matched then summary = summary .. "（另置顶 1）" end
         if stats.unknown > 0 then summary = summary .. " · " .. stats.unknown .. " 条职责未知" end
     end
+    if players then
+        if applied then
+            summary="显示 "..stats.matched.." / "..stats.total.." 位玩家"..(#display>stats.matched and "（另置顶 1）" or "")
+        else
+            summary=R.selected and ("总共 "..#display.." 位玩家 · "..R.selected.name) or "未选择活动"
+        end
+    end
     footerLeft:SetText(summary)
-    footerRight:SetText(footerSort[R.sortMode])
+    footerRight:SetText(players and "最新挂牌优先" or footerSort[R.sortMode])
 end
 R.draw = draw
 

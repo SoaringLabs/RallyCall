@@ -51,3 +51,38 @@ function R.visible(rows, pinned, mode, filters, groupsOnly)
     end)
     return out, stats
 end
+
+-- Counts describe the whole activity, independent of the current selection.
+function R.players(rows, pinned, classes, roles)
+    local candidates, counts = {}, {}
+    for _, row in ipairs(rows) do
+        if (row.sortN or row.n)==1 and not row.gone then
+            candidates[#candidates+1]=row
+            if row.own then pinned=row end
+        end
+    end
+    if pinned and pinned.n~=1 then pinned=nil end
+    local ordered, stats=R.visible(candidates,pinned,"latest")
+    local out={}
+    stats.matched=0
+    for _,row in ipairs(ordered) do
+        if row.pinned then
+            out[#out+1]=row
+        else
+            local class=row.class
+            if class then counts[class]=(counts[class] or 0)+1 end
+            local match=not next(roles)
+            for role,n in pairs(row.roles) do
+                if n>0 then
+                    counts[role]=(counts[role] or 0)+1
+                    if roles[role] then match=true end
+                end
+            end
+            if match and (not next(classes) or classes[class]) then
+                out[#out+1]=row
+                stats.matched=stats.matched+1
+            end
+        end
+    end
+    return out,stats,counts
+end

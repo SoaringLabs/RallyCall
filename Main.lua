@@ -21,8 +21,26 @@ SlashCmdList.RALLYCALL=RallyCall_Toggle
 function R.contacted(row)
     return row.leader and contacted[row.key]==row.leader
 end
+local invited, cooldown={},{}
+function R.inviteState(row)
+    local remaining=(cooldown[row.leader] or 0)-GetTime()
+    return invited[row.key]==row.leader and row.leader~=nil, math.max(0,math.ceil(remaining))
+end
+
+function R.invite(row)
+    if not R.canInvite(row) then return end
+    local _,seconds=R.inviteState(row)
+    if seconds>0 then return end
+    if not R.currentPlayer(row) then message("挂牌已变化，请刷新"); return end
+    if not pcall(C_PartyInfo.InviteUnit,row.leader) then message("无法发起邀请"); return end
+    invited[row.key]=row.leader
+    cooldown[row.leader]=GetTime()+5
+    R.draw()
+end
+
 function R.tell(row)
     if row.pinned or row.gone or row.delisted or not row.leader then return end
+    if row.n==1 and not R.currentPlayer(row) then message("挂牌已变化，请刷新"); return end
     if not ChatFrameUtil or not ChatFrameUtil.SendTell then message("原生密语暂不可用"); return end
     R.dismiss()
     whisperTarget={key=row.key,leader=row.leader}
@@ -72,7 +90,8 @@ local function snapshot(completed)
     local ok,rows,missing,unreadable=pcall(R.results,R.selected,not completed and byID or nil)
     if not ok or not rows then return false,missing end
     local function retain(prev,latest)
-        local row=latest or prev
+        -- Keep solo identity and role filters stable if the player joined a group.
+        local row=prev.n==1 and prev or latest or prev
         row.delisted=true
         row.created=prev.created
         row.sortN=prev.sortN or prev.n
@@ -190,6 +209,7 @@ function R.select(a)
     R.dismiss()
     if (R.selected and R.selected.id)==(a and a.id) then return end
     epoch=epoch+1
+    R.resetPlayerFilters()
     R.selected,R.rows,R.updated,R.nextRefresh=a,{},nil,nil
     queued,dirty=false,nil
     R.draw(true)
@@ -273,6 +293,12 @@ frame:SetScript("OnUpdate",function(_,dt)
         local ok,missing=snapshot(false)
         if ok and R.message:find("^暂缺") then
             message(missing>0 and ("暂缺 "..missing.." 条") or "")
+        end
+    end
+    if next(cooldown) then
+        R.updateInvites(cooldown)
+        for name,untilTime in pairs(cooldown) do
+            if now>=untilTime then cooldown[name]=nil end
         end
     end
     local redraw=false
