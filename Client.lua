@@ -133,6 +133,16 @@ local function listing(id,a,previous)
         local m=read(api.GetSearchResultPlayerInfo,id,i)
         local old=previous and previous.members[i]
         if m then
+            if n==1 then
+                row.class=clean(m.classFilename) or row.class
+                local roles=clean(m.lfgRoles)
+                if type(roles)=="table" then
+                    for role,field in pairs({TANK="tank",HEALER="healer",DAMAGER="dps"}) do
+                        local selected=clean(roles[field])
+                        if type(selected)=="boolean" then row.roles[role]=selected and 1 or 0 end
+                    end
+                end
+            end
             local member={class=clean(m.classFilename),level=number(m.level),
                 role=clean(m.assignedRole),leader=clean(m.isLeader)}
             if old and (not member.class or member.class==old.class) then
@@ -202,4 +212,18 @@ function R.pin(a,rows)
         row.members[i]={class=clean(class),level=clean(UnitLevel(unit)),role=role,leader=leader}
     end
     return row
+end
+
+function R.canInvite(row)
+    return not row.pinned and not row.own and not row.gone and not row.delisted
+        and row.n==1 and row.leader and row.leader~=""
+        and C_PartyInfo and C_PartyInfo.InviteUnit
+        and (not IsInGroup() or UnitIsGroupLeader("player") or UnitIsGroupAssistant("player"))
+end
+
+-- Search IDs can be reused between mouse-down and click.
+function R.currentPlayer(row)
+    local info=read(api.GetSearchResultInfo,row.id)
+    return info and clean(info.partyGUID)==row.key and clean(info.leaderName)==row.leader
+        and number(info.numMembers)==1 and clean(info.isDelisted)==false and not clean(info.hasSelf)
 end
