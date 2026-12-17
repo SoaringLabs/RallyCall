@@ -552,20 +552,6 @@ DS.createText(bar, {
 })
 
 local closeX = BODY_W - DS.space.lg - 24
-local function reserved(x, width, title)
-    local button = DS.createButton(bar, {
-        x=x, y=TITLE_CONTROL_Y, w=width, h=DS.size.controlSm,
-        variant="ghost", label=title,
-        onEnter=function(self)
-            tip:Begin(self, {minWidth=154})
-            tip:AddTitle(title)
-            tip:AddLine("此功能暂未开放", "textSecondary")
-            tip:Finish()
-        end,
-        onLeave=function(self) tip:HideFor(self) end,
-    })
-    button:SetState("disabled")
-end
 local function switchTab(solo)
     R.dismiss()
     if players==solo then return end
@@ -581,7 +567,10 @@ local playersTab=DS.createButton(bar,{
     x=204,y=3,w=94,h=TITLE_H-6,variant="ghost",underline=true,
     label="查找玩家",onClick=function() switchTab(true) end,
 })
-reserved(closeX-182, 100, "创建队伍")
+R.recruitButton = DS.createButton(bar, {
+    x=closeX-182, y=TITLE_CONTROL_Y, w=100, h=DS.size.controlSm,
+    label="创建队伍", onClick=function() R.openRecruit() end,
+})
 
 local query = DS.createSurface(body, {
     x=0, y=TITLE_H, w=BODY_W, h=QUERY_H, bg="bgToolbar",

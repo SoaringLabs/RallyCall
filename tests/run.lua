@@ -103,6 +103,10 @@ end
 function methods:SetText(v) self.text=v; if self.OnTextChanged then self:OnTextChanged() end end
 function methods:GetText() return self.text end
 function methods:SetScript(k,f) self[k]=f end
+function methods:SetFrameStrata(strata) self.strata=strata end
+function methods:GetFrameStrata()
+    return self.strata or (self.parent and self.parent:GetFrameStrata()) or "MEDIUM"
+end
 function methods:SetFrameLevel(level) self.level=level end
 function methods:GetFrameLevel() return self.level or 2 end
 function methods:SetJustifyH(align) self.align=align end
@@ -270,6 +274,10 @@ local original=info.comment
 info.comment="|Kt1295|k"
 local protected=R.results(a)
 assert(R.visible(protected,nil,"latest")[1].comment==info.comment)
+info.comment="|Ku6|k"
+assert(R.results(a)[1].comment==info.comment)
+info.comment="|Ku6|k|Tfake|t"
+assert(R.results(a)[1].comment=="｜Ku6｜k｜Tfake｜t")
 info.comment="|Tfake|t"
 assert(R.results(a)[1].comment=="｜Tfake｜t")
 info.comment=original
@@ -767,7 +775,9 @@ do
     C_LFGList.GetSearchResultInfo=getInfo
     print("PASS delisting holds position through live updates and failure until manual or auto refresh")
 end
-active={activityIDs={800},comment="自己的活动"}
+active={activityIDs={800},comment="|Ku6|k"}
+assert(R.pin(a,{}).comment==active.comment)
+active.comment="自己的活动"
 assert(#R.catalog()==4 and R.pin(a,R.rows).activity.id==800)
 R.draw()
 R.select(nil)
@@ -789,7 +799,7 @@ do
     local gear=find(function(w) return w._kind=="gear" end).parent
     local drawer=button("重置界面位置").parent
     local mini=find(function(w) return w.name=="RallyCallMinimap" end)
-    assert(button("查找玩家").OnClick and not button("创建队伍").OnClick)
+    assert(button("查找玩家").OnClick and button("创建队伍").OnClick)
     gear:OnClick()
     assert(drawer:IsShown() and hasText("test-version"))
     -- Simulate a collector that re-parents icons and tracks only explicit Show/Hide calls.
@@ -930,7 +940,25 @@ do
     b.row.own=true
     R.draw()
     assert(b.me:IsShown() and not b.invite:IsShown() and not b.action:IsShown() and tank.count.text=="0")
-    b.row.own=false
+    local cached=b.row
+    local live={tank=true,healer=true,dps=false}
+    C_LFGListRoles={GetRoles=function() return live end}
+    local oldAssigned=UnitGroupRolesAssigned
+    UnitGroupRolesAssigned=function() return "NONE" end
+    active={activityIDs={result}}
+    local pinned=R.pin(R.selected,{})
+    assert(pinned.roles.TANK==1 and pinned.roles.HEALER==1 and pinned.roles.DAMAGER==0)
+    live={tank=false,healer=false,dps=true}
+    fire("LFG_LIST_ROLE_UPDATE")
+    assert(b.icons[1].atlas==R.DS.media.roleAtlas.DAMAGER and not b.icons[2]:IsShown())
+    live={tank=false,healer=false,dps=false}
+    fire("LFG_LIST_ROLE_UPDATE")
+    assert(not b.icons[1]:IsShown() and #requests==before)
+    active=nil
+    C_LFGListRoles=nil
+    UnitGroupRolesAssigned=oldAssigned
+    assert(cached.roles.TANK==1 and cached.roles.HEALER==1)
+    cached.own=false
     R.draw()
     info.isDelisted=true
     fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
@@ -957,4 +985,174 @@ do
     assert(restored.panel.scale==1.1 and restored.db.locked and restored.db.transparency==40)
     assert(not restored.selected and not restored.nextRefresh and #requests==before)
     print("PASS navigation, three new categories, single search, group-only results and settings")
+end
+
+-- Recruitment uses the native comment widget and separate solo/group roles.
+do
+    local leader,removed,posted,updated,solo,role=true,0
+    local native=CreateFrame("Frame")
+    local comment=CreateFrame("ScrollFrame",nil,native)
+    local box=CreateFrame("EditBox",nil,comment)
+    box.Instructions=CreateFrame("Font",nil,box)
+    box.Instructions:SetText("native")
+    comment.EditBox=box
+    comment:SetFrameStrata("HIGH")
+    native.ActivityView={Comment=comment}
+    native.OnShow=function() end
+    LFGListingFrame=native
+    function methods:IsVisible() return self.shown end
+    function methods:IsEnabled() return true end
+    function methods:GetNumPoints() return 0 end
+    function methods:SetParent(p) self.parent=p end
+    function UnitIsGroupLeader() return leader end
+    function UnitSetRole(_,r) role=r end
+    C_LFGListRoles={SetRoles=function(r) solo=r;return true end}
+    local api=C_LFGList
+    api.GetAvailableActivities=function(cat) return cat==2 and {812,797} or {} end
+    api.GetActivityInfoTable=function(id)
+        return {categoryID=2,fullName="副本"..id,maxNumPlayers=5}
+    end
+    api.IsPlayerAuthenticatedForLFG=function() return true end
+    api.ClearCreationTextFields=function() box.text="" end
+    api.CopyActiveEntryInfoToCreationFields=function() box.text=active.comment end
+    api.CreateListing=function(data) posted=data;return true end
+    api.UpdateListing=function(data) updated=data;return true end
+    api.RemoveListing=function() removed=removed+1 end
+    local start=#frames
+    local function control(name)
+        for i=start+1,#frames do
+            local b=frames[i]
+            if b.caption and b.caption.text==name then return b end
+        end
+        error("missing recruitment control "..name)
+    end
+    local function click(name)
+        local b=control(name)
+        assert(b._enabled and b.OnClick,name)
+        b:OnClick()
+    end
+    active=nil
+    R.selected=R.activity(812,"黑石塔下层",2)
+    local selected=R.selected
+    R.recruitButton:OnClick()
+    assert(comment.parent~=native and control("坦克")._state=="default")
+    local dialog=comment.parent.parent
+    local shade=dialog.parent
+    assert(not hasText("创建队伍    单人") and shade:GetAlpha()==0)
+    animate(.06)
+    assert(shade:GetAlpha()>0 and shade:GetAlpha()<1 and dialog.point[5]<0)
+    animate(.1)
+    assert(shade:GetAlpha()==1 and dialog.point[5]==0)
+    assert(R.panel:GetFrameStrata()=="DIALOG")
+    assert(dialog.parent:GetFrameStrata()=="FULLSCREEN_DIALOG","shade must cover nested listing controls")
+    assert(dialog:GetFrameStrata()=="FULLSCREEN_DIALOG" and box:GetFrameStrata()=="FULLSCREEN_DIALOG")
+    local tank,heal,dps=control("坦克"),control("治疗"),control("输出")
+    assert(tank.point[3]==heal.point[3] and heal.point[3]==dps.point[3])
+    assert(tank.point[2]+tank.w<heal.point[2] and heal.point[2]+heal.w<dps.point[2])
+    assert(dps.point[2]+dps.w==comment.parent.point[2]+comment.parent.w)
+    assert(hasText("已选 1 项    共 2 项"))
+    click("副本797")
+    assert(hasText("已选 2 项    共 2 项"))
+    click("坦克")
+    click("治疗")
+    click("关闭")
+    animate(.04)
+    local partial=shade:GetAlpha()
+    assert(partial>0 and partial<1 and shade:IsShown())
+    R.openRecruit()
+    assert(shade:GetAlpha()==partial)
+    animate(.2)
+    assert(shade:IsShown() and shade:GetAlpha()==1)
+    click("关闭")
+    animate(.2)
+    assert(not shade:IsShown() and not shade.OnUpdate)
+    assert(comment:GetFrameStrata()=="HIGH")
+    assert(comment.parent==native and box.Instructions.text=="native")
+    R.openRecruit()
+    animate(.2)
+    assert(control("治疗")._state=="active")
+    click("发布招募")
+    assert(#posted.activityIDs==2 and solo.tank and solo.healer and not solo.dps)
+    assert(not R.recruitButton._enabled)
+    R.recruitEvent("LFG_LIST_ENTRY_CREATION_FAILED")
+    assert(comment.parent~=native)
+    click("发布招募")
+    active={activityIDs={812,797},comment="来治疗",voiceMode=2,newPlayerFriendly=true}
+    R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    animate(.2)
+    assert(comment.parent==native and R.selected==selected)
+    R.openRecruit()
+    click("坦克")
+    assert(control("输出")._state=="default")
+    click("副本797  ×")
+    click("更新招募")
+    assert(role=="TANK" and updated.voiceMode==2 and updated.newPlayerFriendly)
+    R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    assert(comment.parent~=native)
+    active.activityIDs={812}
+    R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    assert(comment.parent==native)
+    active.comment="|Ku77|k"
+    leader=false
+    R.recruitEvent("PARTY_LEADER_CHANGED")
+    R.openRecruit()
+    assert(hasText("|Ku77|k") and not control("团队副本")._enabled)
+    assert(comment.parent==native and not control("更新招募"):IsShown() and not control("坦克")._enabled)
+    leader=true
+    R.recruitEvent("PARTY_LEADER_CHANGED")
+    R.openRecruit()
+    click("取消招募")
+    advance(3.1)
+    assert(removed==0)
+    click("取消招募")
+    click(R.DS.colorize("确认取消","danger"))
+    assert(removed==1)
+    active=nil
+    R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    assert(comment.parent==native)
+    R.openRecruit()
+    assert(control("坦克")._state=="default")
+    native:Show()
+    assert(comment.parent==native)
+    native:Hide()
+    api.GetAvailableActivities=function(cat)
+        local items={}
+        if cat==2 then for i=1,17 do items[i]=i end end
+        return items
+    end
+    R.openRecruit()
+    for i=1,17 do click("副本"..i) end
+    assert(hasText("已选 16 项    共 17 项"))
+    assert(control("副本17")._state=="default" and control("副本16")._state=="active")
+    local size=GetNumGroupMembers
+    GetNumGroupMembers=function() return 5 end
+    R.recruitEvent("GROUP_ROSTER_UPDATE")
+    assert(not control("发布招募")._enabled)
+    GetNumGroupMembers=size
+    local tabs=control("地下城").parent
+    assert(tabs.w==316 and tabs.h==R.DS.size.controlSm and tabs.selected==1)
+    assert(control("团队副本")._variant=="segment")
+    click("团队副本")
+    animate(.03)
+    assert(tabs.thumb.point[2]>2 and tabs.thumb.point[2]<60)
+    click("任务和地图")
+    animate(.4)
+    assert(tabs.thumb.point[2]==130 and tabs.thumb.w==82)
+    click("自定义")
+    animate(.4)
+    assert(tabs.thumb.point[2]+tabs.thumb.w==tabs.w-2)
+    click("地下城")
+    animate(.4)
+    assert(tabs.thumb.point[2]==2 and tabs.thumb.w==58)
+    assert(not control("发布招募")._enabled)
+    click("副本2")
+    api.CreateListing=function(data)
+        active={activityIDs=data.activityIDs}
+        R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+        return true
+    end
+    click("发布招募")
+    animate(.2)
+    assert(comment.parent==native and R.recruitButton._enabled and active.activityIDs[1]==2)
+    print("PASS recruitment draft, creation, role APIs, update confirmation, member view, removal and native ownership")
 end

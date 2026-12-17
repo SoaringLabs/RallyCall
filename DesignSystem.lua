@@ -839,31 +839,40 @@ function DS.createButton(parent, opts)
 end
 
 function DS.createSlidingSegments(parent, opts)
-    local width, height, inset = opts.width, opts.h, 2
+    local height, inset = opts.h, 2
+    local widths, offsets, total = {}, {}, 0
+    for i in ipairs(opts.labels) do
+        widths[i] = opts.widths and opts.widths[i] or opts.width
+        offsets[i] = inset + total
+        total = total + widths[i]
+    end
     local track = DS.createSurface(parent, {
-        x=opts.x, y=opts.y, w=width * #opts.labels + 2*inset, h=height,
+        x=opts.x, y=opts.y, w=total + 2*inset, h=height,
         bg="bgInput", border="borderControl",
     })
     local thumb = DS.createSurface(track, {
-        w=width, h=height-2*inset, bg="segmentIdle", border="borderControlHover",
+        w=widths[1], h=height-2*inset, bg="segmentIdle", border="borderControlHover",
     })
     track.thumb = thumb
     thumb:EnableMouse(false)
     local current, origin, goal, elapsed = inset, inset, inset, 0
-    local function place(x)
+    local currentW, originW, goalW = widths[1], widths[1], widths[1]
+    local function place(x, w)
+        currentW = w
+        thumb:SetWidth(w)
         current = x
         thumb:ClearAllPoints()
         thumb:SetPoint("TOPLEFT", x, -inset)
     end
     local function finish()
         thumb:SetScript("OnUpdate", nil)
-        place(goal)
+        place(goal, goalW)
     end
     local function slide(_, dt)
         elapsed = elapsed + dt
         if elapsed >= DS.motion.segment then finish(); return end
         local left = 1 - elapsed / DS.motion.segment
-        place(goal + (origin - goal) * left^3)
+        place(goal + (origin - goal) * left^3, goalW + (originW - goalW) * left^3)
     end
     thumb:SetScript("OnHide", finish)
     thumb:Show()
@@ -874,7 +883,7 @@ function DS.createSlidingSegments(parent, opts)
     end
     for i, label in ipairs(opts.labels) do
         local button = DS.createButton(track, {
-            x=inset+(i-1)*width, y=0, w=width, h=height, label=label,
+            x=offsets[i], y=0, w=widths[i], h=height, label=label,
             fontSize=12, variant="segment",
             onMouseDown=function(b) pressed(b, true) end,
             onClick=function() opts.onSelect(i) end,
@@ -884,6 +893,9 @@ function DS.createSlidingSegments(parent, opts)
         button:HookScript("OnHide", function(b) pressed(b, false) end)
         buttons[i] = button
     end
+    function track:SetControlEnabled(enabled)
+        for _, button in ipairs(buttons) do button:SetControlEnabled(enabled) end
+    end
     function track:Select(index, snap)
         if self.selected == index then
             if snap then finish() end
@@ -891,12 +903,14 @@ function DS.createSlidingSegments(parent, opts)
         end
         local initial = self.selected == nil
         self.selected = index
-        thumb:SetSurface(index == 1 and "segmentIdle" or "segmentGold",
-            index == 1 and "borderControlHover" or "segmentRim")
+        local neutral = index == 1 and opts.neutralFirst ~= false
+        thumb:SetSurface(neutral and "segmentIdle" or "segmentGold",
+            neutral and "borderControlHover" or "segmentRim")
         for i, button in ipairs(buttons) do
             button:SetState(i == index and "active" or "default")
         end
-        origin, goal, elapsed = current, inset+(index-1)*width, 0
+        origin, goal, elapsed = current, offsets[index], 0
+        originW, goalW = currentW, widths[index]
         if initial or snap or origin == goal then finish()
         else thumb:SetScript("OnUpdate", slide) end
     end
