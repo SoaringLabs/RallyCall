@@ -59,13 +59,17 @@ local function addRoster(row)
     if #row.members == 0 then return end
     tip:AddDivider(7, 5)
     if row.activity.raid then
-        local counts, classes = {}, {}
-        for _, member in ipairs(row.members) do
-            local class = member.class or "UNKNOWN"
-            if not counts[class] then classes[#classes+1] = class end
-            counts[class] = (counts[class] or 0) + 1
+        if not row.raidClasses then
+            local counts, classes = {}, {}
+            for _, member in ipairs(row.members) do
+                local class = member.class or "UNKNOWN"
+                if not counts[class] then classes[#classes+1] = class end
+                counts[class] = (counts[class] or 0) + 1
+            end
+            table.sort(classes)
+            row.raidClasses,row.raidCounts=classes,counts
         end
-        table.sort(classes)
+        local classes,counts=row.raidClasses,row.raidCounts
         for i=1,#classes,2 do
             local a, b = classes[i], classes[i+1]
             tip:AddColumns(raidColumns, {classLabel(a), tostring(counts[a]), b and classLabel(b), b and tostring(counts[b])})
@@ -113,6 +117,7 @@ local function showRowTooltip(b)
         tip:AddLine(classLabel(row.class) .. "  " .. table.concat(roles," / "), "textSecondary")
         if R.inviteState(row) then tip:AddLine("已尝试邀请", "success") end
     else
+        R.loadRoster(row)
         addRoster(row)
     end
 
@@ -375,7 +380,7 @@ local function rowWidget(parent,solo)
         local key = self.pressedKey
         self.pressedKey = nil
         if button ~= "LeftButton" or not key or not self.row or self.row.delisted or self.row.key ~= key then return end
-        dimmed[key] = not dimmed[key] or nil
+        R.remember(dimmed,key,not dimmed[key] or nil)
         syncVisual()
     end)
     b:SetScript("OnEnter", function()
@@ -408,7 +413,12 @@ end
 
 local function paint(b, row, showTeam, descriptionX)
     if row and (not b.row or b.row.key ~= row.key) then
+        b.pressedKey=nil
         DS.fade(b.mask, maskAlpha(row))
+    end
+    if b.row~=row then
+        b.action.target=nil
+        if b.invite then b.invite.target=nil end
     end
     b.row = row
     if not row then
@@ -486,6 +496,85 @@ end
 local frame = CreateFrame("Frame", "RallyCallPanel", UIParent)
 R.panel = frame
 frame:Hide()
+local mini, positionMini, launcher
+local function createLauncher(db)
+    local b = CreateFrame("Button", "RallyCallLauncher", UIParent)
+    b:SetSize(98, 32)
+    b:SetFrameStrata("MEDIUM")
+    b:SetClampedToScreen(true)
+    b:RegisterForDrag("LeftButton")
+    local plate = b:CreateTexture(nil, "BACKGROUND")
+    plate:SetAllPoints(b)
+    plate:SetTexture("Interface\\AddOns\\RallyCall\\RallyPlate.tga")
+    local logo = DS.createLogo(b, 24)
+    logo:ClearAllPoints()
+    logo:SetPoint("CENTER", b, "LEFT", 16, 0)
+    local title = DS.createText(b, {
+        x=32, y=0, w=62, h=32, align="CENTER", size=14, text="集结号",
+    })
+
+    -- Fractions of the available travel keep all four edges reachable after resizing.
+    local function bounds()
+        return math.max(1, UIParent:GetWidth()-b:GetWidth()), math.max(1, UIParent:GetHeight()-b:GetHeight())
+    end
+    local function coordinates()
+        return db.launcherX or .26, db.launcherY or .24
+    end
+    local function position()
+        local w, h = bounds()
+        local x, y = coordinates()
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x*w, -y*h)
+    end
+    b:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    b:RegisterEvent("UI_SCALE_CHANGED")
+    b:SetScript("OnEvent", position)
+    position()
+
+    local function highlight(on)
+        local shade = on and 1 or .87
+        plate:SetVertexColor(shade, shade, shade)
+        title:SetTextColor(1, on and .97 or .88, on and .84 or .65)
+    end
+    highlight(false)
+    b:SetScript("OnEnter", function() highlight(true) end)
+    b:SetScript("OnLeave", function() highlight(false) end)
+    b:SetScript("OnMouseDown", function() b.wasDragged = false end)
+    b:SetScript("OnClick", function()
+        if not b.wasDragged then RallyCall_Toggle() end
+    end)
+    b:SetScript("OnDragStart", function()
+        b.wasDragged = true
+        local startX, startY = GetCursorPosition()
+        local x, y = coordinates()
+        local w, h = bounds()
+        local scale = UIParent:GetEffectiveScale()
+        b:SetScript("OnUpdate", function()
+            local cx, cy = GetCursorPosition()
+            db.launcherX = math.max(0, math.min(1, x+(cx-startX)/scale/w))
+            db.launcherY = math.max(0, math.min(1, y+(startY-cy)/scale/h))
+            position()
+        end)
+    end)
+    local function stop()
+        b:SetScript("OnUpdate", nil)
+    end
+    b:SetScript("OnDragStop", stop)
+    b:SetScript("OnHide", function()
+        stop()
+        highlight(false)
+    end)
+    function b:ResetPosition()
+        db.launcherX, db.launcherY = nil, nil
+        position()
+    end
+    return b
+end
+
+
+-- Keep only the shell and launchers alive until the first open.
+function R.buildPanel()
+R.buildPanel=nil
 frame:SetFrameStrata("HIGH")
 frame:SetSize(PANEL_W, PANEL_H)
 frame:SetClampedToScreen(true)
@@ -587,6 +676,8 @@ dotTall:SetSize(4,6)
 marker:Hide()
 
 function R.recruitButton:SetRecruitState(listed, canManage, submitting)
+    if self.listed==listed and self.canManage==canManage and self.submitting==submitting then return end
+    self.listed,self.canManage,self.submitting=listed,canManage,submitting
     local enabled = not submitting and listed ~= nil and (canManage or listed == true)
     self:SetLabel(submitting and "提交中…" or listed and (canManage and "管理招募" or "查看招募") or "创建队伍")
     self:SetVariant(listed and not canManage and "secondary" or "primary")
@@ -613,7 +704,7 @@ local selector = DS.createSelectTrigger(query, {
     onClick = function() R.menu() end,
     onClear = function() R.select(nil) end,
 })
-local syncAutoSettings
+function R.syncAuto() end
 local refreshBtn = DS.createButton(query, {
     x = refreshX,
     y = TITLE_CONTROL_Y,
@@ -680,7 +771,7 @@ local resetFilters = DS.createButton(controls, {
 })
 local playerBar=DS.createSurface(query,{x=selectX+selectW,y=0,w=refreshX-selectX-selectW,h=QUERY_H})
 local classTrigger,classMenu,updateChoices
-do
+local function buildPlayerFilters()
     local classKeys={"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"}
     local choices,portraits={},{}
     local function clearClasses()
@@ -846,6 +937,7 @@ local playerHeaders={
 }
 
 -- Listing Viewport & Empty State
+local bindViewport
 local listScroll = DS.createScrollArea(body, {
     x = 0,
     y = LIST_Y,
@@ -853,7 +945,7 @@ local listScroll = DS.createScrollArea(body, {
     h = LIST_H,
     step = ROW_H,
     trackOffset = 3,
-    onScroll = function() tip:Hide() end,
+    onScroll = function(y) tip:Hide();bindViewport(y) end,
 })
 
 local emptyState = DS.createEmptyState(body, {
@@ -1055,12 +1147,69 @@ function R.updateInvites(cooldown)
         if b.row and cooldown[b.row.leader] and b.invite:IsShown() then paintInvite(b,b.row) end
     end
 end
+-- Recycle a fixed ring. A one-row scroll only binds the entering row.
+local poolSize=LIST_H/ROW_H+2
+local teamColumn,noteX
+bindViewport=function(y,force)
+    local widgets=players and playerWidgets or groupWidgets
+    local first=math.max(1,math.floor(y/ROW_H))
+    local last=math.min(#display,first+poolSize-1)
+    for i=first,last do
+        local slot=(i-1)%poolSize+1
+        local b=widgets[slot]
+        if not b then
+            b=rowWidget(listScroll.child,players)
+            widgets[slot]=b
+        end
+        if b.index~=i then
+            b.index=i
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT",0,-(i-1)*ROW_H)
+        end
+        if force or b.row~=display[i] then paint(b,display[i],teamColumn,noteX) end
+    end
+    for _,b in ipairs(widgets) do
+        if b.row and (b.index<first or b.index>last) then paint(b,nil) end
+    end
+end
+
+function R.repaint(key)
+    for _,b in ipairs(players and playerWidgets or groupWidgets) do
+        if b.row and b.row.key==key then
+            paint(b,b.row,teamColumn,noteX)
+            return
+        end
+    end
+end
+
+-- A note/leader update leaves the order, tabs and filter counts intact.
+-- Fall back to the normal model path whenever any of those may change.
+function R.patchRows(rows,old)
+    if #rows~=#old then return false end
+    local replacements={}
+    for i,r in ipairs(rows) do
+        local prev=old[i]
+        if r.delisted then return false end
+        if r~=prev then
+            if r.key~=prev.key or r.own or prev.own or prev.delisted
+                or r.n~=prev.n or r.created~=prev.created or r.class~=prev.class
+                or r.roles.TANK~=prev.roles.TANK or r.roles.HEALER~=prev.roles.HEALER
+                or r.roles.DAMAGER~=prev.roles.DAMAGER then return false end
+            replacements[prev]=r
+        end
+    end
+    for i,row in ipairs(display) do
+        if replacements[row] then display[i]=replacements[row] end
+    end
+    bindViewport(listScroll:GetScroll())
+    return true
+end
+
 local function draw(reset)
     local y = reset and 0 or listScroll:GetScroll()
     local anchor = display[math.floor(y / ROW_H) + 1]
     local ok, pinned = pcall(R.pin, R.selected, R.rows)
     -- The selected activity controls the entire table, including pinned rows.
-    local widgets=players and playerWidgets or groupWidgets
     for _,b in ipairs(players and groupWidgets or playerWidgets) do
         if b.row then paint(b,nil) end
     end
@@ -1068,6 +1217,7 @@ local function draw(reset)
     for _,h in ipairs({activityHeader,leaderHeader,sortBtn,noteHeader,actionHeader}) do h:SetShown(not players) end
     groupsTab:SetState(players and "default" or "active")
     playersTab:SetState(players and "active" or "default")
+    if players and not classMenu then buildPlayerFilters() end
     playerBar:SetShown(players)
     if R.manualLoading or not ok or (not players and pinned and pinned.n<=1) then pinned=nil end
     local activity = R.selected or (pinned and pinned.activity)
@@ -1094,19 +1244,14 @@ local function draw(reset)
 
     listScroll:SetContentHeight(#display * ROW_H)
 
-    for i = 1, math.max(#display, #widgets) do
-        if not widgets[i] then
-            local b = rowWidget(listScroll.child,players)
-            b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
-            widgets[i] = b
-        end
-        paint(widgets[i], display[i], showTeam, descriptionX)
-        if not reset and anchor and display[i] and display[i].key == anchor.key then
-            y = (i - 1) * ROW_H + y % ROW_H
+    if not reset and anchor then
+        for i,row in ipairs(display) do
+            if row.key==anchor.key then y=(i-1)*ROW_H+y%ROW_H;break end
         end
     end
+    teamColumn,noteX=showTeam,descriptionX
     listScroll:ScrollTo(y)
+    bindViewport(listScroll:GetScroll(),true)
     filteredOut = applied and stats.total > 0 and stats.matched == 0
     updateEmptyState(#display)
 
@@ -1118,7 +1263,7 @@ local function draw(reset)
         arrow:SetColor(latest and "textSecondary" or "accentBright")
         arrow:SetShown(latest or R.sortMode == direction)
     end
-    syncAutoSettings()
+    R.syncAuto()
 
     local summary = "总共 " .. #display .. " 条"
     if applied and not players then
@@ -1187,7 +1332,10 @@ local menuScroll = DS.createScrollArea(menu, {
 })
 
 local menuItems, categoryButtons = {}, {}
-local catalog
+local catalog,catalogAt
+function R.invalidateCatalog()
+    catalogAt=nil
+end
 local noActivities = DS.createText(menu, {
     x=CATEGORY_W, y=38, w=260, h=24, align="CENTER", color="textMuted", text="暂无可选活动",
 })
@@ -1501,10 +1649,24 @@ function menu:SetItemsEnabled(enabled)
     end
 end
 
+function R.releaseList()
+    display,dimmed,catalog,catalogAt={},{},nil,nil
+    for _,pool in ipairs({groupWidgets,playerWidgets}) do
+        for _,b in ipairs(pool) do if b.row then paint(b,nil) end end
+    end
+    for _,b in ipairs(menuItems) do b.activity,b.lock=nil,nil end
+    listScroll:ScrollTo(0)
+end
+
 function R.menu()
     if menu:IsOpen() then menu:SetOpen(false); return end
     R.dismiss()
-    local ok, items = pcall(R.catalog, true)
+    local ok,items=true,catalog
+    local now=GetTime()
+    if not catalogAt or now-catalogAt>=15 then
+        ok,items=pcall(R.catalog,true)
+        if ok and #items>0 then catalogAt=now end
+    end
     if not ok or #items == 0 then
         R.message = "活动目录暂不可用"
         R.status()
@@ -1562,7 +1724,6 @@ local function animateSettings(open)
     settingsShade:SetScript("OnUpdate", step)
     step(nil, 0)
 end
-local mini, positionMini
 local function positionPanel()
     frame:ClearAllPoints()
     local scale = frame:GetScale()
@@ -1587,80 +1748,6 @@ function R.layoutPanel(force)
     if scaleTitle then
         scaleTitle:SetText(percent<requested and ("窗口缩放（实际 "..percent.."%）") or "窗口缩放")
     end
-end
-
-local function createLauncher(db)
-    local b = CreateFrame("Button", "RallyCallLauncher", UIParent)
-    b:SetSize(98, 32)
-    b:SetFrameStrata("MEDIUM")
-    b:SetClampedToScreen(true)
-    b:RegisterForDrag("LeftButton")
-    local plate = b:CreateTexture(nil, "BACKGROUND")
-    plate:SetAllPoints(b)
-    plate:SetTexture("Interface\\AddOns\\RallyCall\\RallyPlate.tga")
-    local logo = DS.createLogo(b, 24)
-    logo:ClearAllPoints()
-    logo:SetPoint("CENTER", b, "LEFT", 16, 0)
-    local title = DS.createText(b, {
-        x=32, y=0, w=62, h=32, align="CENTER", size=14, text="集结号",
-    })
-
-    -- Fractions of the available travel keep all four edges reachable after resizing.
-    local function bounds()
-        return math.max(1, UIParent:GetWidth()-b:GetWidth()), math.max(1, UIParent:GetHeight()-b:GetHeight())
-    end
-    local function coordinates()
-        return db.launcherX or .26, db.launcherY or .24
-    end
-    local function position()
-        local w, h = bounds()
-        local x, y = coordinates()
-        b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x*w, -y*h)
-    end
-    b:RegisterEvent("DISPLAY_SIZE_CHANGED")
-    b:RegisterEvent("UI_SCALE_CHANGED")
-    b:SetScript("OnEvent", position)
-    position()
-
-    local function highlight(on)
-        local shade = on and 1 or .87
-        plate:SetVertexColor(shade, shade, shade)
-        title:SetTextColor(1, on and .97 or .88, on and .84 or .65)
-    end
-    highlight(false)
-    b:SetScript("OnEnter", function() highlight(true) end)
-    b:SetScript("OnLeave", function() highlight(false) end)
-    b:SetScript("OnMouseDown", function() b.wasDragged = false end)
-    b:SetScript("OnClick", function()
-        if not b.wasDragged then RallyCall_Toggle() end
-    end)
-    b:SetScript("OnDragStart", function()
-        b.wasDragged = true
-        local startX, startY = GetCursorPosition()
-        local x, y = coordinates()
-        local w, h = bounds()
-        local scale = UIParent:GetEffectiveScale()
-        b:SetScript("OnUpdate", function()
-            local cx, cy = GetCursorPosition()
-            db.launcherX = math.max(0, math.min(1, x+(cx-startX)/scale/w))
-            db.launcherY = math.max(0, math.min(1, y+(startY-cy)/scale/h))
-            position()
-        end)
-    end)
-    local function stop()
-        b:SetScript("OnUpdate", nil)
-    end
-    b:SetScript("OnDragStop", stop)
-    b:SetScript("OnHide", function()
-        stop()
-        highlight(false)
-    end)
-    function b:ResetPosition()
-        db.launcherX, db.launcherY = nil, nil
-        position()
-    end
-    return b
 end
 
 local function buildSettings()
@@ -1694,7 +1781,6 @@ local function buildSettings()
         -- Minimap collectors hook explicit Show/Hide calls.
         if show then mini:Show() else mini:Hide() end
     end)
-    local launcher = createLauncher(db)
     toggle(160, 56, "悬浮按钮", "showLauncher", true, function(show) launcher:SetShown(show) end)
     toggle(16, 102, "锁定位置", "locked", false)
     DS.createButton(drawer, {
@@ -1713,10 +1799,10 @@ local function buildSettings()
         x=136,y=154,width=52,h=26,labels={"关闭","30 秒","60 秒"},neutralFirst=false,
         onSelect=function(index) R.setAutoRefresh((index-1)*30) end,
     })
-    syncAutoSettings=function()
+    function R.syncAuto()
         intervals:Select(not R.auto and 1 or db.delay==30 and 2 or 3, not drawer:IsShown())
     end
-    syncAutoSettings()
+    R.syncAuto()
 
     label(drawer,16,204,60,20,"窗口外观","control","accent")
     DS.addDivider(drawer,"HORIZONTAL",{y=214,insetLeft=78,insetRight=16,color="borderFrame"})
@@ -1870,6 +1956,7 @@ settingsButton = DS.createButton(bar, {
     w=DS.size.controlSm, h=DS.size.controlSm,
     variant="ghost", icon="gearSix", iconSize=TITLE_ICON_SIZE, iconOnly=true,
     onClick=function()
+        if buildSettings then buildSettings();buildSettings=nil end
         if settingsOpen then animateSettings(false); return end
         if not drawer:IsShown() then R.dismiss() end
         settingsButton:SetState("active")
@@ -1885,7 +1972,7 @@ frame:SetScript("OnEvent", function(_,event)
         return
     end
     if not frame:IsShown() then return end
-    if classMenu:IsOpen() and not classMenu:IsMouseOver() and not classTrigger:IsMouseOver() then
+    if classMenu and classMenu:IsOpen() and not classMenu:IsMouseOver() and not classTrigger:IsMouseOver() then
         classMenu:SetOpen(false)
     end
     if menu:IsOpen() and not menu:IsMouseOver() and not selector:IsMouseOver()
@@ -1894,10 +1981,14 @@ frame:SetScript("OnEvent", function(_,event)
 end)
 
 function R.dismiss()
-    classMenu:SetOpen(false, not frame:IsShown())
+    if classMenu then classMenu:SetOpen(false, not frame:IsShown()) end
     drawer:Hide()
     menu:SetOpen(false, not frame:IsShown())
     tip:Hide()
+end
+
+local r,g,b=DS.rgba("bgFrame")
+body.bg:SetColorTexture(r,g,b,1-R.db.transparency/100)
 end
 
 function R.initPanel()
@@ -1935,6 +2026,13 @@ function R.initPanel()
         mini:SetHovered(false)
         tip:HideFor(mini)
     end)
-    buildSettings()
+    local db=R.db
+    db.scale=math.min(125,math.max(75,tonumber(db.scale) or 100))
+    db.transparency=math.min(80,math.max(0,tonumber(db.transparency) or 2))
+    db.showLauncher=db.showLauncher~=false
+    db.showMinimap=db.showMinimap~=false
+    launcher=createLauncher(db)
+    launcher:SetShown(db.showLauncher)
+    if db.showMinimap then mini:Show() else mini:Hide() end
     table.insert(UISpecialFrames, "RallyCallPanel")
 end

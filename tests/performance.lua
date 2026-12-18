@@ -1,0 +1,225 @@
+-- lua5.1 tests/run.lua <addon directory> perf [baseline]
+local R,frames,fire,advance,requests,baseline=...
+-- Isolated test VM only. Never force garbage collection in the game.
+local function heap()
+    collectgarbage("collect")
+    return math.floor(collectgarbage("count")+.5)
+end
+local api=C_LFGList
+local members,activityReads,draws=0,0,0
+local player,activity=api.GetSearchResultPlayerInfo,api.GetActivityInfoTable
+api.GetSearchResultPlayerInfo=function(...)
+    members=members+1
+    return player(...)
+end
+api.GetActivityInfoTable=function(...)
+    activityReads=activityReads+1
+    return activity(...)
+end
+local ids={}
+for i=1,100 do ids[i]=i end
+api.GetSearchResults=function() return #ids,ids end
+api.GetSearchResultInfo=function(id)
+    return {partyGUID="raid"..id,numMembers=40,activityIDs={838},leaderName="leader"..id,age=id}
+end
+local function countRows()
+    local count,first=0
+    for _,w in ipairs(frames) do
+        if w.syncVisual and w.row then
+            count=count+1
+            if w.row.id==1 then first=w end
+        end
+    end
+    return count,first
+end
+local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
+print("login UI objects",#frames,"test VM KB",heap())
+RallyCall_Toggle()
+local draw=R.draw
+R.draw=function(...) draws=draws+1;return draw(...) end
+local before=#frames
+R.select(R.activity(838,"团本",114,60,40))
+fire(done)
+local n,first=countRows()
+print("100x40: bound rows, new UI objects, member reads, activity reads",n,#frames-before,members,activityReads,"test VM KB",heap())
+assert(first and #R.rows==100)
+local view=first.parent.parent
+local previous=draws
+fire("CHAT_MSG_WHISPER_INFORM",nil,"leader1")
+print("whisper full draws",draws-previous)
+local whisperDraws=draws-previous
+view:OnMouseWheel(-88)
+local last
+for _,w in ipairs(frames) do if w.row and w.row.id==100 then last=w end end
+assert(last and last.syncVisual)
+last:OnEnter()
+last:OnLeave()
+local total=#frames
+for i=1,100 do RallyCall_Toggle();RallyCall_Toggle() end
+assert(#frames==total and #requests==1)
+RallyCall_Toggle()
+advance(121)
+print("rows after 121s hidden",#R.rows,"test VM KB",heap())
+if baseline then return end
+assert(n<=16 and members==40 and activityReads<=2 and whisperDraws==0)
+assert(#R.rows==0 and countRows()==0 and #requests==1)
+RallyCall_Toggle()
+assert(#requests==2 and requests[2]==838)
+fire(done)
+assert(#R.rows==100)
+print("PASS viewport, lazy roster, local whisper, 100 reopens and sleep")
+
+-- An interrupted search should consume its result once, only when visible.
+local info=api.GetSearchResultInfo
+local reads=0
+local comment="new"
+api.GetSearchResultInfo=function(id)
+    reads=reads+1
+    local result=info(id)
+    result.comment=comment
+    result.age=id+GetTime()-121
+    return result
+end
+R.request("auto")
+RallyCall_Toggle()
+previous=draws
+fire(done)
+fire("CHAT_MSG_WHISPER_INFORM",nil,"leader2")
+fire("LFG_LIST_SEARCH_RESULT_UPDATED",1)
+advance(1)
+assert(reads==0 and draws==previous)
+RallyCall_Toggle()
+assert(reads==100 and #requests==3 and R.rows[1].comment==comment)
+local _,top=countRows()
+assert(top)
+local old=top.row
+comment="updated"
+reads,previous=0,draws
+fire("LFG_LIST_SEARCH_RESULT_UPDATED",1)
+advance(.5)
+assert(reads==1 and draws==previous and top.row~=old and top.row.comment==comment)
+print("PASS hidden callbacks, in-flight reuse and incremental note change")
+
+-- A recycled result ID cannot supply a roster or receive a stale click.
+local saved=top.row
+local beforeMembers=members
+api.GetSearchResultInfo=function(id)
+    local result=info(id)
+    result.partyGUID="other"
+    return result
+end
+R.loadRoster(R.rows[2])
+assert(members==beforeMembers and R.rows[2].lazyRoster)
+api.GetSearchResultInfo=info
+top.action:OnMouseDown("LeftButton")
+view:OnMouseWheel(-88)
+assert(not top.action.target and top.row~=saved)
+view:OnMouseWheel(88)
+assert(top.row==saved)
+print("PASS recycled result ID and virtual button target safety")
+
+R.setAutoRefresh(30)
+previous=draws
+fire("PLAYER_REGEN_DISABLED")
+for i=1,100 do
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED",1)
+    fire("GROUP_ROSTER_UPDATE")
+end
+advance(35)
+assert(#requests==3 and draws==previous and members==beforeMembers)
+fire("PLAYER_REGEN_ENABLED")
+advance(.5)
+assert(#requests==4)
+fire(done)
+R.setAutoRefresh(0)
+previous=draws
+for i=1,100 do fire("GROUP_ROSTER_UPDATE") end
+advance(.5)
+assert(draws==previous+1)
+print("PASS combat suppression, single resume and roster burst coalescing")
+
+local history={}
+for i=1,1000 do R.remember(history,"k"..i,true) end
+local size=0
+for _ in pairs(history) do size=size+1 end
+assert(size==256 and history.k1000 and not history.k1)
+local stable=#frames
+for i=1,60 do
+    R.request("auto")
+    fire(done)
+    advance(30)
+end
+assert(#frames==stable and countRows()<=14)
+print("PASS bounded history, stable UI pool for 60 refreshes over 30 simulated minutes")
+
+-- A burst must not decode forty members per duplicate notification.
+local start=members
+for i=1,100 do fire("LFG_LIST_SEARCH_RESULT_UPDATED",1) end
+advance(.5)
+assert(members-start<=40)
+local oldRequests=#requests
+R.request("auto")
+RallyCall_Toggle()
+advance(31)
+assert(#requests==oldRequests+1 and not R.searchStart and #R.rows==100)
+advance(88)
+RallyCall_Toggle()
+assert(#requests==oldRequests+2)
+fire(done)
+RallyCall_Toggle()
+advance(1)
+assert(#R.rows==100)
+advance(119)
+assert(#R.rows==0)
+print("PASS duplicate update burst and quick reopen resetting idle deadline")
+
+-- Both pools stay bounded independently even after switching tabs at depth.
+for i=101,500 do ids[i]=i end
+api.GetSearchResultInfo=function(id)
+    local result=info(id)
+    result.numMembers=1
+    return result
+end
+RallyCall_Toggle()
+fire(done)
+local tab
+for _,w in ipairs(frames) do
+    if w.caption and w.caption.text=="查找玩家" then tab=w end
+end
+tab:OnClick()
+local playerCount,playerRow=countRows()
+assert(playerCount==14 and playerRow.invite and #R.rows==500)
+local playerView=playerRow.parent.parent
+stable=#frames
+for i=1,488 do playerView:OnMouseWheel(-1) end
+local found=false
+for _,w in ipairs(frames) do
+    if w.row and w.row.id==500 then found=true end
+end
+assert(found and #frames==stable)
+local previousScroll=playerView:GetVerticalScroll()
+RallyCall_Toggle()
+advance(30)
+RallyCall_Toggle()
+assert(playerView:GetVerticalScroll()==previousScroll and #R.rows==500)
+print("PASS 500 players, bottom row, stable scroll pool and short close")
+
+-- Reopening the selector reuses its catalog. Revalidate after availability
+-- changes, and resolve just the saved IDs on the welcome page.
+R.select(nil)
+local startReads=activityReads
+R.menu()
+local catalogReads=activityReads-startReads
+assert(catalogReads>0)
+R.menu()
+R.menu()
+assert(activityReads==startReads+catalogReads)
+R.menu()
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+advance(0)
+local afterInvalidation=activityReads
+assert(afterInvalidation-startReads-catalogReads<catalogReads)
+R.menu()
+assert(activityReads>afterInvalidation)
+R.menu()
+print("PASS catalog reuse, selective recent lookup and invalidation")
