@@ -1429,10 +1429,21 @@ end
 -- Only allocate decoration for rows that have held a weekly dungeon.
 local function addWeeklyBadge(btn)
     local edge, bright = {0.56,0.44,0.24,1}, {0.78,0.63,0.35,1}
-    local badge = DS.createSurface(btn, {w=32,h=16,bg={0.21,0.165,0.09,1},border=edge})
+    local gold, ink = {0.21,0.165,0.09,1}, {0.96,0.84,0.55,1}
+    local green, mint = {0.125,0.18,0.145,1}, {0.67,0.84,0.64,1}
+    local doneEdge, doneBright = {0.31,0.43,0.31,1}, {0.52,0.68,0.49,1}
+    local badge = DS.createSurface(btn, {w=32,h=16,bg=gold,border=edge})
     badge:SetPoint("RIGHT",btn.levelLabel,"LEFT",-2,0)
-    badge.label = DS.createText(badge, {x=0,y=0,w=32,h=16,style="micro",align="CENTER",
-        text="周常",color={0.96,0.84,0.55,1}})
+    badge.label = DS.createText(badge, {w=32,h=16,style="micro",align="CENTER",
+        text="周常",color=ink})
+    badge.label:SetPoint("RIGHT",badge,"RIGHT",0,0)
+    badge.check = DS.createIcon(badge,"check",{size=11,point="LEFT",ox=4,color=mint})
+    function badge:SetComplete(done)
+        self:SetWidth(done and 46 or 32)
+        self.check:SetShown(done)
+        DS.setTextColor(self.label,done and mint or ink)
+        DS.setFill(self.bg,done and green or gold)
+    end
     local wash = btn:CreateTexture(nil,"BACKGROUND",nil,1)
     wash:SetPoint("LEFT",btn,"LEFT",0,0)
     wash:SetSize(ITEM_W*0.78,MENU_ROW_H)
@@ -1447,8 +1458,10 @@ local function addWeeklyBadge(btn)
     function btn:ApplyStyle()
         baseStyle(self)
         local active = self._state=="active"
-        wash:SetShown(self.weekly and not active)
-        if self.weekly then
+        wash:SetShown(self.weekly and not self.weeklyDone and not active)
+        if self.weeklyDone then
+            badge.border:SetColor(self._hovered and doneBright or doneEdge)
+        elseif self.weekly then
             badge.border:SetColor(self._hovered and bright or edge)
             if not active and not self._hovered then self.caption:SetTextColor(0.95,0.84,0.58) end
         end
@@ -1458,11 +1471,14 @@ end
 local function updateProgress(btn, locks, weekly)
     local a = btn.activity
     btn.lock = R.raidProgress(a, locks)
-    btn.weekly = a.category==2 and weekly and weekly[a.id] or false
+    local status = a.category==2 and weekly and weekly[a.id]
+    btn.weekly = not not status
+    btn.weeklyDone = status=="complete"
     btn.progress:SetShown(btn.lock ~= nil)
     local right = 10 + (a.suggestedMin and math.max(34, btn.levelLabel:GetUnboundedStringWidth()) + 6 or 0)
     if btn.weekly then
         if not btn.weeklyBadge then addWeeklyBadge(btn) end
+        btn.weeklyBadge:SetComplete(btn.weeklyDone)
         -- Reserve the entire level column, even when the level text is short.
         right = 10 + LEVEL_W + 2 + btn.weeklyBadge:GetWidth() + 6
     end
@@ -1513,9 +1529,10 @@ end
 -- Refresh visible rows without resetting the scroll position.
 menu:RegisterEvent("UPDATE_INSTANCE_INFO")
 menu:RegisterEvent("QUEST_LOG_UPDATE")
+menu:RegisterEvent("BAG_UPDATE_DELAYED")
 menu:SetScript("OnEvent", function(self,event)
     if not self:IsOpen() then return end
-    if event=="QUEST_LOG_UPDATE" and self.category~=2 then return end
+    if event~="UPDATE_INSTANCE_INFO" and self.category~=2 then return end
     if event=="UPDATE_INSTANCE_INFO" and self.category~=114 then return end
     local locks = self.category==114 and R.raidLocks()
     local weekly = self.category==2 and R.weeklyActivities()
