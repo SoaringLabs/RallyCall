@@ -83,6 +83,10 @@
 - **自动刷新**　点击右上角齿轮，选择「关闭」「30 秒」或「60 秒」。默认关闭，窗口关闭期间暂停。排序和自动刷新偏好由同账号角色共享。
 - **窗口外观**　可调节缩放和背景透明度、锁定窗口位置或隐藏小地图按钮。「重置界面位置」会同时复位主窗口和小地图按钮。也可以在游戏的「按键绑定」中为集结号设置快捷键。
 
+## 开发与打包
+
+[独立界面测试探针 RallyCallLab](tools/RallyCallLab/README.md) 仅用于开发验证。运行 `python3 tests/test_package.py` 检查打包隔离，再用 `python3 scripts/package.py` 生成供平台分发的 `dist/RallyCall-*.zip`。新增正式 Lua 模块时，同步更新 TOC、打包脚本和打包测试中的模块清单。
+
 ---
 
 [反馈问题](https://github.com/SoaringLabs/RallyCall/issues) · [产品文档](docs/PRD.md) · [品牌素材](docs/brand/README.md) · [SoaringLabs](https://github.com/SoaringLabs) · [MIT 许可证](LICENSE)
