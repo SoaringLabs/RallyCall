@@ -340,6 +340,7 @@ frame:SetScript("OnHide",function()
     R.nextRefresh,dirty=nil,nil
 end)
 frame:SetScript("OnShow",function()
+    R.layoutPanel(true)
     recentCache=nil
     R.recruitEvent("SHOW")
     R.DS.appear(frame, "panel")
@@ -352,6 +353,7 @@ frame:SetScript("OnUpdate",function(_,dt)
     elapsed=elapsed+dt
     if elapsed<0.25 then return end
     elapsed=0
+    R.layoutPanel()
     local now=GetTime()
     if dirty and now>=dirty and not pending then
         dirty=nil

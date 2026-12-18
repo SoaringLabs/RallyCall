@@ -24,6 +24,7 @@ end
 -- The secure comment field is the submission source. Preserve its parent,
 -- anchors and scripts. Never copy a Lua string into the protected edit box.
 local inputPadX,inputPadY=8,6
+local inputInset,scrollbarSpace=5,18
 local function release()
     if not lease then return end
     local old=lease
@@ -38,8 +39,10 @@ local function release()
     c:SetFrameLevel(old.level)
     c.EditBox:SetEnabled(old.enabled)
     c.EditBox:SetTextInsets(unpack(old.insets))
+    c.EditBox:SetWidth(old.boxWidth)
     local hint=c.EditBox.Instructions
     hint:ClearAllPoints()
+    hint:SetWidth(old.hintWidth)
     for _,point in ipairs(old.hintPoints) do hint:SetPoint(unpack(point)) end
     if old.hintFont then c.EditBox.Instructions:SetFont(unpack(old.hintFont)) end
     c.EditBox.Instructions:SetText(old.hint)
@@ -80,6 +83,7 @@ local function acquire(edit)
     local hintPoints={}
     for i=1,hint:GetNumPoints() do hintPoints[i]={hint:GetPoint(i)} end
     lease={dirty=frame.dirty,insets={box:GetTextInsets()},hintPoints=hintPoints,comment=c,parent=c:GetParent(),strata=c:GetFrameStrata(),w=c:GetWidth(),h=c:GetHeight(),level=c:GetFrameLevel(),
+        boxWidth=box:GetWidth(),hintWidth=hint:GetWidth(),
         enabled=box:IsEnabled(),hint=box.Instructions:GetText(),shown=c:IsShown(),points={}}
     local face,size,flags=box.Instructions:GetFont()
     if face and size then
@@ -94,8 +98,12 @@ local function acquire(edit)
     c:SetParent(ui.input)
     c:SetFrameStrata(ui.input:GetFrameStrata())
     c:SetFrameLevel(ui.input:GetFrameLevel()+1)
-    c:SetPoint("TOPLEFT",ui.input,"TOPLEFT",5,-5)
-    c:SetPoint("BOTTOMRIGHT",ui.input,"BOTTOMRIGHT",-5,5)
+    c:SetPoint("TOPLEFT",ui.input,"TOPLEFT",inputInset,-inputInset)
+    c:SetPoint("BOTTOMRIGHT",ui.input,"BOTTOMRIGHT",-inputInset,inputInset)
+    -- Blizzard sets both widths only on load. Keep its scrollbar gutter when reparenting.
+    local boxWidth=ui.input:GetWidth()-2*inputInset-scrollbarSpace
+    box:SetWidth(boxWidth)
+    hint:SetWidth(boxWidth-2*inputPadX)
     c:Show()
     if edit then api.CopyActiveEntryInfoToCreationFields() else api.ClearCreationTextFields() end
     return true
@@ -270,7 +278,7 @@ paint=function()
                     paint()
                 end})
             b.caption:SetWordWrap(true)
-            b.levelLabel=DS.createText(b,{x=134,y=0,w=52,h=32,style="caption",align="RIGHT"})
+            b.levelLabel=DS.createText(b,{x=b:GetWidth()-6-DS.size.levelRange,y=0,w=DS.size.levelRange,h=32,style="caption",align="RIGHT"})
             local check=DS.createSurface(b,{x=8,y=9,w=14,h=14,bg="bgInput",border="borderControlHover"})
             b.tick=DS.createIcon(check,"check",{point="CENTER",size=12,color="accentBright"})
             ui.rows[i]=b
@@ -280,7 +288,7 @@ paint=function()
             local level=R.activityLevelLabel(a)
             b.levelLabel:SetText(level)
             DS.setTextColor(b.levelLabel,d.ids[a.id] and "accent" or "textMuted")
-            local reserve=level~="" and math.ceil(b.levelLabel:GetStringWidth())+5 or 0
+            local reserve=level~="" and math.ceil(b.levelLabel:GetUnboundedStringWidth())+5 or 0
             b.caption:SetWidth(b:GetWidth()-30-6-reserve)
             b:SetLabel(a.name)
             b.tick:SetShown(d.ids[a.id]==true)

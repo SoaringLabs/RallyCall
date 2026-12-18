@@ -132,7 +132,8 @@ DS.size = {
     roleIcon = 22,
     detailIcon = 18,
     detailRow = 21,
-    roleSlot = 45,
+    levelRange = 64,
+    roleSlot = 49,
     roleGap = 1,
     controlSm = 24,
     controlMd = 28,
@@ -405,7 +406,8 @@ function DS.createRoleCounts(parent, opts)
     local group = DS.createSurface(parent, opts)
     group.slots = {}
     local size, step = DS.size.roleIcon, DS.size.roleSlot
-    local countWidth = step - size - DS.space.xs - DS.size.roleGap
+    -- Allow 24 units for double digits and keep two units between slots.
+    local countWidth = step - size - 2 - DS.size.roleGap
     for i, role in ipairs(roleOrder) do
         local x = (i - 1) * step
         local count = DS.createText(group, {
