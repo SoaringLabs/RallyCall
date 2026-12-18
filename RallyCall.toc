@@ -6,7 +6,7 @@
 ## Notes-zhCN: 查找活动队伍和玩家。/rally
 ## Author: SoaringLabs
 ## X-License: MIT
-## Version: 0.1.0-alpha.32
+## Version: 0.1.0
 ## SavedVariables: RallyCallDB
 DesignSystem.lua
 Model.lua

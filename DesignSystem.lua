@@ -58,6 +58,8 @@ DS.color = {
     accentTint    = parseColor("c8a86b", 0.08),
     accentBorder  = parseColor("c8a86b", 0.44),
 
+    raidDefeated  = parseColor("e83c37", 1.00),
+    raidAvailable = parseColor("3edc47", 1.00),
     success       = parseColor("7bb88e", 1.00),
     successBright = parseColor("9ad4ac", 1.00),
     successBg     = parseColor("7bb88e", 0.11),
@@ -137,6 +139,11 @@ DS.size = {
 DS.media = {
     logo = "Interface\\AddOns\\RallyCall\\RallyCall.tga",
     refresh = "Interface\\AddOns\\RallyCall\\Refresh.tga",
+    usersThree = "Interface\\AddOns\\RallyCall\\UsersThree.tga",
+    gearSix = "Interface\\AddOns\\RallyCall\\GearSix.tga",
+    xRegular = "Interface\\AddOns\\RallyCall\\XRegular.tga",
+    plus = "Interface\\AddOns\\RallyCall\\PlusRegular.tga",
+    user = "Interface\\AddOns\\RallyCall\\User.tga",
     roleAtlas = {
         TANK    = "groupfinder-icon-role-large-tank",
         HEALER  = "groupfinder-icon-role-large-heal",
@@ -429,7 +436,7 @@ local function addLineSegment(holder, lines, layer, thickness, x1, y1, x2, y2, a
     return line
 end
 
-local function updateChevronGeometry(holder, dir)
+local function updateChevronGeometry(holder, progress)
     local s = holder._size
     local t = holder._thickness
     local hw = s * 0.36
@@ -438,21 +445,15 @@ local function updateChevronGeometry(holder, dir)
     local d = (t * hh / hw) * 0.90
     local extX = d * (hw / len)
     local extY = d * (2 * hh / len)
-    local shiftY = (dir == "up" and -extY or extY) * 0.25
-
-    local l1 = holder._lines[1].line
-    local l2 = holder._lines[2].line
-    if dir == "up" then
-        l1:SetStartPoint("CENTER", holder, -hw, -hh + shiftY)
-        l1:SetEndPoint("CENTER", holder, extX, hh + extY + shiftY)
-        l2:SetStartPoint("CENTER", holder, hw, -hh + shiftY)
-        l2:SetEndPoint("CENTER", holder, -extX, hh + extY + shiftY)
-    else
-        l1:SetStartPoint("CENTER", holder, -hw, hh + shiftY)
-        l1:SetEndPoint("CENTER", holder, extX, -hh - extY + shiftY)
-        l2:SetStartPoint("CENTER", holder, hw, hh + shiftY)
-        l2:SetEndPoint("CENTER", holder, -extX, -hh - extY + shiftY)
-    end
+    -- Fold through a horizontal line without moving the icon's center.
+    local scale = 1 - 2 * progress
+    local outer = (hh + extY * 0.25) * scale
+    local inner = -(hh + extY * 0.75) * scale
+    local l1, l2 = holder._lines[1].line, holder._lines[2].line
+    l1:SetStartPoint("CENTER", holder, -hw, outer)
+    l1:SetEndPoint("CENTER", holder, extX, inner)
+    l2:SetStartPoint("CENTER", holder, hw, outer)
+    l2:SetEndPoint("CENTER", holder, -extX, inner)
 end
 
 function DS.createIcon(parent, kind, opts)
@@ -477,9 +478,15 @@ function DS.createIcon(parent, kind, opts)
         local t = opts.thickness or 1.4
         holder._thickness = t
         holder._direction = opts.direction or "down"
+        function holder:SetChevronProgress(value)
+            if value == 0 or value == 1 then
+                self._direction = value == 1 and "up" or "down"
+            end
+            updateChevronGeometry(self, value)
+        end
         addLineSegment(holder, lines, layer, t, 0, 0, 0, 0)
         addLineSegment(holder, lines, layer, t, 0, 0, 0, 0)
-        updateChevronGeometry(holder, holder._direction)
+        updateChevronGeometry(holder, holder._direction == "up" and 1 or 0)
     elseif kind == "close" then
         local t = opts.thickness or 1.35
         local r = s * 0.34
@@ -491,14 +498,6 @@ function DS.createIcon(parent, kind, opts)
         local ext = t * 0.32
         addLineSegment(holder, lines, layer, t, -s * 0.38, s * 0.04, vx + ext, vy - ext)
         addLineSegment(holder, lines, layer, t, vx - ext, vy - ext, s * 0.40, s * 0.30)
-    elseif kind == "gear" then
-        for i=0,7 do
-            local a = i * math.pi / 4
-            local b = a + math.pi / 4
-            local x, y = math.cos(a), math.sin(a)
-            addLineSegment(holder, lines, layer, 1.5, s*.3*x, s*.3*y, s*.3*math.cos(b), s*.3*math.sin(b))
-            addLineSegment(holder, lines, layer, 2, s*.28*x, s*.28*y, s*.46*x, s*.46*y)
-        end
     elseif kind == "delisted" then
         local r = s * 0.42
         local step = math.pi / 8
@@ -531,6 +530,10 @@ function DS.createIcon(parent, kind, opts)
             cx + r * diag, cy - r * diag,
             s * 0.40, -s * 0.40
         )
+    elseif kind == "usersThree" or kind == "user" or kind == "gearSix" or kind == "xRegular" or kind == "plus" then
+        holder.mask = holder:CreateTexture(nil, layer)
+        holder.mask:SetAllPoints(holder)
+        holder.mask:SetTexture(DS.media[kind])
     elseif kind == "refresh" then
         local mask = holder:CreateTexture(nil, layer)
         mask:SetAllPoints(holder)
@@ -552,7 +555,13 @@ function DS.createIcon(parent, kind, opts)
             end
             mask:SetRotation(-math.pi * phase)
         end
-        function holder:SetBusy(active)
+        function holder:SetBusy(active, instant)
+            if instant and not active then
+                phase, busy = 0, false
+                self:SetScript("OnUpdate", nil)
+                mask:SetRotation(0)
+                return
+            end
             if busy == active then return end
             busy = active
             start, elapsed = phase, 0
@@ -574,7 +583,7 @@ function DS.createIcon(parent, kind, opts)
         local nextDir = (dir == "up") and "up" or "down"
         if self._direction == nextDir then return end
         self._direction = nextDir
-        updateChevronGeometry(self, nextDir)
+        updateChevronGeometry(self, nextDir == "up" and 1 or 0)
     end
 
     holder:SetColor(opts.color or "textMuted")
@@ -728,7 +737,6 @@ function DS.createButton(parent, opts)
         b.underline:SetPoint("BOTTOMLEFT", padL, 0)
         b.underline:SetPoint("BOTTOMRIGHT", -padR, 0)
         b.underline:SetHeight(2)
-        DS.setFill(b.underline, "accent")
         b.underline:Hide()
     end
 
@@ -736,6 +744,7 @@ function DS.createButton(parent, opts)
         local map = BUTTON_STYLES[b._variant] or BUTTON_STYLES.secondary
         if b._state == "disabled" then return map.disabled end
         if not b._enabled then
+            if b.underline and map.disabled then return map.disabled end
             return map[b._state] or map.disabled or map.default
         end
         if b._suppressHover then return map[b._state] or map.default end
@@ -768,6 +777,7 @@ function DS.createButton(parent, opts)
             self.accentBar:SetAccent(self._state == "active" and "accent" or nil)
         end
         if self.underline then
+            DS.setFill(self.underline, self._enabled and "accent" or "accentDim")
             self.underline:SetShown(self._state == "active")
         end
     end
@@ -790,9 +800,9 @@ function DS.createButton(parent, opts)
         self:ApplyStyle()
     end
 
-    function b:SetState(state)
+    function b:SetState(state, instant)
         self._state = state or "default"
-        if self.icon and self.icon.SetBusy then self.icon:SetBusy(self._state == "busy") end
+        if self.icon and self.icon.SetBusy then self.icon:SetBusy(self._state == "busy", instant) end
         self:ApplyStyle()
     end
 
@@ -1035,7 +1045,7 @@ function DS.createToggleChip(parent, opts)
         border = "borderControlHover",
     })
     checkBox:EnableMouse(false)
-    checkBox:SetPoint("LEFT", b, "LEFT", 10, 0)
+    checkBox:SetPoint("RIGHT", b, "RIGHT", -14, 0)
 
     local checkMark = DS.createIcon(checkBox, "check", {
         size = 9,
@@ -1046,13 +1056,13 @@ function DS.createToggleChip(parent, opts)
     checkMark:Hide()
 
     local label = DS.createText(b, {
-        w = w - 34,
+        w = w - 42,
         h = h,
         style = "control",
         align = "LEFT",
         text = opts.label or "",
     })
-    label:SetPoint("LEFT", b, "LEFT", 28, 0)
+    label:SetPoint("LEFT", b, "LEFT", 14, 0)
 
     local function sync()
         if b._checked then
@@ -1159,18 +1169,26 @@ function DS.createSelectTrigger(parent, opts)
     b:SetScript("OnLeave", function() b._hovered = false; sync() end)
     b:SetScript("OnClick", function() if opts.onClick then opts.onClick() end end)
 
-    function b:SetValue(text)
+    function b:SetValue(text, iconWidth)
         self._hasValue = text ~= nil and text ~= ""
         label:SetText(self._hasValue and text or (opts.placeholder or ""))
-        label:SetWidth(self._hasValue and (w - 56) or (w - 34))
-        clearBtn:SetShown(self._hasValue)
+        local showClear = self._hasValue and opts.onClear ~= nil
+        if iconWidth then
+            label:ClearAllPoints()
+            label:SetPoint("LEFT", b, "LEFT", 10 + iconWidth, 0)
+        end
+        label:SetWidth(w - (showClear and 56 or 34) - (iconWidth or 0))
+        clearBtn:SetShown(showClear)
         sync()
     end
 
     function b:SetOpen(open)
         self._open = open == true
-        chevron:SetDirection(self._open and "up" or "down")
         sync()
+    end
+
+    function b:SetOpenProgress(value)
+        chevron:SetChevronProgress(value)
     end
 
     b.caption = label
@@ -1334,11 +1352,40 @@ function DS.createPopover(parent, opts)
         border = "borderDropdown",
     })
     pop:SetFrameStrata("FULLSCREEN_DIALOG")
-    pop:EnableMouse(true)
-    local function position(remaining)
-        pop:SetPoint("TOPLEFT", parent, "TOPLEFT", opts.x, -opts.y + 4 * remaining)
+    local progress, start, goal, elapsed, duration = 0, 0, 0, 0, 0
+    local function render(value)
+        progress = value
+        pop:SetAlpha(value)
+        pop:SetPoint("TOPLEFT", parent, "TOPLEFT", opts.x, -opts.y + 4 * (1 - value))
+        opts.trigger:SetOpenProgress(value)
     end
-    pop:SetScript("OnShow", function(self) DS.appear(self, "menu", position) end)
+    local function finish()
+        pop:SetScript("OnUpdate", nil)
+        render(goal)
+        if goal == 0 then pop:Hide() end
+    end
+    local function step(_, dt)
+        elapsed = elapsed + dt
+        if elapsed >= duration then finish(); return end
+        local left = 1 - elapsed / duration
+        render(goal + (start - goal) * left * left)
+    end
+    function pop:IsOpen() return goal == 1 end
+    function pop:SetOpen(open, instant)
+        if open == self:IsOpen() then
+            if instant and self:IsShown() then finish() end
+            return
+        end
+        start, goal, elapsed = progress, open and 1 or 0, 0
+        duration = DS.motion.menu * math.abs(goal - start)
+        opts.trigger:SetOpen(open)
+        self:EnableMouse(open)
+        self:SetItemsEnabled(open)
+        if open then self:Show() end
+        if instant or duration == 0 then finish()
+        else self:SetScript("OnUpdate", step) end
+    end
+    render(0)
     pop:Hide()
     return pop
 end

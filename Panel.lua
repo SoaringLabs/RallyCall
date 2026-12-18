@@ -1,18 +1,15 @@
-local _, R = ...
+local addonName, R = ...
 local DS = R.DS
 
 local PANEL_W = 940
-local ROW_H = DS.size.rowHeight
-local NOTE_INSET = 3
-local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 24, 11 * ROW_H, 32
-local FILTER_H = 30
+local ROW_H, NOTE_INSET = 39, 2.5
+local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 24, 12 * ROW_H, 32
 local QUERY_H = TITLE_H
 local TITLE_CONTROL_Y = (TITLE_H - DS.size.controlSm) / 2
-local FILTER_CONTROL_Y = (FILTER_H - DS.size.controlSm) / 2
-local PANEL_H = TITLE_H + QUERY_H + FILTER_H + HEAD_H + LIST_H + FOOTER_H + 2
+local LIST_Y = TITLE_H + QUERY_H + HEAD_H + 1
+local FOOTER_Y = LIST_Y + LIST_H + 1
+local PANEL_H = FOOTER_Y + FOOTER_H + 2
 local BODY_W, BODY_H = PANEL_W - 2, PANEL_H - 2
-local LIST_Y = TITLE_H + QUERY_H + FILTER_H + HEAD_H
-local FOOTER_Y = LIST_Y + LIST_H
 local LIST_W = BODY_W - 10
 
 -- Shared column geometry guarantees pixel-aligned header and rows.
@@ -99,8 +96,7 @@ local function showRowTooltip(b)
     tip:AddTitle(row.activity.name .. "  ·  " .. (row.leader or "未知队长"), "textPrimary")
     if not row.unknownAge then
         local mins = math.max(0, math.floor((GetTime() - row.created) / 60))
-        local prefix = row.style and row.style ~= "" and (row.style .. "  ·  ") or ""
-        tip:AddLine(prefix .. "发布于 " .. mins .. " 分钟前", "textMuted", { style = "caption", padTop = 2 })
+        tip:AddLine("发布于 " .. mins .. " 分钟前", "textMuted", { style = "caption", padTop = 2 })
     end
     if row.comment ~= "" then
         tip:AddDivider(6, 6)
@@ -326,7 +322,7 @@ local function rowWidget(parent,solo)
     local function actionButton(x,label,handler)
         return DS.createButton(b, {
             x = x,
-            y = math.floor((ROW_H - DS.size.controlSm) / 2),
+            y = (ROW_H - DS.size.controlSm) / 2,
             w = solo and 62 or cols.action.w,
             h = DS.size.controlSm,
             variant = "rowAction",
@@ -437,7 +433,7 @@ local function paint(b, row, showTeam, descriptionX)
     DS.setTextColor(b.number, muted and "delistedText" or "countText")
     if muted and not b.statusIcon then
         b.statusIcon = DS.createIcon(b, "delisted", {
-            x = b.invite and 819 or actionX + 5, y = (ROW_H - 14) / 2, size = 14, color = "delistedStatus",
+            x = b.invite and 819 or actionX + 5, y = (b:GetHeight() - 14) / 2, size = 14, color = "delistedStatus",
         })
     end
     if b.statusIcon then b.statusIcon:SetShown(muted) end
@@ -551,7 +547,9 @@ DS.createText(bar, {
     text = "集结号",
 })
 
-local closeX = BODY_W - DS.space.lg - 24
+local TITLE_ICON_SIZE = 14
+local closeX = BODY_W - DS.space.lg - DS.size.controlSm
+local settingsX = closeX - DS.space.lg - DS.size.controlSm
 local function switchTab(solo)
     R.dismiss()
     if players==solo then return end
@@ -560,17 +558,46 @@ local function switchTab(solo)
 end
 local groupsTab = DS.createButton(bar, {
     x=104, y=3, w=94, h=TITLE_H-6, variant="ghost", underline=true,
+    icon="usersThree", iconSize=14, iconGap=3,
     label="查找队伍", onClick=function() switchTab(false) end,
 })
 groupsTab:SetState("active")
 local playersTab=DS.createButton(bar,{
     x=204,y=3,w=94,h=TITLE_H-6,variant="ghost",underline=true,
+    icon="user", iconSize=14, iconGap=3,
     label="查找玩家",onClick=function() switchTab(true) end,
 })
 R.recruitButton = DS.createButton(bar, {
-    x=closeX-182, y=TITLE_CONTROL_Y, w=100, h=DS.size.controlSm,
+    x=settingsX-2*DS.space.lg-100, y=TITLE_CONTROL_Y, w=100, h=DS.size.controlSm,
+    variant="primary", icon="plus", iconSize=14, iconGap=5,
     label="创建队伍", onClick=function() R.openRecruit() end,
 })
+
+-- Keep the same icon slot when the plus changes to a listing indicator.
+local recruitIcon = R.recruitButton.icon
+local marker = DS.createSurface(recruitIcon, {w=6,h=6})
+marker:SetPoint("CENTER")
+local dotWide = marker:CreateTexture(nil, "ARTWORK")
+local dotTall = marker:CreateTexture(nil, "ARTWORK")
+dotWide:SetPoint("CENTER")
+dotWide:SetSize(6,4)
+dotTall:SetPoint("CENTER")
+dotTall:SetSize(4,6)
+marker:Hide()
+
+function R.recruitButton:SetRecruitState(listed, canManage, submitting)
+    local enabled = not submitting and listed ~= nil and (canManage or listed == true)
+    self:SetLabel(submitting and "提交中…" or listed and (canManage and "管理招募" or "查看招募") or "创建队伍")
+    self:SetVariant(listed and not canManage and "secondary" or "primary")
+    self:SetIconShown(not submitting)
+    recruitIcon.mask:SetShown(not listed)
+    marker:SetShown(listed == true and not submitting)
+    local color = canManage and "success" or "textMuted"
+    DS.setFill(dotWide, color)
+    DS.setFill(dotTall, color)
+    self:SetControlEnabled(enabled)
+    self:SetState(enabled and "default" or "disabled")
+end
 
 local query = DS.createSurface(body, {
     x=0, y=TITLE_H, w=BODY_W, h=QUERY_H, bg="bgToolbar",
@@ -578,7 +605,6 @@ local query = DS.createSurface(body, {
 DS.addDivider(query, "HORIZONTAL", {color="borderSubtle"})
 local refreshW = 100 -- room for 搜索中 29秒 without moving adjacent controls
 local refreshX = BODY_W - DS.space.lg - refreshW
-local autoX = refreshX - DS.space.md - 98
 local selectX, selectW = 14, 244
 local selector = DS.createSelectTrigger(query, {
     x = selectX, y = (TITLE_H - DS.size.controlMd) / 2, w = selectW, h = DS.size.controlMd,
@@ -586,25 +612,13 @@ local selector = DS.createSelectTrigger(query, {
     onClick = function() R.menu() end,
     onClear = function() R.select(nil) end,
 })
-local statusX = selectX + selectW + DS.space.lg
-local statusBadge = DS.createStatusBadge(query, {
-    x = statusX,
-    y = TITLE_CONTROL_Y,
-    w = autoX - statusX - DS.space.md,
-    h = DS.size.controlSm,
-})
-
-local autoControl = DS.createToggleChip(query, {
-    x=autoX, y=TITLE_CONTROL_Y, w=98, h=DS.size.controlSm,
-    label="自动刷新", onClick=function() R.toggleAuto() end,
-})
-
+local syncAutoSettings
 local refreshBtn = DS.createButton(query, {
     x = refreshX,
     y = TITLE_CONTROL_Y,
     w = refreshW,
     h = DS.size.controlSm,
-    variant = "primary",
+    variant = "secondary",
     textStyle = "control",
     label = "刷新",
     icon = "refresh",
@@ -614,16 +628,16 @@ local refreshBtn = DS.createButton(query, {
     onClick = function() R.request() end,
 })
 
-DS.addDivider(bar, "VERTICAL", { x = closeX - DS.space.md, insetTop = 11, insetBottom = 11, color = "borderSubtle" })
+DS.addDivider(bar, "VERTICAL", { x = settingsX - DS.space.lg, insetTop = 11, insetBottom = 11, color = "borderSubtle" })
 
 DS.createButton(bar, {
     x = closeX,
     y = TITLE_CONTROL_Y,
-    w = 24,
+    w = DS.size.controlSm,
     h = DS.size.controlSm,
     variant = "ghost",
-    icon = "close",
-    iconSize = 11,
+    icon = "xRegular",
+    iconSize = TITLE_ICON_SIZE,
     iconOnly = true,
     onClick = function() frame:Hide() end,
 })
@@ -631,12 +645,8 @@ DS.createButton(bar, {
 -- Session-local choices survive dungeon changes and pause in raids.
 local filters, roleGroups = {}, {}
 local roleChoices = {[2]="none", [3]="has"}
-local toolbar = DS.createSurface(body, {
-    x=0, y=TITLE_H + QUERY_H, w=BODY_W, h=FILTER_H, bg="bgToolbar",
-})
-DS.addDivider(toolbar, "HORIZONTAL", { color="borderSubtle" })
-local controls = DS.createSurface(toolbar, {x=0, y=0, w=490, h=FILTER_H})
-DS.createText(controls, {x=14, y=0, w=62, h=FILTER_H, style="caption", text="队伍筛选", color="textSecondary"})
+local controls = DS.createSurface(query, {x=selectX+selectW+14, y=0, w=500, h=QUERY_H})
+DS.addDivider(controls, "VERTICAL", {x=0, insetTop=9, insetBottom=9, color="borderControl"})
 
 local function addRoleGroup(x, role, label)
     local icon = controls:CreateTexture(nil, "ARTWORK")
@@ -644,7 +654,7 @@ local function addRoleGroup(x, role, label)
     icon:SetSize(18, 18)
     icon:SetPoint("LEFT", controls, "LEFT", x, 0)
     roleGroups[role] = DS.createSlidingSegments(controls, {
-        x=x+24, y=FILTER_CONTROL_Y, width=56, h=DS.size.controlSm, labels={"不限", "无"..label, "有"..label},
+        x=x+24, y=TITLE_CONTROL_Y, width=56, h=DS.size.controlSm, labels={"不限", "无"..label, "有"..label},
         onSelect=function(index)
             local choice = roleChoices[index]
             if filters[role] == choice then filters[role] = nil
@@ -653,8 +663,8 @@ local function addRoleGroup(x, role, label)
         end,
     })
 end
-addRoleGroup(80, "TANK", "坦克")
-addRoleGroup(292, "HEALER", "治疗")
+addRoleGroup(12, "TANK", "坦克")
+addRoleGroup(224, "HEALER", "治疗")
 local classes,roles={},{}
 function R.resetPlayerFilters()
     for k in pairs(classes) do classes[k]=nil end
@@ -664,96 +674,121 @@ local function clearFilters()
     if players then R.resetPlayerFilters() else filters = {} end
     R.draw(true)
 end
-local resetFilters = DS.createButton(toolbar, {
-    x=498, y=FILTER_CONTROL_Y, w=64, h=DS.size.controlSm, label="重置", icon="close", variant="ghost", onClick=clearFilters,
+local resetFilters = DS.createButton(controls, {
+    x=430, y=TITLE_CONTROL_Y, w=64, h=DS.size.controlSm, label="重置", icon="close", variant="ghost", onClick=clearFilters,
 })
-local paused = DS.createText(toolbar, {
-    x=14, y=0, w=460, h=FILTER_H, style="caption", color="textMuted",
-})
-
-local playerBar=DS.createSurface(toolbar,{x=0,y=0,w=BODY_W,h=FILTER_H})
-local choices={}
--- Match the team segments, with a separate highlight for each selected value.
-local function playerSegments(x,title,keys,group,width)
-    local h,inset=DS.size.controlSm,2
-    DS.createText(playerBar,{x=x,y=0,w=34,h=FILTER_H,style="caption",text=title,color="textSecondary"})
-    local track=DS.createSurface(playerBar,{
-        x=x+36,y=FILTER_CONTROL_Y,w=#keys*width+2*inset,h=h,bg="bgInput",border="borderControl",
+local playerBar=DS.createSurface(query,{x=selectX+selectW,y=0,w=refreshX-selectX-selectW,h=QUERY_H})
+local classTrigger,classMenu,updateChoices
+do
+    local classKeys={"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"}
+    local choices,portraits={},{}
+    local function clearClasses()
+        for key in pairs(classes) do classes[key]=nil end
+        R.draw(true)
+    end
+    local gap,roleWidth,roleStep=6,86,90
+    local roleStart=2*gap+1
+    local roleEnd=roleStart+2*roleStep+roleWidth
+    local classX=roleEnd+2*gap+1
+    for _,x in ipairs({gap,roleEnd+gap}) do
+        DS.addDivider(playerBar,"VERTICAL",{x=x,insetTop=11,insetBottom=11,color="borderControl"})
+    end
+    classTrigger=DS.createSelectTrigger(playerBar,{
+        x=classX,y=TITLE_CONTROL_Y,w=170,h=DS.size.controlSm,placeholder="全部职业",
+        onClick=function()
+            if classMenu:IsOpen() then classMenu:SetOpen(false); return end
+            R.dismiss()
+            classMenu:SetOpen(true)
+        end,
     })
-    for i,key in ipairs(keys) do
-        local left=inset+(i-1)*width
-        local role=ROLES[key]
-        local label=role or classLabel(key)
-        local highlight=DS.createSurface(track,{
-            x=left,y=inset,w=width,h=h-2*inset,bg="segmentGold",border="segmentRim",
-        })
-        highlight:EnableMouse(false)
-        highlight:SetAlpha(0)
-        local button=DS.createButton(track,{
-            x=left,y=0,w=width,h=h,label=role or "",fontSize=12,variant="segment",
-            padLeft=22,padRight=20,
+    for i=1,2 do
+        local icon=classTrigger:CreateTexture(nil,"ARTWORK")
+        icon:SetSize(16,16)
+        icon:SetPoint("LEFT",9+(i-1)*19,0)
+        portraits[i]=icon
+    end
+    classMenu=DS.createPopover(body,{
+        trigger=classTrigger,x=selectX+selectW+classX+170-324,y=TITLE_H+QUERY_H-2,w=324,h=150,
+    })
+    DS.createText(classMenu,{x=11,y=5,w=120,h=24,style="caption",text="职业多选",color="accentBright"})
+    local clear=DS.createButton(classMenu,{x=240,y=5,w=76,h=24,label="清空职业",variant="ghost",onClick=clearClasses})
+    local reset=DS.createButton(playerBar,{x=472,y=TITLE_CONTROL_Y,w=60,h=24,label="重置",
+        icon="close",variant="ghost",onClick=clearFilters})
+
+    local function choice(parent,key,group,x,y,w,h)
+        local button=DS.createButton(parent,{
+            x=x,y=y,w=w,h=h,variant="secondary",fontSize=11,
+            label=ROLES[key] or classLabel(key),padLeft=24,padRight=22,
             onClick=function()
                 group[key]=not group[key] or nil
                 R.draw(true)
             end,
-            onEnter=function(self)
-                tip:Begin(self,{minWidth=110})
-                tip:AddTitle(label.."  "..self.count:GetText().." 人")
-                tip:Finish()
-                if not group[key] then
-                    highlight:SetSurface("segmentIdle","borderControlHover")
-                    DS.fade(highlight,1,DS.motion.segment)
-                end
-            end,
-            onLeave=function(self)
-                tip:HideFor(self)
-                if not group[key] then DS.fade(highlight,0,DS.motion.segment) end
-            end,
         })
-        button:SetFrameLevel(highlight:GetFrameLevel()+1)
         local icon=button:CreateTexture(nil,"ARTWORK")
         icon:SetSize(18,18)
-        icon:SetPoint("LEFT",4,0)
+        icon:SetPoint("LEFT",5,0)
         playerIcon(icon,key)
-        button.count=DS.createText(button,{x=width-20,y=0,w=19,h=h,
+        button.count=DS.createText(button,{x=w-23,y=0,w=21,h=h,
             align="CENTER",style="caption",size=10,color="textSecondary"})
         button.group=group
-        button.highlight=highlight
         choices[key]=button
     end
-end
-playerSegments(14,"职业",{"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"},classes,42)
-playerSegments(448,"职责",{"TANK","HEALER","DAMAGER"},roles,72)
-local hint=DS.createText(playerBar,{x=708,y=0,w=142,h=FILTER_H,style="caption",align="RIGHT",color="textMuted"})
-local resetPlayers=DS.createButton(playerBar,{x=860,y=3,w=64,h=24,label="重置",icon="close",variant="ghost",onClick=clearFilters})
-local function updateChoices(counts)
-    local c,r=0,0
-    for key,button in pairs(choices) do
-        local selected=button.group[key]
-        if selected then
-            if ROLES[key] then r=r+1 else c=c+1 end
-        end
-        button.count:SetText(tostring(counts[key] or 0))
-        button:SetState(selected and "active" or "default")
-        local highlight=button.highlight
-        highlight:SetSurface(selected and "segmentGold" or "segmentIdle",
-            selected and "segmentRim" or "borderControlHover")
-        DS.fade(highlight,(selected or button._hovered) and 1 or 0,DS.motion.segment)
-        DS.setTextColor(button.count,selected and "accentBright" or "textSecondary")
-        button:SetAlpha((selected or counts[key]) and 1 or .55)
+    for i,key in ipairs({"TANK","HEALER","DAMAGER"}) do
+        choice(playerBar,key,roles,roleStart+(i-1)*roleStep,TITLE_CONTROL_Y,roleWidth,24)
     end
-    local active=c+r>0
-    hint:SetText(active and ("已选 "..c.." 职业 · "..r.." 职责") or "多选即时筛选")
-    DS.setTextColor(hint,active and "accentBright" or "textMuted")
-    resetPlayers:SetControlEnabled(active)
-    resetPlayers:SetState(active and "active" or "disabled")
-    return active
+    for i,key in ipairs(classKeys) do
+        choice(classMenu,key,classes,11+(i-1)%3*102,34+math.floor((i-1)/3)*37,98,32)
+    end
+
+    local function onKey(self,key)
+        if InCombatLockdown() then return end
+        self:SetPropagateKeyboardInput(key~="ESCAPE")
+        if key=="ESCAPE" then self:SetOpen(false) end
+    end
+    function classMenu:SetItemsEnabled(open)
+        clear:EnableMouse(open)
+        for _,key in ipairs(classKeys) do choices[key]:EnableMouse(open) end
+        if open and not InCombatLockdown() then
+            self:SetPropagateKeyboardInput(true)
+            self:SetScript("OnKeyDown",onKey)
+        else
+            self:SetScript("OnKeyDown",nil)
+        end
+    end
+
+    function updateChoices(counts)
+        for key,button in pairs(choices) do
+            local selected=button.group[key]
+            local n=counts[key] or 0
+            button.count:SetText(tostring(n))
+            button:SetControlEnabled(selected or n>0)
+            button:SetState(selected and "active" or "default")
+            button:SetAlpha((selected or n>0) and 1 or .5)
+            DS.setTextColor(button.count,selected and "accentBright" or "textSecondary")
+        end
+        local picked={}
+        for _,key in ipairs(classKeys) do
+            if classes[key] then picked[#picked+1]=key end
+        end
+        local n=#picked
+        local names={}
+        for i,icon in ipairs(portraits) do
+            local key=n<=2 and picked[i] or nil
+            playerIcon(icon,key)
+            if key then names[i]=classLabel(key) end
+        end
+        classTrigger:SetValue(n>2 and ("已选 "..n.." 个职业") or table.concat(names,"、"),n<=2 and n*19 or 0)
+        clear:SetShown(n>0)
+        local active=n>0 or next(roles)~=nil
+        reset:SetShown(active)
+        return active
+    end
 end
 
 -- Column Header
 local head = DS.createSurface(body, {
     x = 0,
-    y = TITLE_H + QUERY_H + FILTER_H,
+    y = TITLE_H + QUERY_H,
     w = BODY_W,
     h = HEAD_H,
     bg = "bgColHead",
@@ -837,10 +872,29 @@ local footerBar = DS.createSurface(body, {
 })
 DS.addDivider(footerBar, "HORIZONTAL", { edge = "TOP", color = "borderSubtle" })
 
+local version = C_AddOns and C_AddOns.GetAddOnMetadata(addonName, "Version") or ""
+local sortRight = BODY_W - 14
+if version ~= "" then
+    local label = DS.createText(footerBar, {
+        text="v"..version:gsub("^[vV]", ""), style="caption", size=10,
+        color="textFaint", align="RIGHT",
+    })
+    local width = math.min(160, math.ceil(label:GetStringWidth()) + 2)
+    label:SetSize(width, FOOTER_H)
+    label:SetPoint("TOPLEFT", sortRight-width, 0)
+    label:SetAlpha(0.9)
+    local dividerX = sortRight - width - DS.space.lg
+    DS.addDivider(footerBar, "VERTICAL", {x=dividerX, insetTop=10, insetBottom=10, color="borderControl"})
+    sortRight = dividerX - DS.space.lg
+end
+local sortX = sortRight - 90
+local statusBadge = DS.createStatusBadge(footerBar, {
+    x=334, y=4, w=sortX-334-10, h=24,
+})
 local footerLeft = DS.createText(footerBar, {
     x = 14,
     y = 0,
-    w = 540,
+    w = 310,
     h = FOOTER_H,
     style = "caption",
     size = 11,
@@ -848,9 +902,9 @@ local footerLeft = DS.createText(footerBar, {
 })
 
 local footerRight = DS.createText(footerBar, {
-    x = 560,
+    x = sortX,
     y = 0,
-    w = BODY_W - 574,
+    w = sortRight - sortX,
     h = FOOTER_H,
     style = "caption",
     size = 11,
@@ -858,12 +912,86 @@ local footerRight = DS.createText(footerBar, {
     align = "RIGHT",
 })
 
+-- Created only on the first empty visit. Other empty states keep their own actions.
+local welcome
+local function createWelcome()
+    local box=DS.createSurface(body,{x=0,y=LIST_Y,w=BODY_W,h=LIST_H})
+    local landscape=box:CreateTexture(nil,"BACKGROUND")
+    landscape:SetAllPoints(box)
+    landscape:SetTexture("Interface\\AddOns\\RallyCall\\RallyValley.blp")
+    landscape:SetAlpha(.5)
+    local cluster=DS.createSurface(box,{w=BODY_W,h=170})
+    local center=BODY_W/2
+    local horn=cluster:CreateTexture(nil,"ARTWORK")
+    horn:SetSize(38,38)
+    horn:SetPoint("TOP",0,0)
+    horn:SetTexture("Interface\\AddOns\\RallyCall\\RallyHorn.tga")
+    for _,side in ipairs({-1,1}) do
+        local rule=cluster:CreateTexture(nil,"ARTWORK")
+        rule:SetPoint("TOP",side*54,-19)
+        rule:SetSize(46,1)
+        DS.setFill(rule,"accentDim")
+        rule:SetAlpha(.55)
+    end
+    local title=DS.createText(cluster,{x=0,y=50,w=BODY_W,h=26,size=17,align="CENTER",color="textPrimary"})
+    local start=DS.createButton(cluster,{x=center-63,y=94,w=126,h=30,variant="primary",
+        label="选择活动",padRight=14,onClick=function() R.menu() end})
+    DS.createIcon(start,"chevron",{point="RIGHT",ox=-21,size=10,color="accentBright"})
+    local recent=DS.createSurface(cluster,{w=BODY_W,h=26})
+    local label=DS.createText(recent,{x=0,y=0,w=52,h=26,size=11,color="textMuted"})
+    label:SetText("最近查看")
+    local shortcuts={}
+    for i=1,3 do
+        local button=DS.createButton(recent,{w=160,h=26,fontSize=11,onClick=function(self)
+            if self.activity then R.select(self.activity) end
+        end})
+        shortcuts[i]=button
+    end
+    local rendered
+    function box:Refresh()
+        title:SetText(players and "寻找同行的玩家" or "寻找同行的队伍")
+        local items=R.recentActivities()
+        if items==rendered then return end
+        rendered=items
+        local width=52
+        for i,button in ipairs(shortcuts) do
+            local item=items[i]
+            button.activity=item
+            button:SetShown(item~=nil)
+            if item then
+                button.caption:SetWidth(260)
+                button:SetLabel(item.name)
+                local w=math.min(270,math.max(60,math.ceil(button.caption:GetStringWidth())+18))
+                button:SetWidth(w)
+                button.caption:SetWidth(w)
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT",width,0)
+                width=width+w+8
+            end
+        end
+        recent:SetShown(#items>0)
+        recent:ClearAllPoints()
+        recent:SetPoint("TOPLEFT",math.floor((BODY_W-width+8)/2),-148)
+        cluster:ClearAllPoints()
+        cluster:SetPoint("TOP",0,#items>0 and -104 or -128)
+    end
+    return box
+end
+
 local clearEmpty = DS.createButton(emptyState, {
     x=math.floor((LIST_W-134)/2), y=math.floor(LIST_H/2)+32, w=134,
     label="清空职责筛选", onClick=clearFilters,
 })
 local filteredOut = false
 local function updateEmptyState(count)
+    if not R.selected and count==0 then
+        emptyState:Hide()
+        if not welcome then welcome=createWelcome() end
+        welcome:Refresh()
+        welcome:Show()
+        return
+    end
+    if welcome then welcome:Hide() end
     clearEmpty:SetShown(filteredOut)
     clearEmpty:SetLabel(players and "清空玩家筛选" or "清空职责筛选")
     if filteredOut and players then
@@ -880,14 +1008,12 @@ local function updateEmptyState(count)
         emptyState:Hide()
         return
     end
-    if not R.selected then
-        emptyState:SetMessage("请选择一个活动", "从左上角下拉菜单选择要查找的活动")
-    elseif R.searchStart then
+    if R.searchStart then
         emptyState:SetMessage(players and "正在搜索玩家…" or "正在搜索队伍…", R.selected.name)
     elseif not R.updated then
         emptyState:SetMessage(R.message and R.message ~= "" and R.message or "等待搜索结果", "点击右上角「刷新」重新获取列表")
     else
-        emptyState:SetMessage(players and "当前活动暂无玩家" or "当前活动暂无队伍", "可点击右上角刷新，或开启自动刷新持续关注")
+        emptyState:SetMessage(players and "当前活动暂无玩家" or "当前活动暂无队伍", "可点击右上角刷新，或在设置中开启自动刷新")
     end
     emptyState:Show()
 end
@@ -915,20 +1041,19 @@ local function draw(reset)
     playerBar:SetShown(players)
     if not ok or (not players and pinned and pinned.n<=1) then pinned=nil end
     local activity = R.selected or (pinned and pinned.activity)
-    local showTeam = not players and (not activity or activity.category == 2)
+    local showTeam = not players and activity ~= nil and activity.category == 2
     local descriptionX = showTeam and COLS.note.x or COLS.composition.x
     teamHeader:SetShown(showTeam)
     positionNote(noteHeader, descriptionX, 0)
     local active = next(filters) ~= nil
-    controls:SetShown(showTeam)
-    paused:SetShown(not players and not showTeam)
-    paused:SetText(active and "已暂停职责筛选，切回地下城后恢复" or "此活动不提供职责筛选")
-    resetFilters:SetShown(not players and active)
+    local showFilters = not players and R.selected ~= nil and R.selected.category == 2
+    controls:SetShown(showFilters)
+    resetFilters:SetShown(showFilters and active)
     for role, group in pairs(roleGroups) do
         local choice = filters[role]
-        group:Select(choice == "none" and 2 or choice == "has" and 3 or 1, not showTeam)
+        group:Select(choice == "none" and 2 or choice == "has" and 3 or 1, not showFilters)
     end
-    local applied = showTeam and active
+    local applied = showFilters and active
     local stats,counts
     if players then
         display,stats,counts=R.players(R.rows,pinned,classes,roles)
@@ -937,8 +1062,7 @@ local function draw(reset)
         display,stats=R.visible(R.rows,pinned,R.sortMode,applied and filters or nil,true)
     end
 
-    local contentH = math.max(LIST_H, #display * ROW_H)
-    listScroll:SetContentHeight(contentH)
+    listScroll:SetContentHeight(#display * ROW_H)
 
     for i = 1, math.max(#display, #widgets) do
         if not widgets[i] then
@@ -964,7 +1088,7 @@ local function draw(reset)
         arrow:SetColor(latest and "textSecondary" or "accentBright")
         arrow:SetShown(latest or R.sortMode == direction)
     end
-    autoControl:SetChecked(R.auto)
+    syncAutoSettings()
 
     local summary = "总共 " .. #display .. " 条"
     if applied and not players then
@@ -976,10 +1100,10 @@ local function draw(reset)
         if applied then
             summary="显示 "..stats.matched.." / "..stats.total.." 位玩家"..(#display>stats.matched and "（另置顶 1）" or "")
         else
-            summary=R.selected and ("总共 "..#display.." 位玩家 · "..R.selected.name) or "未选择活动"
+            summary="总共 "..#display.." 位玩家"
         end
     end
-    footerLeft:SetText(summary)
+    footerLeft:SetText(R.selected and summary or "未选择活动")
     footerRight:SetText(players and "最新挂牌优先" or footerSort[R.sortMode])
 end
 R.draw = draw
@@ -991,7 +1115,8 @@ local function classifyStatus(msg)
         or msg:find("不匹配", 1, true) or msg:find("未成功", 1, true) then
         return "danger"
     end
-    if msg:find("暂缺", 1, true) or msg:find("战斗中", 1, true) or msg:find("请先选择", 1, true) then
+    if msg:find("已过期", 1, true) or msg:find("已失效", 1, true)
+        or msg:find("暂缺", 1, true) or msg:find("战斗中", 1, true) or msg:find("请先选择", 1, true) then
         return "warning"
     end
     return "info"
@@ -1005,29 +1130,30 @@ function R.status()
         label = sec > 0 and ("搜索中 " .. sec .. "秒") or "搜索中"
     end
     if refreshBtn.caption:GetText() ~= label then refreshBtn:SetLabel(label) end
-    refreshBtn:SetState(searching and "busy" or "default")
+    refreshBtn:SetState(searching and "busy" or "default", not R.selected)
     statusBadge:SetStatus(R.message, classifyStatus(R.message))
     if #display == 0 then updateEmptyState(0) end
 end
 
 -- Dungeon Dropdown Popover
-local MENU_W, MENU_MAX_H, CATEGORY_W = 412, 336, 134
+local MENU_ROW_H = 28
+local MENU_W, MENU_MAX_H, CATEGORY_W = 412, 12 * MENU_ROW_H, 134
 local menu = DS.createPopover(body, {
+    trigger = selector,
     x = selectX,
     y = TITLE_H + QUERY_H - 2,
     w = MENU_W,
     h = MENU_MAX_H + 8,
 })
-menu:HookScript("OnShow", function() selector:SetOpen(true) end)
-menu:SetScript("OnHide", function() selector:SetOpen(false) end)
 
 local menuScroll = DS.createScrollArea(menu, {
     x = CATEGORY_W,
     y = 4,
     w = MENU_W - CATEGORY_W - 8,
     h = MENU_MAX_H,
-    step = 28,
+    step = MENU_ROW_H,
     trackOffset = 2,
+    onScroll = function() menu.details:Clear() end,
 })
 
 local menuItems, categoryButtons = {}, {}
@@ -1035,13 +1161,114 @@ local catalog
 local noActivities = DS.createText(menu, {
     x=CATEGORY_W, y=38, w=260, h=24, align="CENTER", color="textMuted", text="暂无可选活动",
 })
+local ITEM_W = MENU_W - CATEGORY_W - 8
+local LEVEL_W = 62
+local function progressColor(lock)
+    if lock.killed == 0 then return "textMuted" end
+    return lock.killed == lock.total and "success" or "accent"
+end
+
+local details = DS.createSurface(menu, {w=256, h=36, bg="bgTooltip", border="borderDropdown"})
+menu.details = details
+details:SetPoint("TOPLEFT", menu, "TOPRIGHT", -1, 0)
+details:EnableMouse(true)
+details:Hide()
+details.title = DS.createText(details, {x=12,y=10,w=184,h=18,size=13,color="accentBright"})
+details.count = DS.createText(details, {x=200,y=10,w=44,h=18,align="RIGHT"})
+details.idLabel = DS.createText(details, {x=12,y=32,w=232,h=16,style="caption"})
+details.rule = DS.createSurface(details, {w=232,h=1,bg="borderSubtle"})
+details.body = DS.createScrollArea(details, {x=12,w=232,h=22,step=22})
+details.rows = {}
+
+function details:Clear()
+    if self.owner then
+        self.owner:ApplyStyle()
+        self.owner = nil
+    end
+    self:Hide()
+end
+
+function details:Highlight()
+    self.owner:SetSurface("accentTint")
+    DS.setTextColor(self.owner.caption, "accentBright")
+end
+
+-- Keep the last hovered raid highlighted across the scrollbar gutter and into the panel.
+details.edge = DS.createSurface(details, {w=2,h=MENU_ROW_H,bg="accent"})
+details:SetScript("OnUpdate", function(self)
+    if not menu:IsMouseOver() and not self:IsMouseOver() then self:Clear() end
+end)
+
+function details:ShowRaid(btn)
+    local changed = self.owner ~= btn
+    if changed then self:Clear() end
+    local lock = btn.lock
+    if not lock or not menu:IsOpen() then self:Clear(); return end
+    self.owner = btn
+    self:Highlight()
+    local offset = (btn.menuIndex-1)*MENU_ROW_H - menuScroll.view:GetVerticalScroll()
+    self.edge:SetPoint("TOPRIGHT", self, "TOPLEFT", 0, -4-offset)
+    self.title:SetText(btn.activity.name)
+    self.count:SetText(btn.progress:GetText())
+    DS.setTextColor(self.count, progressColor(lock))
+    local id = lock.killed>0 and lock.id and lock.id>0 and lock.id
+    self.idLabel:SetText(id and ("副本 ID　%.0f"):format(id) or "")
+    self.idLabel:SetShown(not not id)
+    local header = id and 56 or 36
+    self.rule:SetPoint("TOPLEFT", 12, -header)
+    local bosses = R.raidBosses(lock) or {{name="首领明细暂不可用"}}
+    local height = math.min(#bosses*22, 384-header-15)
+    self:SetHeight(header+15+height)
+    local body = self.body
+    body.view:SetPoint("TOPLEFT", 12, -header-7)
+    body.track:SetPoint("TOPLEFT", 246, -header-7)
+    body:SetViewportHeight(height)
+    body:SetContentHeight(#bosses*22)
+    body:ScrollTo(changed and 0 or body.view:GetVerticalScroll())
+    for i,boss in ipairs(bosses) do
+        local line = self.rows[i]
+        if not line then
+            line = DS.createSurface(body.child, {x=0,y=(i-1)*22,w=232,h=22})
+            line.dot = DS.createSurface(line, {x=0,y=9,w=4,h=4,bg="raidAvailable"})
+            line.name = DS.createText(line, {x=10,y=0,w=176,h=22})
+            line.status = DS.createText(line, {x=190,y=0,w=42,h=22,style="caption",align="RIGHT"})
+            self.rows[i] = line
+        end
+        local dead = boss.dead
+        local color = dead==nil and "textMuted" or dead and "raidDefeated" or "raidAvailable"
+        line.dot:SetSurface(color)
+        line.dot:SetAlpha(dead and 0.65 or 1)
+        line.name:SetText(boss.name)
+        DS.setTextColor(line.name, dead==false and "textPrimary" or "textMuted")
+        line.status:SetText(dead==nil and "未知" or dead and "已击杀" or "可击杀")
+        DS.setTextColor(line.status, color)
+        line:Show()
+    end
+    for i=#bosses+1,#self.rows do self.rows[i]:Hide() end
+    self:Show()
+end
+
+local function updateLock(btn, locks)
+    local a = btn.activity
+    btn.lock = R.raidProgress(a, locks)
+    btn.progress:SetShown(btn.lock ~= nil)
+    local right = 10 + (a.suggestedMin and math.max(34, btn.levelLabel:GetStringWidth()) + 6 or 0)
+    btn.caption:SetWidth(ITEM_W - (a.group and 26 or 12) - right - (btn.lock and 46 or 0))
+    if btn.lock then
+        btn.progress:SetPoint("RIGHT", btn, "RIGHT", -right, 0)
+        btn.progress:SetText(("%d/%d"):format(btn.lock.killed, btn.lock.total))
+        DS.setTextColor(btn.progress, progressColor(btn.lock))
+    end
+    if details.owner==btn or btn._hovered then details:ShowRaid(btn) end
+end
+
 local function acquireItem(idx)
     if not menuItems[idx] then
         menuItems[idx] = DS.createButton(menuScroll.child, {
             x = 0,
             y = 0,
-            w = MENU_W - CATEGORY_W - 8,
-            h = 28,
+            w = ITEM_W,
+            h = MENU_ROW_H,
             variant = "menuItem",
             textStyle = "control",
             align = "LEFT",
@@ -1049,55 +1276,161 @@ local function acquireItem(idx)
             padRight = 10,
             accentBar = true,
             accentInset = 4,
+            onEnter = function(self) details:ShowRaid(self) end,
+            onLeave = function(self)
+                if details.owner==self then details:Highlight() end
+            end,
             onClick = function(self)
                 R.select(self.activity)
             end,
+        })
+        menuItems[idx].menuIndex = idx
+        menuItems[idx].progress = DS.createText(menuItems[idx], {w=38,h=MENU_ROW_H,align="RIGHT"})
+        menuItems[idx].levelLabel = DS.createText(menuItems[idx], {
+            x=ITEM_W-10-LEVEL_W, y=0, w=LEVEL_W, h=MENU_ROW_H, style="caption", align="RIGHT",
         })
     end
     return menuItems[idx]
 end
 
-local function showCategory(category)
+-- Update visible rows in place so a raid info response never resets scrolling.
+menu:RegisterEvent("UPDATE_INSTANCE_INFO")
+menu:SetScript("OnEvent", function(self)
+    if not self:IsOpen() or self.category ~= 114 then return end
+    local locks = R.raidLocks()
+    for _,btn in ipairs(menuItems) do
+        if btn:IsShown() then updateLock(btn, locks) end
+    end
+end)
+
+local groupButtons, collapsed = {}, {}
+local showCategory
+
+local function styleGroup(btn)
+    local color = btn._hovered and "accentBright" or btn.marked and "accent"
+        or btn.folded and "textMuted" or "accentDim"
+    DS.setTextColor(btn.caption, color)
+    for _,line in ipairs(btn.lines) do line:SetColorTexture(DS.rgba(color)) end
+end
+
+local function groupHeader(index, group, y, selected)
+    local btn = groupButtons[index]
+    if not btn then
+        btn = DS.createButton(menuScroll.child, {
+            w=ITEM_W, h=24, variant="menuItem", textStyle="caption", align="LEFT",
+            padLeft=26, padRight=22, onEnter=styleGroup, onLeave=styleGroup,
+            onClick=function(self)
+                collapsed[self.groupID] = not self.folded
+                showCategory(116, menuScroll.view:GetVerticalScroll())
+            end,
+        })
+        groupButtons[index] = btn
+        btn.dot = DS.createSurface(btn, {w=4,h=4,bg="accent"})
+        btn.dot:SetPoint("RIGHT", btn, "RIGHT", -12, 0)
+        btn.lines = {btn:CreateLine(nil,"ARTWORK"), btn:CreateLine(nil,"ARTWORK")}
+        for _,line in ipairs(btn.lines) do line:SetThickness(1.3) end
+        btn.rule = DS.createSurface(btn, {x=10,y=-4,w=ITEM_W-20,h=1,bg="borderSubtle"})
+    end
+    btn.groupID = group.id
+    btn.folded = collapsed[group.id]
+    btn.marked = btn.folded and selected
+    btn:SetPoint("TOPLEFT", 0, -y)
+    btn:SetLabel(group.name)
+    btn.dot:SetShown(not not btn.marked)
+    btn.rule:SetShown(y>0)
+    for i,line in ipairs(btn.lines) do
+        local d = i==1 and -4 or 4
+        line:SetStartPoint("LEFT", btn, btn.folded and 14 or 16+d, btn.folded and d or 2)
+        line:SetEndPoint("LEFT", btn, btn.folded and 18 or 16, btn.folded and 0 or -2)
+    end
+    styleGroup(btn)
+    btn:Show()
+end
+
+showCategory = function(category, keepScroll)
+    details:Clear()
+    menu.category = category
+    local locks = category == 114 and R.raidLocks()
     for id, button in pairs(categoryButtons) do
         button:SetState(id == category and "active" or "default")
     end
-    local count, scroll = 0, 0
+    local selectedGroup
+    if category==116 and R.selected then
+        for _,a in ipairs(catalog) do
+            if a.id==R.selected.id and a.group then
+                selectedGroup = a.group
+                if not keepScroll then collapsed[a.group.id] = false end
+                break
+            end
+        end
+    end
+    local count, scroll, y, headers = 0, 0, 0, 0
+    local lastGroup
     for _, a in ipairs(catalog) do
-        if a.category == category then
+        if a.category==category and a.group and a.group~=lastGroup then
+            lastGroup = a.group
+            headers = headers+1
+            if y>0 then y=y+9 end
+            groupHeader(headers, a.group, y, a.group==selectedGroup)
+            y=y+24
+        end
+        if a.category == category and not (a.group and collapsed[a.group.id]) then
             count = count + 1
             local btn = acquireItem(count)
             local selected = R.selected and R.selected.id == a.id
             btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", 0, -(count-1)*28)
+            btn:SetPoint("TOPLEFT", 0, -y)
+            btn.caption:SetPoint("TOPLEFT", a.group and 26 or 12, 0)
+            btn.levelLabel:SetPoint("TOPLEFT", ITEM_W-(a.group and 12 or 10)-LEVEL_W, 0)
             btn.activity = a
             btn:SetLabel(a.name)
+            btn.levelLabel:SetText(R.activityLevelLabel(a))
+            DS.setTextColor(btn.levelLabel, selected and (a.group and "accentDim" or "accent") or "textMuted")
+            updateLock(btn, locks)
             btn:SetState(selected and "active" or "default")
             btn:Show()
-            if selected then scroll = (count-1)*28 end
+            if selected then
+                scroll = category==116 and math.max(0,y+MENU_ROW_H-MENU_MAX_H) or y
+            end
+            y=y+MENU_ROW_H
         end
     end
-    for i=count+1,#menuItems do menuItems[i]:Hide() end
-    noActivities:SetShown(count == 0)
-    local height = math.min(MENU_MAX_H, math.max(#R.categories*32, count*28))
+    for i=count+1,#menuItems do
+        menuItems[i]:Hide()
+    end
+    for i=headers+1,#groupButtons do groupButtons[i]:Hide() end
+    noActivities:SetShown(y == 0)
+    local height = math.min(MENU_MAX_H, math.max(#R.categories*MENU_ROW_H, y))
     menuScroll:SetViewportHeight(height)
-    menuScroll:SetContentHeight(math.max(height, count*28))
-    menuScroll:ScrollTo(scroll)
+    menuScroll:SetContentHeight(math.max(height, y))
+    menuScroll:ScrollTo(keepScroll or scroll)
     menu:SetHeight(height+8)
+    if category == 114 and RequestRaidInfo then pcall(RequestRaidInfo) end
 end
 
 DS.addDivider(menu, "VERTICAL", {x=CATEGORY_W-1, color="borderSubtle"})
 for index, category in ipairs(R.categories) do
     categoryButtons[category.id] = DS.createButton(menu, {
-        x=4, y=4+(index-1)*32, w=CATEGORY_W-8, h=32, variant="menuItem",
-        align="LEFT", accentBar=true, label=category.name,
+        x=4, y=4+(index-1)*MENU_ROW_H, w=CATEGORY_W-8, h=MENU_ROW_H, variant="menuItem",
+        align="LEFT", padLeft=12, accentBar=true, label=category.name,
         onClick=function() showCategory(category.id) end,
     })
 end
 
+function menu:SetItemsEnabled(enabled)
+    if not enabled then details:Clear() end
+    menuScroll.view:EnableMouseWheel(enabled)
+    for _,button in ipairs(groupButtons) do button:EnableMouse(enabled) end
+    for _, button in pairs(categoryButtons) do button:EnableMouse(enabled) end
+    for _, button in ipairs(menuItems) do
+        button:EnableMouse(enabled)
+    end
+end
+
 function R.menu()
-    if menu:IsShown() then menu:Hide(); return end
+    if menu:IsOpen() then menu:SetOpen(false); return end
     R.dismiss()
-    local ok, items = pcall(R.catalog)
+    local ok, items = pcall(R.catalog, true)
     if not ok or #items == 0 then
         R.message = "活动目录暂不可用"
         R.status()
@@ -1105,19 +1438,56 @@ function R.menu()
     end
     catalog = items
     showCategory(R.selected and R.selected.category or items[1].category)
-    menu:Show()
+    menu:SetOpen(true)
 end
 
--- The drawer stays inside the panel. Only the empty background and normal
--- listing surface fade, leaving text, icons and interactive controls opaque.
-local drawer = DS.createSurface(body, {
-    x=BODY_W-312, y=TITLE_H, w=312, h=BODY_H-TITLE_H,
-    bg="bgDropdown", border="borderDropdown",
+-- Keep the title bar interactive and dim only the browser below it.
+local settingsShade = DS.createSurface(body, {
+    x=0, y=TITLE_H, w=BODY_W, h=BODY_H-TITLE_H, bg="bgShadow",
 })
-drawer:SetFrameStrata("FULLSCREEN_DIALOG")
+settingsShade:SetFrameStrata("FULLSCREEN_DIALOG")
+settingsShade:EnableMouse(true)
+settingsShade:EnableMouseWheel(true)
+settingsShade:Hide()
+local drawer = DS.createSurface(settingsShade, {
+    x=BODY_W-312, y=0, w=312, h=BODY_H-TITLE_H,
+    bg="bgFrame", border="borderFrame", corners=true,
+})
 drawer:EnableMouse(true)
 drawer:EnableMouseWheel(true)
 drawer:Hide()
+local settingsOpen = false
+local function renderSettings(progress)
+    settingsShade:SetAlpha(progress)
+    drawer:SetPoint("TOPLEFT", settingsShade, "TOPLEFT", BODY_W-312+18*(1-progress), 0)
+end
+local function animateSettings(open)
+    if settingsOpen == open then return end
+    settingsOpen = open
+    local start = drawer:IsShown() and settingsShade:GetAlpha() or 0
+    local goal = open and 1 or 0
+    local duration = (open and DS.motion.menu or DS.motion.panel) * math.abs(goal-start)
+    local elapsed = 0
+    if open then
+        renderSettings(start)
+        settingsShade:Show()
+        drawer:Show()
+    end
+    local function step(_, dt)
+        elapsed = elapsed + dt
+        if elapsed >= duration then
+            settingsShade:SetScript("OnUpdate", nil)
+            renderSettings(goal)
+            if not open then drawer:Hide() end
+            return
+        end
+        local t = elapsed/duration
+        local progress = open and (1-(1-t)^2) or t^2
+        renderSettings(start+(goal-start)*progress)
+    end
+    settingsShade:SetScript("OnUpdate", step)
+    step(nil, 0)
+end
 local mini, positionMini
 local function positionPanel()
     frame:ClearAllPoints()
@@ -1127,17 +1497,15 @@ end
 
 local function buildSettings()
     local db = R.db
-    local function label(y, value, title)
-        return DS.createText(drawer, {
-            x=16, y=y, w=280, h=22, text=value,
-            style=title and "title" or "control", color=title and "accent" or "textSecondary",
-        })
+    local function label(parent,x,y,w,h,text,style,color,align)
+        return DS.createText(parent,{x=x,y=y,w=w,h=h,text=text,style=style or "body",
+            color=color or "textPrimary",align=align})
     end
-    local function toggle(y, text, key, default, apply)
+    local function toggle(x, text, key, default, apply)
         if db[key] == nil then db[key] = default end
         local chip
         chip = DS.createToggleChip(drawer, {
-            x=16, y=y, w=280, h=26, label=text,
+            x=x, y=56, w=136, h=38, label=text,
             onClick=function()
                 db[key] = not db[key]
                 chip:SetChecked(db[key])
@@ -1147,46 +1515,35 @@ local function buildSettings()
         chip:SetChecked(db[key])
         if apply then apply(db[key]) end
     end
-    label(10, "设置", true)
-    DS.createButton(drawer, {
-        x=272, y=8, w=24, h=24, variant="ghost", icon="close", iconOnly=true,
-        onClick=function() drawer:Hide() end,
+    local header=DS.createSurface(drawer,{x=1,y=1,w=310,h=38,bg="bgTitlebar"})
+    DS.addDivider(header,"HORIZONTAL",{color="borderSubtle"})
+    label(header,15,0,220,38,"设置","title","accentBright")
+    DS.createButton(header, {
+        x=271, y=7, w=24, h=24, variant="ghost", icon="xRegular", iconSize=14, iconOnly=true,
+        onClick=function() animateSettings(false) end,
     })
-    toggle(46, "显示小地图按钮", "showMinimap", true, function(show)
-        -- Minimap collectors hook Show/Hide to track the addon's visibility preference.
+    toggle(16, "小地图按钮", "showMinimap", true, function(show)
+        -- Minimap collectors hook explicit Show/Hide calls.
         if show then mini:Show() else mini:Hide() end
     end)
-    toggle(80, "锁定窗口位置", "locked", false)
-    DS.createButton(drawer, {
-        x=16, y=114, w=280, h=26, label="重置界面位置",
-        onClick=function()
-            db.x, db.y, db.angle = nil, nil, 2.5
-            positionPanel()
-            positionMini()
-        end,
+    toggle(160, "锁定位置", "locked", false)
+    label(drawer,16,108,106,26,"自动刷新")
+    local intervals=DS.createSlidingSegments(drawer,{
+        x=136,y=108,width=52,h=26,labels={"关闭","30 秒","60 秒"},neutralFirst=false,
+        onSelect=function(index) R.setAutoRefresh((index-1)*30) end,
     })
-    label(154, "自动刷新间隔")
-    local intervals = {}
-    local function syncInterval()
-        for seconds, button in pairs(intervals) do
-            button:SetState(db.delay == seconds and "active" or "default")
-        end
+    syncAutoSettings=function()
+        intervals:Select(not R.auto and 1 or db.delay==30 and 2 or 3, not drawer:IsShown())
     end
-    for i, seconds in ipairs({15, 30, 60}) do
-        intervals[seconds] = DS.createButton(drawer, {
-            x=16+(i-1)*96, y=182, w=88, h=26, variant="ghost", underline=true,
-            label=seconds.." 秒", onClick=function()
-                R.changeDelay(seconds)
-                syncInterval()
-            end,
-        })
-    end
-    syncInterval()
+    syncAutoSettings()
 
+    label(drawer,16,158,60,20,"窗口外观","control","accent")
+    DS.addDivider(drawer,"HORIZONTAL",{y=168,insetLeft=78,insetRight=16,color="borderFrame"})
     local function slider(y, title, key, low, high, default, apply)
-        local caption = label(y, title)
+        label(drawer,16,y,168,24,title)
+        local caption=label(drawer,248,y,48,24,"","control","accentBright","RIGHT")
         local control = CreateFrame("Slider", nil, drawer)
-        control:SetPoint("TOPLEFT", 16, -y-24)
+        control:SetPoint("TOPLEFT", 16, -y-36)
         control:SetSize(280, 20)
         control:SetOrientation("HORIZONTAL")
         control:SetMinMaxValues(low, high)
@@ -1196,76 +1553,173 @@ local function buildSettings()
         track:SetPoint("CENTER")
         track:SetSize(280, 3)
         DS.setFill(track, "borderControlHover")
+        local fill = control:CreateTexture(nil,"BORDER")
+        fill:SetPoint("LEFT",track,"LEFT")
+        fill:SetHeight(3)
+        DS.setFill(fill,"accent")
         local thumb = control:CreateTexture(nil, "ARTWORK")
         thumb:SetSize(10, 16)
         DS.setFill(thumb, "accent")
         control:SetThumbTexture(thumb)
+        local reset=DS.createButton(drawer,{
+            x=222,y=y,w=24,h=24,variant="ghost",icon="refresh",iconSize=14,iconOnly=true,
+            onEnter=function(b)
+                tip:Begin(b,{minWidth=128})
+                tip:AddTitle("恢复默认值  "..default.."%")
+                tip:Finish()
+            end,
+            onLeave=function(b) tip:HideFor(b) end,
+            onClick=function(b) tip:HideFor(b); control:SetValue(default) end,
+        })
         local function update(_, value)
             db[key] = math.floor(value+0.5)
-            caption:SetText(title.."    "..db[key].."%")
+            caption:SetText(db[key].."%")
+            reset:SetShown(db[key]~=default)
+            fill:SetWidth(5+270*(db[key]-low)/(high-low))
             apply(db[key]/100)
         end
         local value = math.min(high, math.max(low, tonumber(db[key]) or default))
         control:SetValue(value)
         update(control, value)
         control:SetScript("OnValueChanged", update)
-        DS.createButton(drawer, {
-            x=236, y=y, w=60, h=22, label="默认", variant="ghost",
-            onClick=function() control:SetValue(default) end,
-        })
+        return control
     end
-    slider(224, "窗口缩放", "scale", 75, 125, 100, function(value)
+    slider(194, "窗口缩放", "scale", 75, 125, 100, function(value)
         frame:SetScale(value)
         positionPanel()
     end)
-    slider(280, "背景透明度", "transparency", 0, 80, 2, function(value)
+    local transparency = slider(266, "背景透明度", "transparency", 0, 80, 2, function(value)
         local r, g, b = DS.rgba("bgFrame")
         body.bg:SetColorTexture(r, g, b, 1-value)
     end)
 
-    label(346, "关于", true)
-    local logo = DS.createSurface(drawer, {x=16, y=380, w=36, h=36})
-    DS.createLogo(logo, 32)
-    local version = C_AddOns and C_AddOns.GetAddOnMetadata("RallyCall", "Version") or ""
-    DS.createText(drawer, {x=62, y=376, w=236, h=22, text="集结号  "..version, color="textPrimary"})
-    DS.createText(drawer, {x=62, y=398, w=236, h=22, text="人齐了，出发！  ·  SoaringLabs", color="accent"})
-    label(432, "开源  github.com/SoaringLabs/RallyCall")
-    label(456, "反馈  请在 GitHub Issues 提交问题")
-    label(490, "输入 /rally 打开或关闭集结号")
-    label(514, "快捷键  游戏设置 → 按键绑定 → 集结号")
+    -- Fade only the shade texture so the drawer stays readable and blocks clicks.
+    local previewing = false
+    local function endPreview(duration)
+        previewing = false
+        transparency:UnregisterEvent("GLOBAL_MOUSE_UP")
+        DS.fade(settingsShade.bg, 1, duration)
+    end
+    local function release(_, button)
+        if previewing and button == "LeftButton" then endPreview(DS.motion.menu) end
+    end
+    transparency:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" then return end
+        previewing = true
+        self:RegisterEvent("GLOBAL_MOUSE_UP")
+        DS.fade(settingsShade.bg, 0, DS.motion.control)
+    end)
+    transparency:SetScript("OnMouseUp", release)
+    transparency:SetScript("OnEvent", function(self, _, button) release(self, button) end)
+    drawer:HookScript("OnHide", function() endPreview() end)
+
+    DS.createButton(drawer, {
+        x=16,y=340,w=120,h=DS.size.controlSm,variant="ghost",label="重置界面位置",
+        icon="refresh",iconSize=14,iconGap=5,fallbackTextW=72,
+        onClick=function()
+            db.x, db.y, db.angle = nil, nil, 2.5
+            positionPanel()
+            positionMini()
+        end,
+    })
+
+    local bottom=drawer:GetHeight()-1
+    local scene=DS.createSurface(drawer,{x=1,y=bottom-188,w=310,h=140})
+    local art=scene:CreateTexture(nil,"BACKGROUND")
+    art:SetAllPoints(scene)
+    art:SetTexture("Interface\\AddOns\\RallyCall\\RallyValley.blp")
+    art:SetAlpha(.36)
+    if art.SetGradient and CreateColor then
+        art:SetGradient("VERTICAL",CreateColor(1,1,1,1),CreateColor(1,1,1,0))
+    end
+    label(scene,15,10,280,22,"输入 "..DS.colorize("/rally","accentBright").." 打开或关闭集结号","control","textSecondary")
+    local footer=DS.createSurface(drawer,{w=310,h=48,bg="bgFooter"})
+    footer:SetPoint("BOTTOMLEFT",drawer,"BOTTOMLEFT",1,1)
+    footer:SetClipsChildren(true)
+    DS.addDivider(footer,"HORIZONTAL",{edge="TOP",color="borderFrame"})
+    local details=DS.createSurface(footer,{x=15,y=44,w=280,h=114})
+    label(details,0,0,280,18,"人齐了，出发！  ·  SoaringLabs","caption","accent")
+    local function info(y,key,value)
+        label(details,0,y,45,20,key,"caption","textMuted")
+        label(details,48,y,232,20,value,"control","textSecondary")
+    end
+    info(22,"命令","/rally  打开或关闭集结号")
+    info(44,"快捷键","游戏设置 → 按键绑定 → 集结号")
+    info(66,"开源","github.com/SoaringLabs/RallyCall")
+    info(88,"反馈","在 GitHub Issues 提交问题")
+    local about
+    local progress,goal=0,0
+    local function render(value)
+        progress=value
+        footer:SetHeight(48+112*value)
+        details:SetShown(value>0)
+        details:SetAlpha(value)
+        scene:SetShown(value<1)
+        scene:SetAlpha(1-value)
+        about.arrow:SetChevronProgress(1-value)
+    end
+    local function settle()
+        drawer:SetScript("OnUpdate",nil)
+        render(goal)
+    end
+    local function toggleAbout()
+        goal=1-goal
+        about:SetLabel(goal==1 and "收起" or "关于与帮助")
+        local start,elapsed=progress,0
+        local duration=(goal==1 and DS.motion.segment or DS.motion.menu)*math.abs(goal-start)
+        if duration==0 then settle();return end
+        drawer:SetScript("OnUpdate",function(_,dt)
+            elapsed=elapsed+dt
+            if elapsed>=duration then settle();return end
+            local remaining=1-elapsed/duration
+            render(goal+(start-goal)*remaining^2)
+        end)
+    end
+    about=DS.createButton(footer,{
+        x=1,y=1,w=308,h=46,variant="ghost",align="RIGHT",padRight=34,
+        label="关于与帮助",onClick=toggleAbout,
+    })
+    DS.createLogo(DS.createSurface(about,{x=14,y=10,w=26,h=26}),26)
+    label(about,49,0,46,46,"集结号")
+    label(about,96,0,98,46,version,"caption","textMuted")
+    about.arrow=DS.createIcon(about,"chevron",{point="RIGHT",ox=-14,size=12,direction="up"})
+    drawer:HookScript("OnHide",settle)
+    render(0)
 end
 
 local settingsButton
-drawer:SetScript("OnHide", function() settingsButton:SetState("default") end)
+drawer:SetScript("OnHide", function()
+    settingsOpen = false
+    settingsShade:SetScript("OnUpdate", nil)
+    settingsShade:Hide()
+    settingsButton:SetState("default")
+end)
 settingsButton = DS.createButton(bar, {
-    x=closeX-46, y=TITLE_CONTROL_Y, w=30, h=DS.size.controlSm,
-    variant="ghost", icon="gear", iconSize=17, iconOnly=true,
-    onEnter=function(self)
-        tip:Begin(self, {minWidth=80})
-        tip:AddTitle("设置")
-        tip:Finish()
-    end,
-    onLeave=function(self) tip:HideFor(self) end,
+    x=settingsX, y=TITLE_CONTROL_Y,
+    w=DS.size.controlSm, h=DS.size.controlSm,
+    variant="ghost", icon="gearSix", iconSize=TITLE_ICON_SIZE, iconOnly=true,
     onClick=function()
-        if drawer:IsShown() then drawer:Hide(); return end
-        R.dismiss()
+        if settingsOpen then animateSettings(false); return end
+        if not drawer:IsShown() then R.dismiss() end
         settingsButton:SetState("active")
-        drawer:Show()
-        DS.appear(drawer, "menu", function(remaining)
-            drawer:SetPoint("TOPLEFT", body, "TOPLEFT", BODY_W-312+18*remaining, -TITLE_H)
-        end)
+        animateSettings(true)
     end,
 })
 frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
 frame:SetScript("OnEvent", function()
     if not frame:IsShown() then return end
-    if menu:IsShown() and not menu:IsMouseOver() and not selector:IsMouseOver() then menu:Hide() end
-    if drawer:IsShown() and not drawer:IsMouseOver() and not settingsButton:IsMouseOver() then drawer:Hide() end
+    if classMenu:IsOpen() and not classMenu:IsMouseOver() and not classTrigger:IsMouseOver() then
+        classMenu:SetOpen(false)
+    end
+    if menu:IsOpen() and not menu:IsMouseOver() and not selector:IsMouseOver()
+        and not (details:IsShown() and details:IsMouseOver()) then menu:SetOpen(false) end
+    if drawer:IsShown() and not drawer:IsMouseOver() and not settingsButton:IsMouseOver() then animateSettings(false) end
 end)
 
 function R.dismiss()
+    classMenu:SetOpen(false, not frame:IsShown())
     drawer:Hide()
-    menu:Hide()
+    menu:SetOpen(false, not frame:IsShown())
     tip:Hide()
 end
 

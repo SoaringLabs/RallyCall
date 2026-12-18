@@ -62,8 +62,10 @@ do
     local pool={rows[1],bear,me,mage,mage,other}
     local visible,stats,counts=R.players(pool,me,{DRUID=true,MAGE=true},{HEALER=true,DAMAGER=true})
     assert(keys(visible)=="me mage bear" and stats.total==3 and stats.matched==2)
-    assert(counts.HEALER==2 and counts.TANK==1 and counts.PRIEST==1 and counts.MAGE==1)
-    assert(keys(R.players(pool,me,{MAGE=true},{TANK=true}))=="me")
+    assert(counts.HEALER==1 and counts.TANK==1 and counts.PRIEST==1 and counts.MAGE==1)
+    visible,stats,counts=R.players(pool,me,{MAGE=true},{TANK=true})
+    assert(keys(visible)=="me" and stats.matched==0)
+    assert(counts.DRUID==1 and not counts.MAGE and counts.DAMAGER==1 and not counts.TANK)
     print("PASS player ordering, duplicates, pinned exception, class and role counts")
 end
 
@@ -85,6 +87,7 @@ end
 local methods={}
 function methods:SetValue(v) self.value=v; if self.OnValueChanged then self:OnValueChanged(v) end end
 function methods:IsMouseOver() return self.over end
+function methods:SetClipsChildren(v) self.clipsChildren=v end
 function methods:SetScale(v) self.scale=v end
 function methods:GetScale() return self.scale or 1 end
 function methods:GetAlpha() return self.alpha or 1 end
@@ -97,9 +100,12 @@ for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStr
     SetOrientation SetMinMaxValues SetValueStep SetObeyStepOnDrag SetThumbTexture SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
     SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag
     SetAutoFocus SetMaxLetters ClearFocus SetNormalTexture SetHighlightTexture SetScrollChild
-    RegisterEvent AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
+    RegisterEvent UnregisterEvent AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
     methods[word]=function() end
 end
+function methods:SetPropagateKeyboardInput(value) self.propagate=value end
+function methods:EnableMouse(enabled) self.mouseEnabled=enabled end
+function methods:SetTextColor(r,g,b) self.textColor=table.concat({r,g,b},",") end
 function methods:SetText(v) self.text=v; if self.OnTextChanged then self:OnTextChanged() end end
 function methods:GetText() return self.text end
 function methods:SetScript(k,f) self[k]=f end
@@ -151,10 +157,16 @@ end
 function methods:CreateLine() return CreateFrame("Line",nil,self) end
 function methods:CreateTexture() return CreateFrame("Texture",nil,self) end
 function methods:CreateFontString() return CreateFrame("Font",nil,self) end
-UISpecialFrames,SlashCmdList,RAID_CLASS_COLORS,LOCALIZED_CLASS_NAMES_MALE={},{},{},{MAGE="法师"}
+UISpecialFrames,SlashCmdList,RAID_CLASS_COLORS,LOCALIZED_CLASS_NAMES_MALE={},{},{},{MAGE="法师",DRUID="德鲁伊",PRIEST="牧师"}
 Minimap,UIParent,GameTooltip=CreateFrame(),CreateFrame(),CreateFrame()
 UIParent:SetSize(1440,900)
-C_AddOns={GetAddOnMetadata=function() return "test-version" end}
+RAID_CLASS_COLORS.MAGE={colorStr="ff69ccf0"}
+RAID_CLASS_COLORS.DRUID={colorStr="ffff7d0a"}
+RAID_CLASS_COLORS.PRIEST={colorStr="ffffffff"}
+C_AddOns={GetAddOnMetadata=function(name, field)
+    assert(name=="RallyCall" and field=="Version")
+    return "test-version"
+end}
 CLASS_ICON_TCOORDS={DRUID={.75,1,0,.25}}
 local active
 function IsInGroup() return active~=nil end
@@ -172,8 +184,9 @@ local result=812
 local info={leaderName="大橘-一区",numMembers=4,partyGUID="team1",age=41,comment="来T，任务",isDelisted=false}
 C_LFGList={
     GetAvailableActivities=function(cat) return cat==2 and {812,797,800} or {838} end,
-    GetActivityInfoTable=function(id) return {categoryID=id==838 and 114 or 2,fullName=id==812 and "黑石塔下层" or "副本"..id,
-        maxNumPlayers=id==838 and 40 or 5,minLevelSuggestion=10,maxLevelSuggestion=id==800 and 30 or 60} end,
+    GetActivityInfoTable=function(id) return {categoryID=id==838 and 114 or 2,
+        mapID=123,difficultyID=9,redirectedDifficultyID=9,fullName=id==812 and "黑石塔下层" or "副本"..id,
+        maxNumPlayers=id==838 and 40 or 5,minLevelSuggestion=id==838 and 60 or 10,maxLevelSuggestion=id==800 and 30 or 60} end,
     Search=function(cat,_,_,_,_,_,ids)
         assert(#ids==1)
         requests[#requests+1]=ids[1]
@@ -209,6 +222,9 @@ local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
 local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
 fire("PLAYER_LOGIN")
+assert(not R.auto and R.db.delay==30)
+R.setAutoRefresh(15)
+assert(R.db.delay==30)
 RallyCall_Toggle()
 assert(#requests==0 and R.panel:IsShown() and R.sortMode=="latest" and not hasText("显示单人"))
 checkArtwork()
@@ -221,7 +237,7 @@ for _,w in ipairs(frames) do
 end
 assert(logoSizes[18] and logoSizes[24], "title and minimap must use the same logo")
 local selector
-for _,w in ipairs(frames) do if w.chevron then selector=w end end
+for _,w in ipairs(frames) do if w.chevron and w.w==244 then selector=w end end
 local arrow,clear=selector.chevron,selector.clearBtn
 local function checkSelector(direction)
     assert(arrow._direction==direction)
@@ -234,34 +250,195 @@ local function checkSelector(direction)
 end
 checkSelector("down")
 assert(not clear:IsShown())
-selector:OnClick()
-checkSelector("up")
+do
+    local start,art,recent
+    for _,w in ipairs(frames) do
+        if w.caption and w.caption.text=="选择活动" and w.w==126 then start=w end
+        if w.texture and w.texture:find("RallyValley.blp",1,true) then art=w end
+        if w.text=="最近查看" then recent=w.parent end
+    end
+    assert(art.parent:IsShown() and art:GetAlpha()==.5 and hasText("寻找同行的队伍"))
+    assert(not recent:IsShown() and #requests==0)
+    start:OnClick()
+end
 local menu
 for _,w in ipairs(frames) do
     assert(w.kind~="EditBox")
-    if w.OnShow and w~=R.panel and w:GetAlpha()==0 then menu=w end
+    if w.SetItemsEnabled and w:IsOpen() then menu=w end
 end
 assert(menu)
 local startY=menu.point[5]
+local downY=arrow._lines[1].line.startPoint[4]
+local function checkProgress()
+    local alpha=menu:GetAlpha()
+    local line=arrow._lines[1].line
+    assert(math.abs(menu.point[5] - (startY - 4*alpha)) < 0.0001)
+    assert(math.abs(line.startPoint[4] - (1-2*alpha)*downY) < 0.0001)
+end
+local allocated=#frames
 animate(0.06)
 assert(menu:GetAlpha()>0 and menu:GetAlpha()<1)
+checkProgress()
 R.dismiss()
+local opening=menu:GetAlpha()
+animate(0.02)
+assert(not menu:IsOpen() and menu:GetAlpha()>0 and menu:GetAlpha()<opening)
+checkProgress()
+local closing=menu:GetAlpha()
+R.menu()
+assert(menu:GetAlpha()==closing)
+animate(0.2)
+checkSelector("up")
+assert(menu:GetAlpha()==1 and menu.point[5]==startY-4)
+R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+animate(0.07)
+checkProgress()
+assert(menu:GetAlpha()>0 and menu:GetAlpha()<1)
+animate(0.08)
+assert(not menu:IsShown() and not menu.OnUpdate)
 checkSelector("down")
-local allocated=#frames
 R.menu()
 animate(0.2)
-assert(menu:GetAlpha()==1 and menu.point[5]==startY-4)
 assert(#frames==allocated, "reopening the same menu must reuse its controls")
 local catalog=R.catalog()
 assert(#catalog==3)
 local a,b,c=catalog[2],catalog[1],catalog[3]
 assert(a.id==812 and c.id==838)
+assert(a.suggestedMin==10 and a.suggestedMax==60 and c.suggestedMin==60 and c.suggestedMax==60)
+do
+    local getInfo = C_LFGList.GetActivityInfoTable
+    C_LFGList.GetActivityInfoTable=function(id)
+        local item=getInfo(id)
+        if id==812 then item.maxLevelSuggestion=nil end
+        return item
+    end
+    assert(not R.catalog()[2].suggestedMin)
+    C_LFGList.GetActivityInfoTable=getInfo
+    local function item(label)
+        for _,w in ipairs(frames) do
+            if w.caption and w.caption.text==label and w.levelLabel then return w end
+        end
+        error(label)
+    end
+    local row=item("副本797")
+    assert(row.levelLabel.text=="(10-60)" and row.levelLabel.align=="RIGHT")
+    local function category(name)
+        for _,w in ipairs(frames) do
+            if w.caption and w.caption.text==name and w._variant=="menuItem" then return w:OnClick() end
+        end
+        error(name)
+    end
+    local locked, extended, killed, total, difficulty, map = false, false, 1, 13, 9, 123
+    local requestsForLocks=0
+    function RequestRaidInfo() requestsForLocks=requestsForLocks+1 end
+    function GetNumSavedInstances() return 1 end
+    function GetSavedInstanceInfo()
+        return "海加尔峰", 77, 0, difficulty, locked, extended, 0, true, 20, "20人", total, killed, false, map
+    end
+    C_RaidLocks={GetRedirectedDifficultyID=function(_,id) return id==10 and 9 or id end}
+    category("团队副本")
+    assert(requestsForLocks==1 and item("副本838")==row and row.levelLabel.text=="(60)")
+    local pane, count = menu.details, row.progress
+    function GetSavedInstanceEncounterInfo(index, i)
+        assert(index==1)
+        return "首领"..i, 0, i==5
+    end
+    row:OnEnter()
+    assert(not count:IsShown() and not pane:IsShown(), "expired unknown raid must not warn")
+    local function update(expected)
+        menu:OnEvent("UPDATE_INSTANCE_INFO")
+        assert(count:IsShown()==expected and pane:IsShown()==expected)
+    end
+    locked=true
+    update(true)
+    assert(count.text=="1/13" and count.align=="RIGHT" and not row.lockBadge)
+    assert(pane.point[1]=="TOPLEFT" and pane.point[2]==menu and pane.point[3]=="TOPRIGHT")
+    assert(pane.point[4]==-1 and pane.point[5]==0 and pane:GetWidth()==256 and pane:GetHeight()==357)
+    assert(pane.idLabel.text=="副本 ID　77" and pane.count.text==count.text)
+    assert(pane.rows[5].status.text=="已击杀" and pane.rows[1].status.text=="可击杀")
+    assert(row:GetHeight()==28 and row.levelLabel.text=="(60)")
+    local defeated = table.concat({232/255,60/255,55/255}, ",")
+    assert(pane.rows[5].status.textColor==defeated and pane.rows[5].dot.bg.fill==defeated..",1")
+    local available = table.concat({62/255,220/255,71/255}, ",")
+    assert(pane.rows[1].status.textColor==available and pane.rows[1].dot.bg.fill==available..",1")
+    local partialColor=count.textColor
+    locked=false
+    update(false)
+    extended,killed=true,13
+    update(true)
+    assert(count.text=="13/13" and pane.rows[13].status.text=="已击杀")
+    assert(count.textColor~=partialColor and row._enabled)
+    local r,g,b=R.DS.rgba("success")
+    assert(count.textColor==table.concat({r,g,b},","))
+    killed=0
+    update(true)
+    assert(count.text=="0/13" and not pane.idLabel:IsShown() and pane:GetHeight()==337)
+    killed,difficulty=1,8
+    update(false)
+    difficulty=10
+    update(true)
+    map=456
+    update(false)
+    map=123
+    update(true)
+    local raid=row.activity
+    raid.mapID,raid.difficultyID=2981,242
+    map,difficulty,extended=2981,242,false
+    update(true)
+    assert(count.text=="0/13" and pane.rows[5].status.text=="可击杀")
+    assert(pane.rows[13].name.text=="荒野之王" and not pane.idLabel:IsShown())
+    GetSavedInstanceEncounterInfo=nil
+    locked=true
+    update(true)
+    assert(pane.rows[1].status.text=="未知")
+    C_RaidLocks.IsEncounterComplete=function(m,id,d) return m==2981 and d==242 and id==3349 end
+    update(true)
+    assert(pane.rows[13].status.text=="已击杀" and pane.rows[1].status.text=="可击杀")
+    total=14
+    update(true)
+    assert(count.text=="1/14" and pane.rows[1].name.text=="首领明细暂不可用")
+    total=16
+    GetSavedInstanceEncounterInfo=function(_,i) return "首领"..i, 0, i==15 end
+    update(true)
+    assert(pane:GetHeight()==384 and pane.body.track:IsShown())
+    GetSavedInstanceEncounterInfo=nil
+    GetNumSavedInstances=function() return 0 end
+    for _,case in ipairs({{249,9,1},{249,186,1},{2981,242,13},{3052,243,9}}) do
+        raid.mapID,raid.difficultyID=case[1],case[2]
+        update(true)
+        assert(count.text=="0/"..case[3] and pane:GetHeight()==51+case[3]*22)
+        assert(not pane.rows[case[3]+1]:IsShown() and not pane.body.track:IsShown())
+    end
+    raid.difficultyID=999
+    update(false)
+    raid.difficultyID=243
+    update(true)
+    row:OnLeave()
+    pane.over=true
+    pane:OnUpdate()
+    assert(pane:IsShown() and pane.owner==row)
+    pane.over=false
+    pane:OnUpdate()
+    assert(not pane:IsShown() and not pane.owner)
+    row:OnEnter()
+    GetNumSavedInstances=function() error("unavailable") end
+    update(false)
+    row:OnLeave()
+    category("地下城")
+    assert(not count:IsShown() and not row.lock and not pane:IsShown())
+    menu:OnEvent("UPDATE_INSTANCE_INFO")
+    assert(not count:IsShown() and requestsForLocks==1)
+    RequestRaidInfo,GetNumSavedInstances,GetSavedInstanceInfo,C_RaidLocks=nil,nil,nil,nil
+    print("PASS raid lock expiry, active and extended kills, difficulty matching, live tooltip and pooled rows")
+end
 R.select(a); R.select(b); R.select(c)
+assert(table.concat(R.db.recentActivities,",")=="838,797,812")
 assert(clear:IsShown())
+animate(0.2)
 checkSelector("down")
-assert(#requests==1)
+assert(#requests==3 and requests[3]==838)
 fire(done);advance(0)
-assert(#requests==2 and requests[2]==838 and #R.rows==0)
+assert(#requests==3 and R.searchStart and #R.rows==0)
 result=838;fire(done)
 assert(#R.rows==1 and R.rows[1].activity.raid and #R.rows[1].members==4)
 R.request();fire("LFG_LIST_SEARCH_FAILED","throttled")
@@ -288,6 +465,11 @@ end
 assert(R.panel:GetWidth()==940 and hasText("团队"))
 local summary=findWidget(function(w) return w.text=="总共 1 条" end)
 local order=findWidget(function(w) return w.text=="人数多优先" end)
+do
+    local version=findWidget(function(w) return w.text=="vtest-version" end)
+    assert(version.parent==summary.parent and version.point[2]+version.w==924)
+    assert(order.point[2]+order.w+24==version.point[2] and version.fontSize<order.fontSize)
+end
 local sort=findWidget(function(w) return w.caption and w.caption.text=="人数" end)
 assert(sort.down:IsShown() and not sort.up:IsShown() and sort.down:GetWidth()==7)
 sort:OnEnter()
@@ -384,7 +566,15 @@ do
     end
     local before=#requests
     local tank,heal,reset=button("无坦克"),button("有治疗"),button("重置")
-    assert(hasText("队伍筛选") and not reset:IsShown())
+    local controls=tank.parent.parent
+    assert(not hasText("队伍筛选") and not reset:IsShown() and controls:IsShown())
+    assert(controls.parent.h==38 and controls.point[2]==272)
+    R.selected=nil
+    R.draw(true)
+    assert(not controls:IsShown() and not teamHeader:IsShown())
+    R.selected=a
+    R.draw(true)
+    assert(controls:IsShown())
     local t,h=tank:GetParent().thumb,heal:GetParent().thumb
     local checked=0
     for _,b in ipairs(frames) do
@@ -431,6 +621,7 @@ do
     R.pin=pin
     R.selected,R.rows=c,{raid}
     R.draw()
+    assert(not controls:IsShown() and not reset:IsShown())
     assert(owner.row==raid and not clear:GetParent():IsShown() and not teamHeader:IsShown())
     R.selected,R.rows=a,{first}
     R.draw()
@@ -527,7 +718,7 @@ do
     local view=owner:GetParent():GetParent()
     local height=owner:GetHeight()
     local visible=view:GetHeight()/height
-    assert(visible==11 and R.panel:GetHeight()==604)
+    assert(height==39 and visible==12 and R.panel:GetHeight()==604)
     assert(action:GetHeight()==24 and -action.point[3]*2+action:GetHeight()==height)
     assert(owner.note:GetHeight()>=34 and owner.note:GetHeight()-2*owner.note.point[3]==height)
     local saved=R.rows
@@ -602,7 +793,9 @@ local beforeDraw=#frames
 R.draw(); R.draw()
 assert(#frames==beforeDraw,"redraw must reuse row icons")
 print("PASS six columns, typography, independent dimming and motion, reorder and independent whisper")
-R.toggleAuto(); local n=#requests
+R.setAutoRefresh(30); local n=#requests
+advance(15);assert(#requests==n)
+R.setAutoRefresh(30) -- clicking the selected interval must not postpone refresh
 advance(15);assert(#requests==n+1);fire(done);assert(R.contacted(R.rows[1]))
 RallyCall_Toggle();advance(50);assert(#requests==n+1)
 RallyCall_Toggle()
@@ -640,10 +833,78 @@ R.request();fire(done)
 local partial=R.rows[1] and R.rows[1].comment==info.comment
 print("partial result",partial,R.message)
 assert(slow and partial)
+do
+    local badge=findWidget(function(w) return w.label and type(w.label)=="table" and w.label.text==R.message and w.SetStatus end)
+    assert(badge.parent==summary.parent and badge:IsShown())
+    assert(summary.point[2]+summary.w<=badge.point[2] and badge.point[2]+badge.w<=order.point[2])
+end
 C_LFGList.GetSearchResultInfo=getInfo
 C_LFGList.GetSearchResults=getResults
 advance(0.5)
 assert(R.message=="" and #R.rows==1)
+do
+    for _,outcome in ipairs({"success","failure","timeout","empty"}) do
+        for _,reselect in ipairs({false,true}) do
+            local sent=#requests
+            R.request()
+            advance(9)
+            animate(.1)
+            assert(refresh.caption.text=="搜索中 9秒" and spin.OnUpdate)
+            clear:OnClick()
+            assert(not R.selected and not R.nextRefresh and not R.searchStart)
+            assert(refresh.caption.text=="刷新" and not spin.OnUpdate and spin.mask.rotation==0)
+            if reselect then
+                R.select(b); R.select(c); R.request()
+                assert(#requests==sent+3 and requests[sent+2]==b.id and requests[sent+3]==c.id)
+                assert(R.searchStart==now and refresh.caption.text=="搜索中")
+            end
+            if outcome=="success" then fire(done)
+            elseif outcome=="failure" then fire("LFG_LIST_SEARCH_FAILED")
+            elseif outcome=="empty" then
+                C_LFGList.GetSearchResults=function() return 0,{} end
+                fire(done)
+                C_LFGList.GetSearchResults=getResults
+            else advance(21) end
+            assert(#R.rows==0 and not R.updated and R.auto and R.message=="")
+            if reselect then
+                assert(R.searchStart)
+                if outcome=="empty" or outcome=="failure" then
+                    advance(2)
+                    assert(not R.searchStart and R.auto)
+                    if outcome=="empty" then assert(R.updated==now) else assert(R.message:find("失败")) end
+                end
+                result=c.id
+                fire(done)
+                assert(R.rows[1].activity.id==c.id and not R.searchStart and R.message=="")
+            else
+                assert(#requests==sent+1 and not R.nextRefresh and not R.searchStart)
+            end
+            result=a.id
+            R.select(a)
+            fire(done)
+            animate(.5)
+        end
+    end
+    -- Replay the observed 92 A-only, 68 B-only and 10 shared listings.
+    local ids={}
+    for i=1,170 do ids[i]=i end
+    C_LFGList.GetSearchResults=function() return #ids,ids end
+    C_LFGList.GetSearchResultInfo=function(id)
+        return {partyGUID="team"..id,numMembers=3,activityIDs=id<=92 and {c.id}
+            or id<=160 and {b.id} or {c.id,b.id}}
+    end
+    R.select(c); advance(.159); R.select(b)
+    fire("LFG_LIST_SEARCH_FAILED")
+    fire(done)
+    assert(#R.rows==78 and R.message=="" and not R.searchStart)
+    advance(2)
+    assert(#R.rows==78 and R.auto and R.message=="")
+    for _,row in ipairs(R.rows) do assert(row.id>92 and row.activity.id==b.id) end
+    C_LFGList.GetSearchResults=getResults
+    C_LFGList.GetSearchResultInfo=getInfo
+    R.select(a); fire(done); animate(.5)
+    print("PASS immediate switch, clear, stale events, late recovery and mixed activity IDs")
+end
 local stamp=R.updated
 R.request(); advance(29)
 assert(R.searchStart and R.updated==stamp)
@@ -668,12 +929,12 @@ assert(R.searchStart and #R.rows==1)
 C_LFGList.GetSearchResultInfo=getInfo
 advance(0.5)
 assert(not R.searchStart and R.updated==now and #requests==before+2)
-R.toggleAuto()
+R.setAutoRefresh(30)
 R.request()
 local sent=#requests
 advance(18);fire(done);advance(1)
 assert(R.auto and #requests==sent)
-R.toggleAuto()
+R.setAutoRefresh(0)
 for _,widget in ipairs(frames) do
     if widget.text then
         for _,glyph in ipairs({"↕","▾","✓"}) do
@@ -766,11 +1027,11 @@ do
     C_LFGList.GetSearchResults=function() return 0,{} end
     update()
     assert(owner.row.delisted and owner.row.key=="reading")
-    R.toggleAuto();advance(15)
+    R.setAutoRefresh(30);advance(30)
     assert(R.searchStart and owner.row.delisted)
     fire(done)
     assert(#R.rows==0 and not owner.row)
-    R.toggleAuto()
+    R.setAutoRefresh(0)
     C_LFGList.GetSearchResults=getResults
     C_LFGList.GetSearchResultInfo=getInfo
     print("PASS delisting holds position through live updates and failure until manual or auto refresh")
@@ -781,10 +1042,10 @@ active.comment="自己的活动"
 assert(#R.catalog()==4 and R.pin(a,R.rows).activity.id==800)
 R.draw()
 R.select(nil)
-assert(#R.rows==0 and R.selected==nil and summary.text=="总共 0 条") -- single-player entries belong to the player view
+assert(#R.rows==0 and R.selected==nil and summary.text=="未选择活动") -- single-player entries belong to the player view
 active=nil
 R.draw()
-assert(summary.text=="总共 0 条")
+assert(summary.text=="未选择活动")
 print("PASS login, level filter, latest selection, refresh, whisper, pin, close and timeout")
 
 -- RALLYCALL-4: exercise the actual UI callbacks rather than just the catalog.
@@ -796,24 +1057,59 @@ do
     local function button(label)
         return find(function(w) return w.text==label and w.parent.kind=="Button" end).parent
     end
-    local gear=find(function(w) return w._kind=="gear" end).parent
-    local drawer=button("重置界面位置").parent
+    local gear=find(function(w) return w._kind=="gearSix" end).parent
+    local close=find(function(w) return w._kind=="xRegular" end).parent
+    assert(gear.icon.mask.texture==R.DS.media.gearSix and gear.icon:GetWidth()==14)
+    assert(close.icon.mask.texture==R.DS.media.xRegular and close.icon:GetWidth()==14)
+    assert(gear.parent==close.parent and gear:GetWidth()==24 and close:GetWidth()==24)
+    assert(gear:GetHeight()==24 and close:GetHeight()==24 and close.OnClick)
+    assert(close.point[2] - gear.point[2] == 24 + R.DS.space.lg)
+    assert(gear.point[2] - R.recruitButton.point[2] == 100 + 2*R.DS.space.lg)
+    assert(R.recruitButton._variant=="primary" and R.recruitButton.icon._kind=="plus")
+    assert(R.recruitButton.icon.mask.texture==R.DS.media.plus and R.recruitButton.icon:GetWidth()==14)
+    assert(refresh._variant=="secondary")
+    local positionReset=button("重置界面位置")
+    local drawer=positionReset.parent
+    assert(positionReset.icon._kind=="refresh" and positionReset.icon.w==14 and positionReset.h==24)
+    local left=positionReset.icon.point[4]
+    local right=positionReset.w-positionReset.caption.point[4]-positionReset.caption:GetStringWidth()
+    assert(left>=5 and math.abs(left-right)<=1 and positionReset.caption.point[4]==left+19)
     local mini=find(function(w) return w.name=="RallyCallMinimap" end)
     assert(button("查找玩家").OnClick and button("创建队伍").OnClick)
+    do
+        local groups, players = button("查找队伍"), button("查找玩家")
+        assert(groups.icon.mask.texture == R.DS.media.usersThree and players.icon.mask.texture == R.DS.media.user)
+        assert(groups:GetWidth() == 94 and players:GetWidth() == 94)
+        assert(groups.underline:IsShown() and not players.underline:IsShown())
+        assert(groups.icon:GetWidth() == 14 and players.icon:GetWidth() == 14)
+    end
+    gear:OnEnter()
+    assert(gear._hovered and not tip:IsOwned(gear) and not tip:IsShown())
+    close:OnEnter()
+    assert(gear.bg.fill == close.bg.fill and gear:GetWidth()==gear:GetHeight() and close:GetWidth()==close:GetHeight())
+    close:OnLeave()
+    gear:OnLeave()
     gear:OnClick()
     assert(drawer:IsShown() and hasText("test-version"))
+    local shade=drawer.parent
+    assert(shade:IsShown() and shade.mouseEnabled and shade:GetFrameStrata()=="FULLSCREEN_DIALOG")
+    assert(shade.parent==gear.parent.parent and shade.point[2]==0 and shade.point[3]==-gear.parent.h)
+    assert(shade.w==shade.parent.w and shade.h+gear.parent.h==shade.parent.h)
+    assert(shade:GetAlpha()==0 and drawer.point[4]==shade.w-drawer.w+18)
+    animate(.2)
+    assert(shade:GetAlpha()==1 and drawer.point[4]==shade.w-drawer.w and drawer.point[5]==0)
     -- Simulate a collector that re-parents icons and tracks only explicit Show/Hide calls.
     local calls={}
     mini.SetShown=function() error("collector cannot observe SetShown") end
     mini.Show=function(self) calls[#calls+1]="show"; methods.Show(self) end
     mini.Hide=function(self) calls[#calls+1]="hide"; methods.Hide(self) end
-    button("显示小地图按钮"):OnClick()
+    button("小地图按钮"):OnClick()
     assert(not mini:IsShown() and R.db.showMinimap==false)
-    button("显示小地图按钮"):OnClick()
+    button("小地图按钮"):OnClick()
     assert(mini:IsShown() and table.concat(calls,",")=="hide,show")
     local anchor=mini.point
     mini.parent=CreateFrame("Frame")
-    button("锁定窗口位置"):OnClick()
+    button("锁定位置"):OnClick()
     assert(R.db.locked)
     R.db.x,R.db.y,R.db.angle=42,25,1
     button("重置界面位置"):OnClick()
@@ -822,38 +1118,218 @@ do
     mini.parent=Minimap
     button("重置界面位置"):OnClick()
     assert(mini.point~=anchor and mini.point[2]==Minimap)
-    button("60 秒"):OnClick()
-    assert(R.db.delay==60)
-    for _,w in ipairs(frames) do
-        if w.kind=="Slider" then w:SetValue(w.value==100 and 110 or 40) end
+    do
+        local off,short,long=button("关闭"),button("30 秒"),button("60 秒")
+        assert(off.parent.parent==drawer and off.parent.selected==1 and not hasText("15 秒"))
+        assert(button("小地图按钮").point[3]==button("锁定位置").point[3])
+        long:OnClick()
+        assert(R.auto and R.db.auto and R.db.delay==60 and long.parent.selected==3)
+        short:OnClick()
+        assert(R.auto and R.db.delay==30 and short.parent.selected==2)
+        off:OnClick()
+        assert(not R.db.auto and not R.nextRefresh and off.parent.selected==1)
+        local about=button("关于与帮助")
+        local scene=find(function(w) return w.texture and w.texture:find("RallyValley.blp",1,true) and w.parent.parent==drawer end).parent
+        local details=find(function(w) return w.text=="github.com/SoaringLabs/RallyCall" end).parent
+        assert(scene:IsShown() and not details:IsShown() and about.parent.h==48)
+        about:OnClick()
+        animate(.06)
+        local mid=about.parent.h
+        assert(mid>48 and mid<160 and about.parent.clipsChildren and about.parent.point[1]=="BOTTOMLEFT")
+        assert(details:GetAlpha()>0 and details:GetAlpha()<1 and scene:GetAlpha()+details:GetAlpha()==1)
+        about:OnClick()
+        assert(about.parent.h==mid)
+        animate(.02)
+        assert(about.parent.h<mid and about.parent.h>48)
+        about:OnClick()
+        animate(.2)
+        assert(not scene:IsShown() and details:IsShown() and about.parent.h==160 and about.arrow._direction=="down")
+        about:OnClick()
+        animate(.06)
+        assert(about.parent.h>48 and about.parent.h<160)
+        animate(.12)
+        assert(scene:IsShown() and not details:IsShown() and about.arrow._direction=="up" and not drawer.OnUpdate)
+        about:OnClick()
+        animate(.05)
+        gear:OnClick()
+        animate(.2)
+        assert(about.parent.h==160 and not drawer.OnUpdate)
+        gear:OnClick()
+        about:OnClick()
+        animate(.2)
     end
+    local sliders={}
+    for _,w in ipairs(frames) do
+        if w.kind=="Slider" and w.parent==drawer then sliders[#sliders+1]=w end
+    end
+    local scaleLabel=find(function(w) return w.parent==drawer and w.text=="100%" end)
+    local alphaLabel=find(function(w) return w.parent==drawer and w.text=="2%" end)
+    for i,label in ipairs({scaleLabel,alphaLabel}) do
+        assert(label.align=="RIGHT" and label.point[2]+label.w==sliders[i].point[2]+sliders[i].w)
+    end
+    sliders[1]:SetValue(110)
+    local alpha = sliders[2]
+    alpha:OnMouseDown("LeftButton")
+    animate(.04)
+    assert(shade.bg:GetAlpha()>0 and shade.bg:GetAlpha()<1)
+    alpha:SetValue(40)
+    animate(.2)
+    assert(shade.bg:GetAlpha()==0 and shade:GetAlpha()==1 and shade.mouseEnabled and drawer:IsShown())
+    alpha:OnEvent("GLOBAL_MOUSE_UP","LeftButton")
+    animate(.2)
+    assert(shade.bg:GetAlpha()==1)
+    alpha:OnMouseDown("LeftButton")
+    animate(.04)
+    alpha:OnMouseUp("LeftButton")
+    animate(.2)
+    assert(shade.bg:GetAlpha()==1)
+    alpha:OnMouseDown("LeftButton")
+    animate(.2)
+    gear:OnClick()
+    animate(.2)
+    gear:OnClick()
+    animate(.2)
+    assert(drawer:IsShown() and shade.bg:GetAlpha()==1)
+    assert(scaleLabel.text=="110%" and alphaLabel.text=="40%")
     assert(R.panel.scale==1.1 and R.db.transparency==40)
+    do
+        local resets={}
+        for _,w in ipairs(frames) do
+            if w.parent==drawer and w._iconOnly and w.icon and w.icon._kind=="refresh" then resets[#resets+1]=w end
+        end
+        assert(#resets==2 and resets[1]:IsShown() and resets[2]:IsShown())
+        resets[1]:OnClick()
+        assert(not resets[1]:IsShown() and R.db.scale==100 and R.db.transparency==40)
+        resets[2]:OnClick()
+        assert(not resets[2]:IsShown() and R.db.transparency==2)
+    end
+    -- Keep distinct non-default values for the reload assertions below.
+    sliders[1]:SetValue(110)
+    sliders[2]:SetValue(40)
+    gear:OnClick()
+    animate(.06)
+    local partial = shade:GetAlpha()
+    assert(partial>0 and partial<1 and drawer:IsShown())
+    assert(drawer.point[4]>shade.w-drawer.w and drawer.point[4]<shade.w-drawer.w+18)
+    gear:OnClick()
+    assert(shade:GetAlpha()==partial)
+    animate(.2)
+    assert(shade:GetAlpha()==1 and drawer:IsShown() and not shade.OnUpdate)
     drawer.over=true
     R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
     assert(drawer:IsShown())
     drawer.over=false
     R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
-    assert(not drawer:IsShown())
+    assert(drawer:IsShown() and shade:IsShown())
+    animate(.2)
+    assert(not drawer:IsShown() and not shade:IsShown() and not shade.OnUpdate)
+    gear:OnClick()
+    animate(.2)
+    local dismiss=find(function(w) return w.parent and w.parent.parent==drawer and w.icon and w.icon._kind=="xRegular" end)
+    dismiss:OnClick()
+    animate(.06)
+    assert(shade:GetAlpha()>0 and shade:GetAlpha()<1)
+    R.dismiss()
+    assert(not drawer:IsShown() and not shade:IsShown() and not shade.OnUpdate)
     button("人数"):OnClick()
     assert(R.db.sortMode==R.sortMode)
-    button("自动刷新"):OnClick()
-    assert(R.db.auto and not R.nextRefresh)
+    gear:OnClick()
+    button("60 秒"):OnClick()
+    assert(R.db.auto and R.db.delay==60 and not R.nextRefresh)
+    assert(button("60 秒").parent.selected==3)
+    gear:OnClick()
+    assert(not shade:IsShown() and not drawer:IsShown())
     local before=#requests
     local categories={[116]="任务和地图",[118]="战场",[120]="自定义"}
     C_LFGList.GetAvailableActivities=function(cat) return categories[cat] and {cat+1000} or {} end
     C_LFGList.GetActivityInfoTable=function(id)
-        return {categoryID=id-1000, fullName="目标"..id, maxNumPlayers=0}
+        return {categoryID=id-1000, fullName="目标"..id, maxNumPlayers=0,
+            minLevelSuggestion=id==1118 and 51 or nil, maxLevelSuggestion=id==1118 and 60 or nil}
     end
     C_LFGList.Search=function(cat,_,_,_,_,_,ids)
         assert(#ids==1 and cat==ids[1]-1000)
         requests[#requests+1]=ids[1]
     end
+    do
+        selector:OnClick()
+        local first, last = button("地下城"), button("自定义")
+        first:OnClick()
+        assert(first.accentBar:IsShown() and not last.accentBar:IsShown())
+        last:OnClick()
+        assert(last.accentBar:IsShown() and not first.accentBar:IsShown())
+        selector:OnClick()
+        assert(not menu:IsShown())
+    end
+    do
+        local api=C_LFGList
+        local oldList,oldInfo,oldSelected=api.GetAvailableActivities,api.GetActivityInfoTable,R.selected
+        api.GetAvailableActivities=function(cat)
+            if cat==116 then return {11,10,9,8,7,6,5,4,3,2,1} end
+            return {}
+        end
+        api.GetActivityGroupInfo=function(id)
+            if id==296 then return "卡利姆多",1 end
+            return "东部王国",2
+        end
+        api.GetActivityInfoTable=function(id)
+            return {categoryID=116,fullName="地图"..id,groupFinderActivityGroupID=id<=6 and 296 or 295,
+                minLevelSuggestion=55-id,maxLevelSuggestion=id==2 and 63 or 60}
+        end
+        R.selected={id=11,category=116}
+        selector:OnClick()
+        animate(.2)
+        local west,east=button("卡利姆多"),button("东部王国")
+        local view=west.parent.parent
+        assert(not west.count and not east.count and west:GetHeight()==24)
+        assert(west.point[3]==0 and east.point[3]==-201 and view:GetVerticalScroll()==29)
+        assert(button("地图2").point[3]==-24 and button("地图2").levelLabel.text=="(53-63)")
+        assert(button("地图2").caption.point[2]==26 and button("地图11").accentBar:IsShown())
+        east:OnClick()
+        assert(east.dot:IsShown() and east.folded and not button("地图11"):IsShown())
+        west:OnClick()
+        assert(west.folded and not west.dot:IsShown() and menu:GetHeight()==148)
+        assert(#requests==before and menu:IsOpen())
+        selector:OnClick()
+        animate(.2)
+        selector:OnClick()
+        animate(.2)
+        assert(west.folded and not east.folded and not east.dot:IsShown())
+        assert(button("地图11"):IsShown() and button("地图11").accentBar:IsShown())
+        button("战场"):OnClick()
+        assert(not west:IsShown() and not east:IsShown())
+        button("任务和地图"):OnClick()
+        assert(west.folded and east:IsShown())
+        west:OnClick()
+        selector:OnClick()
+        animate(.2)
+        api.GetActivityGroupInfo=nil
+        selector:OnClick()
+        assert(not west:IsShown() and button("地图2").caption.point[2]==12)
+        selector:OnClick()
+        animate(.2)
+        api.GetAvailableActivities,api.GetActivityInfoTable,R.selected=oldList,oldInfo,oldSelected
+        print("PASS map group ordering, level ranges, collapse, selected map reveal and ungrouped fallback")
+    end
     for _,cat in ipairs({116,118,120}) do
         selector:OnClick()
-        button(categories[cat]):OnClick()
+        local category = button(categories[cat])
+        category:OnClick()
+        assert(category.caption.point[2] == 12)
+        assert(category:GetHeight() == 28 and menu:GetHeight() == #R.categories * 28 + 8)
         assert(#requests==before and menu:IsShown())
         result=cat+1000
-        button("目标"..result):OnClick()
+        assert(button("目标"..result):GetHeight() == category:GetHeight())
+        assert(button("目标"..result).levelLabel.text == (cat==118 and "(51-60)" or ""))
+        animate(0.2)
+        local item=button("目标"..result)
+        assert(item.mouseEnabled and category.mouseEnabled)
+        item:OnClick()
+        assert(not item.mouseEnabled and not category.mouseEnabled and not menu:IsOpen())
+        animate(0.05)
+        assert(menu:IsShown() and menu:GetAlpha()<1)
+        checkProgress()
+        animate(0.1)
+        checkSelector("down")
         before=before+1
         assert(not menu:IsShown() and requests[before]==result and not R.selected.max)
         assert(R.nextRefresh==now+60)
@@ -876,27 +1352,42 @@ do
     R.request()
     before=before+1
     fire(done)
+    local activeTint = button("查找队伍").icon.mask.tint
     button("查找玩家"):OnClick()
+    assert(button("查找玩家").underline:IsShown() and not button("查找队伍").underline:IsShown())
+    assert(table.concat(button("查找玩家").icon.mask.tint) == table.concat(activeTint))
+    assert(table.concat(button("查找队伍").icon.mask.tint) ~= table.concat(activeTint))
     local b=button("邀请").parent
+    assert(summary.text=="总共 1 位玩家")
     assert(b.row and b.row.class=="DRUID" and b.number.text=="59")
     assert(b.icons[1]:IsShown() and b.icons[2]:IsShown() and not b.icons[3]:IsShown())
-    assert(b.h==40 and b.action.w==62 and b.invite.w==62 and b.note.point[2]==398)
+    assert(b.parent.parent.h==468 and b.parent.parent.point[3]==-101)
+    assert(b.h==39 and b.action.w==62 and b.invite.w==62 and b.note.point[2]==398)
     local tank=find(function(w) return w.count and w.caption and w.caption.text=="坦克" end)
     local dps=find(function(w) return w.count and w.caption and w.caption.text=="输出" end)
-    local mage=find(function(w) return w.group and w.count and w.point[2]==254 end)
-    local druid=find(function(w) return w.group and w.count and w.point[2]==338 end)
+    local mage=find(function(w) return w.group and w.count and w.caption.text=="|cff69ccf0法师|r" end)
+    local druid=find(function(w) return w.group and w.count and w.caption.text=="|cffff7d0a德鲁伊|r" end)
     local function texture(button)
         return find(function(w) return w.parent==button and w.kind=="Texture" and (w.atlas or w.texture) end)
     end
     assert(mage.parent==druid.parent and tank.parent==dps.parent and mage.parent~=tank.parent)
-    assert(mage.parent.w==9*42+4 and tank.parent.w==3*72+4 and tank.parent.h==24)
-    assert(mage._variant=="segment" and tank._variant=="segment")
-    mage:OnEnter()
+    local pick=button("全部职业")
+    do
+        local dividers={}
+        for _,w in ipairs(frames) do
+            if w.parent==tank.parent and w.kind=="Texture" and w.w==1 and w.point[1]=="BOTTOMLEFT" then
+                dividers[#dividers+1]=w.point[2]
+            end
+        end
+        assert(#dividers==2 and dividers[1]==6 and tank.point[2]-dividers[1]-1==6)
+        assert(dividers[2]-dps.point[2]-dps.w==6 and pick.point[2]-dividers[2]-1==6)
+    end
+    local grid=mage.parent
+    assert(tank.w==86 and tank.h==24 and pick.w==170 and grid.w==324)
+    assert(druid.point[2]==215 and druid.point[3]==-108 and druid.h==32)
+    pick:OnClick()
     animate(.3)
-    assert(mage.highlight:GetAlpha()==1)
-    mage:OnLeave()
-    animate(.3)
-    assert(mage.highlight:GetAlpha()==0)
+    assert(grid:IsOpen() and pick._open and grid.propagate)
     assert(texture(tank).atlas==R.DS.media.roleAtlas.TANK)
     assert(texture(dps).atlas==R.DS.media.roleAtlas.DAMAGER)
     assert(b.icons[1].atlas==texture(tank).atlas and b.icons[2].atlas==R.DS.media.roleAtlas.HEALER)
@@ -904,16 +1395,44 @@ do
     assert(texture(druid).texture==b.portrait.texture and texture(druid).coords[1]==.75)
     assert(texture(mage).texture:find("ClassIcon_MAGE",1,true))
     assert(tank.count.text=="1" and dps.count.text=="0" and druid.count.text=="1")
-    dps:OnClick()
-    assert(not b:IsShown())
+    assert(not dps._enabled and not mage._enabled)
+    do
+        local rows=R.rows
+        local extra=copyRow(b.row)
+        extra.key,extra.class,extra.roles="extra","MAGE",{DAMAGER=1}
+        R.rows={b.row,extra}
+        R.draw(true)
+        assert(mage._enabled and dps._enabled)
+        mage:OnClick()
+        assert(grid:IsOpen() and pick.caption.text=="|cff69ccf0法师|r" and tank.count.text=="0")
+        druid:OnClick()
+        assert(pick.caption.text=="|cff69ccf0法师|r、|cffff7d0a德鲁伊|r" and tank.count.text=="1")
+        local third=copyRow(extra)
+        third.key,third.class="third","PRIEST"
+        R.rows[3]=third
+        R.draw(true)
+        local priest=find(function(w) return w.group and w.caption.text=="|cffffffff牧师|r" end)
+        priest:OnClick()
+        assert(pick.caption.text=="已选 3 个职业" and grid:IsOpen())
+        priest:OnClick()
+        R.rows=rows
+        R.draw(true)
+        assert(mage._enabled and mage.count.text=="0" and mage._state=="active")
+        mage:OnClick()
+        assert(pick.caption.text=="|cffff7d0a德鲁伊|r" and not mage._enabled)
+    end
+    grid:OnKeyDown("ESCAPE")
+    assert(not grid:IsOpen() and not grid.propagate and R.panel:IsShown())
     tank:OnClick()
-    assert(b:IsShown())
-    mage:OnClick()
-    assert(not b:IsShown() and druid.count.text=="1")
-    druid:OnClick()
-    animate(.3)
-    assert(mage.highlight:GetAlpha()==1 and druid.highlight:GetAlpha()==1)
-    assert(tank.highlight:GetAlpha()==1 and dps.highlight:GetAlpha()==1)
+    pick:OnClick()
+    button("清空职业"):OnClick()
+    assert(grid:IsOpen() and pick.caption.text=="全部职业" and tank._state=="active")
+    grid.over=true
+    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    assert(grid:IsOpen())
+    grid.over=false
+    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    assert(not grid:IsOpen())
     assert(b:IsShown() and #requests==before)
     local function press(action)
         action:OnMouseDown("LeftButton")
@@ -966,13 +1485,16 @@ do
     assert(b.row.delisted and b.statusTag:IsShown() and not b.invite:IsShown() and not b.action:IsShown())
     button("查找队伍"):OnClick()
     assert(not b:IsShown() and #requests==before)
+    assert(b.parent.parent.h==468 and b.parent.parent.point[3]==-101)
     button("查找玩家"):OnClick()
     assert(b:IsShown() and tank._state=="active")
     R.select(nil)
+    assert(summary.text=="未选择活动")
     assert(tank._state=="default" and druid._state=="default" and not b:IsShown())
     print("PASS player layout, local multi-select, counts, stale target, invite cooldown, whisper, self and delisting")
     R.panel:Hide()
     assert(not R.nextRefresh and R.db.auto and not R.db.selected)
+    R.db.recentActivities={1116,1118,999999}
     local restored={}
     for line in io.lines(root.."RallyCall.toc") do
         local path=line:match("^([%w_]+%.lua)%s*$")
@@ -984,6 +1506,21 @@ do
     assert(restored.db.delay==60 and restored.auto and restored.sortMode==R.sortMode)
     assert(restored.panel.scale==1.1 and restored.db.locked and restored.db.transparency==40)
     assert(not restored.selected and not restored.nextRefresh and #requests==before)
+    local recent=restored.recentActivities()
+    assert(#recent==2 and recent[1].id==1116 and recent[2].id==1118)
+    local shortcut
+    for _,w in ipairs(frames) do
+        if w.activity==recent[2] and w.caption then shortcut=w end
+    end
+    assert(shortcut:IsShown() and shortcut.parent:IsShown())
+    shortcut:OnClick()
+    assert(#requests==before+1 and requests[#requests]==1118)
+    assert(table.concat(restored.db.recentActivities,",")=="1118,1116,999999")
+    assert(not shortcut.parent.parent.parent:IsShown())
+    restored.select(nil)
+    assert(shortcut.parent.parent.parent:IsShown() and #requests==before+1)
+    restored.panel:Hide()
+    print("PASS empty artwork, shared selector, recent activity persistence, eligibility and quick search")
     print("PASS navigation, three new categories, single search, group-only results and settings")
 end
 
@@ -993,8 +1530,26 @@ do
     local native=CreateFrame("Frame")
     local comment=CreateFrame("ScrollFrame",nil,native)
     local box=CreateFrame("EditBox",nil,comment)
+    function native:SetDirty(value) self.dirty=value end
+    box.OnTextChanged=function(_,userInput)
+        if userInput then native:SetDirty(true) end
+    end
+    local function typeNote(text)
+        box.text=text
+        box:OnTextChanged(true)
+    end
     box.Instructions=CreateFrame("Font",nil,box)
     box.Instructions:SetText("native")
+    box.insets={1,2,3,4}
+    function box:GetTextInsets() return unpack(self.insets) end
+    function box:SetTextInsets(...) self.insets={...} end
+    box.Instructions:SetPoint("TOPLEFT",box,"TOPLEFT",1,-2)
+    function box.Instructions:GetNumPoints() return 1 end
+    function box.Instructions:GetPoint() return unpack(self.point) end
+    function box.Instructions:GetFont() return "native.ttf",16,"OUTLINE" end
+    function box.Instructions:SetFont(face,size,flags)
+        self.face,self.fontSize,self.flags=face,size,flags
+    end
     comment.EditBox=box
     comment:SetFrameStrata("HIGH")
     native.ActivityView={Comment=comment}
@@ -1010,7 +1565,8 @@ do
     local api=C_LFGList
     api.GetAvailableActivities=function(cat) return cat==2 and {812,797} or {} end
     api.GetActivityInfoTable=function(id)
-        return {categoryID=2,fullName="副本"..id,maxNumPlayers=5}
+        return {categoryID=2,fullName="副本"..id,maxNumPlayers=5,
+            minLevelSuggestion=id==812 and 55 or 60,maxLevelSuggestion=id>17 and 60 or nil}
     end
     api.IsPlayerAuthenticatedForLFG=function() return true end
     api.ClearCreationTextFields=function() box.text="" end
@@ -1034,6 +1590,10 @@ do
     active=nil
     R.selected=R.activity(812,"黑石塔下层",2)
     local selected=R.selected
+    typeNote("官方未发布的草稿")
+    R.openRecruit()
+    assert(comment.parent==native and native.dirty and box.text=="官方未发布的草稿")
+    native:SetDirty(false)
     R.recruitButton:OnClick()
     assert(comment.parent~=native and control("坦克")._state=="default")
     local dialog=comment.parent.parent
@@ -1050,16 +1610,32 @@ do
     assert(tank.point[3]==heal.point[3] and heal.point[3]==dps.point[3])
     assert(tank.point[2]+tank.w<heal.point[2] and heal.point[2]+heal.w<dps.point[2])
     assert(dps.point[2]+dps.w==comment.parent.point[2]+comment.parent.w)
-    assert(hasText("已选 1 项    共 2 项"))
+    assert(hasText("已选 1 / 2"))
+    assert(table.concat(box.insets,",")=="8,8,6,6")
+    assert(box.Instructions.point[4]==8 and box.Instructions.point[5]==-6)
+    assert(box.Instructions.fontSize==12 and dialog.w==712 and dialog.h==392)
+    assert(control("关闭").h==24 and control("发布招募").h==24)
+    local first,second=control("副本812"),control("副本797")
+    assert(first.point[3]==second.point[3] and math.abs(first.point[2]-second.point[2])==196)
+    assert(first.levelLabel.text=="(55-60)" and second.levelLabel.text=="(60)")
+    assert(first.levelLabel.align=="RIGHT" and first.levelLabel.fontSize==11)
+    assert(first.caption.w<second.caption.w)
+    assert(first.tick.point[1]=="CENTER" and first.tick:IsShown() and not second.tick:IsShown() and control("清空"):IsShown())
+    click("清空")
+    assert(hasText("已选 0 / 2") and not control("清空"):IsShown() and not control("发布招募")._enabled)
+    click("副本812")
     click("副本797")
-    assert(hasText("已选 2 项    共 2 项"))
+    assert(hasText("已选 2 / 2"))
     click("坦克")
     click("治疗")
+    typeNote("临时输入")
+    assert(native.dirty)
     click("关闭")
     animate(.04)
     local partial=shade:GetAlpha()
     assert(partial>0 and partial<1 and shade:IsShown())
     R.openRecruit()
+    assert(not native.dirty and box.text=="" and comment.parent~=native)
     assert(shade:GetAlpha()==partial)
     animate(.2)
     assert(shade:IsShown() and shade:GetAlpha()==1)
@@ -1068,24 +1644,61 @@ do
     assert(not shade:IsShown() and not shade.OnUpdate)
     assert(comment:GetFrameStrata()=="HIGH")
     assert(comment.parent==native and box.Instructions.text=="native")
+    assert(table.concat(box.insets,",")=="1,2,3,4")
+    assert(box.Instructions.point[4]==1 and box.Instructions.point[5]==-2)
+    assert(box.Instructions.face=="native.ttf" and box.Instructions.fontSize==16 and box.Instructions.flags=="OUTLINE")
     R.openRecruit()
     animate(.2)
     assert(control("治疗")._state=="active")
+    Enum=Enum or {}
+    Enum.LFGEntryGeneralPlaystyle={None=0,FunRelaxed=2,FunSerious=3,Expert=4}
+    native.ActivityView.PlayStyleDropdown={}
+    GetGeneralPlaystyleString=function(id) return "风格"..id end
+    native.ActivityView.generalPlaystyle=0
     click("发布招募")
+    assert(posted.generalPlaystyle==3,"missing default playstyle")
+    assert(not hasText("游戏风格 · 风格3"))
     assert(#posted.activityIDs==2 and solo.tank and solo.healer and not solo.dps)
-    assert(not R.recruitButton._enabled)
+    local entry=R.recruitButton
+    assert(not entry._enabled and entry.caption.text=="提交中…" and not entry.icon:IsShown())
     R.recruitEvent("LFG_LIST_ENTRY_CREATION_FAILED")
+    assert(entry._enabled and entry.caption.text=="创建队伍" and entry.icon:IsShown())
     assert(comment.parent~=native)
+    -- A rejected creation can be followed by a refresh with no active listing.
+    R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    animate(.2)
+    assert(entry.caption.text=="创建队伍" and shade:IsShown() and comment.parent~=native,
+        "failed create closed the draft while entry still says "..entry.caption.text)
+    assert(hasText("游戏返回创建失败，请检查系统提示"))
+    native.ActivityView.generalPlaystyle=4
     click("发布招募")
+    assert(posted.generalPlaystyle==Enum.LFGEntryGeneralPlaystyle.FunSerious)
+    local hasEntry=api.HasActiveEntryInfo
+    api.HasActiveEntryInfo=function() return false end
+    active={activityIDs={812,797}}
+    R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    assert(shade:IsShown() and entry.caption.text=="提交中…")
+    api.HasActiveEntryInfo=hasEntry
     active={activityIDs={812,797},comment="来治疗",voiceMode=2,newPlayerFriendly=true}
     R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
     animate(.2)
     assert(comment.parent==native and R.selected==selected)
+    assert(entry.caption.text=="管理招募" and entry._variant=="primary" and not entry.icon.mask:IsShown())
+    typeNote("官方尚未保存的修改")
+    R.openRecruit()
+    assert(comment.parent==native and box.text=="官方尚未保存的修改" and native.dirty)
+    native:SetDirty(false)
+    R.openRecruit()
+    typeNote("放弃修改")
+    R.closeRecruit()
+    assert(not native.dirty and box.text==active.comment)
     R.openRecruit()
     click("坦克")
     assert(control("输出")._state=="default")
-    click("副本797  ×")
+    click("副本797")
+    assert(not second.tick:IsShown() and hasText("已选 1 / 2"))
     click("更新招募")
+    assert(updated.generalPlaystyle==nil)
     assert(role=="TANK" and updated.voiceMode==2 and updated.newPlayerFriendly)
     R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
     assert(comment.parent~=native)
@@ -1096,6 +1709,7 @@ do
     leader=false
     R.recruitEvent("PARTY_LEADER_CHANGED")
     R.openRecruit()
+    assert(entry.caption.text=="查看招募" and entry._enabled and entry._variant=="secondary")
     assert(hasText("|Ku77|k") and not control("团队副本")._enabled)
     assert(comment.parent==native and not control("更新招募"):IsShown() and not control("坦克")._enabled)
     leader=true
@@ -1106,23 +1720,44 @@ do
     assert(removed==0)
     click("取消招募")
     click(R.DS.colorize("确认取消","danger"))
-    assert(removed==1)
+    assert(removed==1 and entry.caption.text=="提交中…")
     active=nil
     R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
     assert(comment.parent==native)
     R.openRecruit()
+    assert(entry.caption.text=="创建队伍" and entry.icon.mask:IsShown())
     assert(control("坦克")._state=="default")
     native:Show()
     assert(comment.parent==native)
     native:Hide()
+    local available=12
+    local oldInfo=api.GetActivityInfoTable
+    api.GetActivityInfoTable=function(id)
+        if id==999 then return {categoryID=120,fullName="自定义活动"} end
+        return oldInfo(id)
+    end
+    api.GetLfgCategoryInfo=function(id) return {autoChooseActivity=id==120} end
     api.GetAvailableActivities=function(cat)
         local items={}
-        if cat==2 then for i=1,17 do items[i]=i end end
+        if cat==120 then return {999} end
+        if cat==2 then for i=1,available do items[i]=i end end
         return items
     end
     R.openRecruit()
+    local grid=control("副本1").parent
+    local view=grid.parent
+    assert(control("副本1").levelLabel.text=="" and control("副本1").caption.w==156)
+    assert(grid.h==212 and view.h==212)
+    view:OnMouseWheel(-1)
+    assert(view:GetVerticalScroll()==0)
+    R.closeRecruit()
+    available=17
+    R.openRecruit()
+    assert(grid.h==320)
+    view:OnMouseWheel(-5)
+    assert(view:GetVerticalScroll()==108)
     for i=1,17 do click("副本"..i) end
-    assert(hasText("已选 16 项    共 17 项"))
+    assert(hasText("已选 16 / 17"))
     assert(control("副本17")._state=="default" and control("副本16")._state=="active")
     local size=GetNumGroupMembers
     GetNumGroupMembers=function() return 5 end
@@ -1130,23 +1765,36 @@ do
     assert(not control("发布招募")._enabled)
     GetNumGroupMembers=size
     local tabs=control("地下城").parent
-    assert(tabs.w==316 and tabs.h==R.DS.size.controlSm and tabs.selected==1)
-    assert(control("团队副本")._variant=="segment")
+    assert(tabs.w==710 and tabs.h==38 and control("地下城").underline:IsShown())
+    assert(control("团队副本").h==32 and control("团队副本")._variant=="ghost")
     click("团队副本")
-    animate(.03)
-    assert(tabs.thumb.point[2]>2 and tabs.thumb.point[2]<60)
+    assert(view:GetVerticalScroll()==0)
+    assert(control("团队副本").underline:IsShown() and not control("地下城").underline:IsShown())
+    assert(not control("清空"):IsShown() and not control("副本17"):IsShown())
     click("任务和地图")
-    animate(.4)
-    assert(tabs.thumb.point[2]==130 and tabs.thumb.w==82)
+    assert(control("任务和地图").underline:IsShown())
     click("自定义")
-    animate(.4)
-    assert(tabs.thumb.point[2]+tabs.thumb.w==tabs.w-2)
+    assert(control("自定义").underline:IsShown())
+    local save=control("发布招募")
+    assert(not save._enabled and hasText("请填写招募说明"))
+    box:SetText("   ")
+    assert(not save._enabled)
+    box:SetText("一起打")
+    assert(save._enabled)
+    box:SetText("")
+    assert(not save._enabled)
+    api.IsPlayerAuthenticatedForLFG=function() return false end
     click("地下城")
-    animate(.4)
-    assert(tabs.thumb.point[2]==2 and tabs.thumb.w==58)
+    click("自定义")
+    assert(not save._enabled and hasText("该分类需要账号验证"))
+    click("地下城")
+    assert(hasText("请至少选择一项活动"))
+    assert(hasText("已选 0 / 17") and control("地下城").underline:IsShown())
     assert(not control("发布招募")._enabled)
     click("副本2")
+    native.ActivityView.PlayStyleDropdown=nil
     api.CreateListing=function(data)
+        assert(data.generalPlaystyle==Enum.LFGEntryGeneralPlaystyle.FunSerious)
         active={activityIDs=data.activityIDs}
         R.recruitEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE")
         return true
@@ -1154,5 +1802,15 @@ do
     click("发布招募")
     animate(.2)
     assert(comment.parent==native and R.recruitButton._enabled and active.activityIDs[1]==2)
+    assert(R.message=="招募已保存")
+    fire("LFG_LIST_ENTRY_EXPIRED_TIMEOUT")
+    assert(R.message=="招募已保存")
+    active=nil
+    fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    assert(entry.caption.text=="创建队伍" and R.message=="招募已结束")
+    fire("LFG_LIST_ENTRY_EXPIRED_TIMEOUT")
+    assert(R.message=="招募已过期，请重新发布")
+    fire("LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS")
+    assert(R.message=="队伍人数超出上限，招募已失效")
     print("PASS recruitment draft, creation, role APIs, update confirmation, member view, removal and native ownership")
 end

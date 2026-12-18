@@ -4,6 +4,12 @@ function R.activity(id, name, category, level, capacity)
         category=category, level=level or 0, max=capacity and capacity>0 and capacity or nil }
 end
 
+function R.activityLevelLabel(a)
+    local lo,hi=a.suggestedMin,a.suggestedMax
+    if not lo or not hi then return "" end
+    return lo==hi and ("(%d)"):format(lo) or ("(%d-%d)"):format(lo,hi)
+end
+
 R.sortMode="latest"
 R.nextSort={latest="desc", desc="asc", asc="latest"}
 
@@ -71,15 +77,17 @@ function R.players(rows, pinned, classes, roles)
             out[#out+1]=row
         else
             local class=row.class
-            if class then counts[class]=(counts[class] or 0)+1 end
+            -- Each set of counts reflects only the opposite filter.
+            local classMatch=not next(classes) or classes[class]
             local match=not next(roles)
             for role,n in pairs(row.roles) do
                 if n>0 then
-                    counts[role]=(counts[role] or 0)+1
+                    if classMatch then counts[role]=(counts[role] or 0)+1 end
                     if roles[role] then match=true end
                 end
             end
-            if match and (not next(classes) or classes[class]) then
+            if match and class then counts[class]=(counts[class] or 0)+1 end
+            if match and classMatch then
                 out[#out+1]=row
                 stats.matched=stats.matched+1
             end
