@@ -500,7 +500,7 @@ fire(done);advance(0)
 assert(#requests==3 and R.searchStart and #R.rows==0)
 result=838;fire(done)
 assert(#R.rows==1 and R.rows[1].activity.raid and #R.rows[1].members==4)
-R.request();fire("LFG_LIST_SEARCH_FAILED","throttled")
+R.request("auto");fire("LFG_LIST_SEARCH_FAILED","throttled")
 assert(#R.rows==1 and R.updated==0 and not R.auto)
 R.sortMode="desc"
 R.select(a);assert(not R.updated and #R.rows==0 and R.sortMode=="desc")
@@ -959,13 +959,40 @@ do
     advance(2)
     assert(#R.rows==78 and R.auto and R.message=="")
     for _,row in ipairs(R.rows) do assert(row.id>92 and row.activity.id==b.id) end
+    local view=owner.parent.parent
+    local label=findWidget(function(w) return w.text=="正在搜索…" end)
+    local spinner=findWidget(function(w) return w._kind=="refresh" and w.w==24 end)
+    view:OnMouseWheel(-1)
+    local offset=view:GetVerticalScroll()
+    assert(offset>0 and R.auto)
+    advance(R.nextRefresh-now)
+    assert(R.searchStart and #R.rows==78 and not label:IsShown() and not spinner.OnUpdate)
+    ids[#ids+1]=171
+    fire(done)
+    assert(#R.rows==79 and R.rows[79].fresh and view:GetVerticalScroll()>=offset)
+    refresh:OnClick()
+    assert(R.auto and #R.rows==0 and not owner.row and view:GetVerticalScroll()==0)
+    assert(label:IsShown() and spinner:IsShown() and spinner.OnUpdate and summary.text=="")
+    animate(.1)
+    assert(spinner.mask.rotation<0)
+    fire(done)
+    assert(not label:IsShown() and not spinner.OnUpdate and view:GetVerticalScroll()==0)
+    assert(#R.rows==79 and not R.rows[79].fresh)
+    refresh:OnClick()
+    fire("LFG_LIST_SEARCH_FAILED")
+    assert(not label:IsShown() and not spinner.OnUpdate and #R.rows==0 and R.message:find("失败"))
+    refresh:OnClick()
+    ids={}
+    fire(done)
+    assert(not label:IsShown() and not spinner.OnUpdate and R.updated and #R.rows==0 and R.message=="")
+    print("PASS timer retains results, manual reset with auto enabled, spinner, failure, retry and empty success")
     C_LFGList.GetSearchResults=getResults
     C_LFGList.GetSearchResultInfo=getInfo
     R.select(a); fire(done); animate(.5)
     print("PASS immediate switch, clear, stale events, late recovery and mixed activity IDs")
 end
 local stamp=R.updated
-R.request(); advance(29)
+R.request("auto"); advance(29)
 assert(R.searchStart and R.updated==stamp)
 advance(1)
 assert(not R.auto and #R.rows==1 and R.updated==stamp and R.message:find("超时"))
@@ -974,14 +1001,14 @@ animate(0.5)
 assert(not spin.OnUpdate and spin.mask.rotation==0 and refresh.caption.text=="刷新")
 print("PASS refresh rotation, repeated status, completion and timeout")
 local before=#requests
-R.request()
+R.request("auto")
 assert(#requests==before+1)
 result=838;fire(done)
 assert(R.searchStart and R.updated==stamp)
 result=812;fire(done)
 assert(not R.searchStart and R.updated==now)
 -- A temporarily unreadable result set gets a local re-read without another search.
-R.request()
+R.request("auto")
 C_LFGList.GetSearchResultInfo=function() return nil end
 fire(done)
 assert(R.searchStart and #R.rows==1)
@@ -1078,7 +1105,7 @@ do
     C_LFGList.GetSearchResults=function() return 1,{12} end
     update()
     assert(owner.row.delisted and second.row.key=="reading")
-    R.request();fire("LFG_LIST_SEARCH_FAILED")
+    R.request("auto");fire("LFG_LIST_SEARCH_FAILED")
     assert(owner.row.delisted)
     R.request();fire(done)
     assert(#R.rows==1 and owner.row.key=="reading" and not owner.statusTag:IsShown())
@@ -1510,6 +1537,11 @@ do
     fire("CHAT_MSG_WHISPER_INFORM","hello",target)
     advance(5)
     assert(b.invite._enabled and b.invite._iconShown and b.action._iconShown)
+    refresh:OnClick()
+    before=before+1
+    assert(R.manualLoading and not b.row and tank._state=="active")
+    fire(done)
+    assert(not R.manualLoading and tank._state=="active" and b.invite._iconShown and b.action._iconShown)
     UnitIsGroupLeader=function() return false end
     UnitIsGroupAssistant=function() return false end
     active={activityIDs={result}}
