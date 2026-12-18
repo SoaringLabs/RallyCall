@@ -1559,17 +1559,91 @@ local function positionPanel()
     frame:SetPoint("CENTER", UIParent, "CENTER", (R.db.x or 0)/scale, (R.db.y or 0)/scale)
 end
 
+local function createLauncher(db)
+    local b = CreateFrame("Button", "RallyCallLauncher", UIParent)
+    b:SetSize(98, 32)
+    b:SetFrameStrata("MEDIUM")
+    b:SetClampedToScreen(true)
+    b:RegisterForDrag("LeftButton")
+    local plate = b:CreateTexture(nil, "BACKGROUND")
+    plate:SetAllPoints(b)
+    plate:SetTexture("Interface\\AddOns\\RallyCall\\RallyPlate.tga")
+    local logo = DS.createLogo(b, 24)
+    logo:ClearAllPoints()
+    logo:SetPoint("CENTER", b, "LEFT", 16, 0)
+    local title = DS.createText(b, {
+        x=32, y=0, w=62, h=32, align="CENTER", size=14, text="集结号",
+    })
+
+    -- Fractions of the available travel keep all four edges reachable after resizing.
+    local function bounds()
+        return math.max(1, UIParent:GetWidth()-b:GetWidth()), math.max(1, UIParent:GetHeight()-b:GetHeight())
+    end
+    local function coordinates()
+        return db.launcherX or .26, db.launcherY or .24
+    end
+    local function position()
+        local w, h = bounds()
+        local x, y = coordinates()
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x*w, -y*h)
+    end
+    b:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    b:RegisterEvent("UI_SCALE_CHANGED")
+    b:SetScript("OnEvent", position)
+    position()
+
+    local function highlight(on)
+        local shade = on and 1 or .87
+        plate:SetVertexColor(shade, shade, shade)
+        title:SetTextColor(1, on and .97 or .88, on and .84 or .65)
+    end
+    highlight(false)
+    b:SetScript("OnEnter", function() highlight(true) end)
+    b:SetScript("OnLeave", function() highlight(false) end)
+    b:SetScript("OnMouseDown", function() b.wasDragged = false end)
+    b:SetScript("OnClick", function()
+        if not b.wasDragged then RallyCall_Toggle() end
+    end)
+    b:SetScript("OnDragStart", function()
+        b.wasDragged = true
+        local startX, startY = GetCursorPosition()
+        local x, y = coordinates()
+        local w, h = bounds()
+        local scale = UIParent:GetEffectiveScale()
+        b:SetScript("OnUpdate", function()
+            local cx, cy = GetCursorPosition()
+            db.launcherX = math.max(0, math.min(1, x+(cx-startX)/scale/w))
+            db.launcherY = math.max(0, math.min(1, y+(startY-cy)/scale/h))
+            position()
+        end)
+    end)
+    local function stop()
+        b:SetScript("OnUpdate", nil)
+    end
+    b:SetScript("OnDragStop", stop)
+    b:SetScript("OnHide", function()
+        stop()
+        highlight(false)
+    end)
+    function b:ResetPosition()
+        db.launcherX, db.launcherY = nil, nil
+        position()
+    end
+    return b
+end
+
 local function buildSettings()
     local db = R.db
     local function label(parent,x,y,w,h,text,style,color,align)
         return DS.createText(parent,{x=x,y=y,w=w,h=h,text=text,style=style or "body",
             color=color or "textPrimary",align=align})
     end
-    local function toggle(x, text, key, default, apply)
+    local function toggle(x, y, text, key, default, apply)
         if db[key] == nil then db[key] = default end
         local chip
         chip = DS.createToggleChip(drawer, {
-            x=x, y=56, w=136, h=38, label=text,
+            x=x, y=y, w=136, h=38, label=text,
             onClick=function()
                 db[key] = not db[key]
                 chip:SetChecked(db[key])
@@ -1586,14 +1660,27 @@ local function buildSettings()
         x=271, y=7, w=24, h=24, variant="ghost", icon="xRegular", iconSize=14, iconOnly=true,
         onClick=function() animateSettings(false) end,
     })
-    toggle(16, "小地图按钮", "showMinimap", true, function(show)
+    toggle(16, 56, "小地图按钮", "showMinimap", true, function(show)
         -- Minimap collectors hook explicit Show/Hide calls.
         if show then mini:Show() else mini:Hide() end
     end)
-    toggle(160, "锁定位置", "locked", false)
-    label(drawer,16,108,106,26,"自动刷新")
+    local launcher = createLauncher(db)
+    toggle(160, 56, "悬浮按钮", "showLauncher", true, function(show) launcher:SetShown(show) end)
+    toggle(16, 102, "锁定位置", "locked", false)
+    DS.createButton(drawer, {
+        x=160,y=102,w=136,h=38,variant="ghost",label="重置界面位置",
+        icon="refresh",iconSize=14,iconGap=5,fallbackTextW=72,
+        onClick=function()
+            db.x, db.y, db.angle = nil, nil, 2.5
+            positionPanel()
+            positionMini()
+            launcher:ResetPosition()
+        end,
+    })
+
+    label(drawer,16,154,106,26,"自动刷新")
     local intervals=DS.createSlidingSegments(drawer,{
-        x=136,y=108,width=52,h=26,labels={"关闭","30 秒","60 秒"},neutralFirst=false,
+        x=136,y=154,width=52,h=26,labels={"关闭","30 秒","60 秒"},neutralFirst=false,
         onSelect=function(index) R.setAutoRefresh((index-1)*30) end,
     })
     syncAutoSettings=function()
@@ -1601,8 +1688,8 @@ local function buildSettings()
     end
     syncAutoSettings()
 
-    label(drawer,16,158,60,20,"窗口外观","control","accent")
-    DS.addDivider(drawer,"HORIZONTAL",{y=168,insetLeft=78,insetRight=16,color="borderFrame"})
+    label(drawer,16,204,60,20,"窗口外观","control","accent")
+    DS.addDivider(drawer,"HORIZONTAL",{y=214,insetLeft=78,insetRight=16,color="borderFrame"})
     local function slider(y, title, key, low, high, default, apply)
         label(drawer,16,y,168,24,title)
         local caption=label(drawer,248,y,48,24,"","control","accentBright","RIGHT")
@@ -1648,11 +1735,11 @@ local function buildSettings()
         control:SetScript("OnValueChanged", update)
         return control
     end
-    slider(194, "窗口缩放", "scale", 75, 125, 100, function(value)
+    slider(240, "窗口缩放", "scale", 75, 125, 100, function(value)
         frame:SetScale(value)
         positionPanel()
     end)
-    local transparency = slider(266, "背景透明度", "transparency", 0, 80, 2, function(value)
+    local transparency = slider(312, "背景透明度", "transparency", 0, 80, 2, function(value)
         local r, g, b = DS.rgba("bgFrame")
         body.bg:SetColorTexture(r, g, b, 1-value)
     end)
@@ -1676,16 +1763,6 @@ local function buildSettings()
     transparency:SetScript("OnMouseUp", release)
     transparency:SetScript("OnEvent", function(self, _, button) release(self, button) end)
     drawer:HookScript("OnHide", function() endPreview() end)
-
-    DS.createButton(drawer, {
-        x=16,y=340,w=120,h=DS.size.controlSm,variant="ghost",label="重置界面位置",
-        icon="refresh",iconSize=14,iconGap=5,fallbackTextW=72,
-        onClick=function()
-            db.x, db.y, db.angle = nil, nil, 2.5
-            positionPanel()
-            positionMini()
-        end,
-    })
 
     local bottom=drawer:GetHeight()-1
     local scene=DS.createSurface(drawer,{x=1,y=bottom-188,w=310,h=140})
