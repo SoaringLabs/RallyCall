@@ -124,8 +124,7 @@ local function snapshot(completed, requireMatch)
         end
     end
     R.rows=rows
-    if completed then R.updated=stamp end
-    R.draw()
+    if completed then R.updated=stamp else R.draw() end
     return true,missing
 end
 -- Empty and failed events have no activity ID. During overlap, give a matching
@@ -135,7 +134,7 @@ local function deferAmbiguous(req, failed)
     req.deferred=true
     C_Timer.After(2,function()
         if pending~=req or req.epoch~=epoch then return end
-        pending,R.searchStart,late=nil,nil,req
+        pending,R.searchStart,R.manualLoading,late=nil,nil,nil,req
         if not failed then
             R.rows,R.updated={},GetTime()
         end
@@ -151,7 +150,9 @@ local function finish(errorText, fromEvent)
         if late and fromEvent and not errorText then
             local matched,missing=snapshot(true,true)
             if matched then
+                local reset=late.manual
                 late=nil
+                R.draw(reset)
                 message(missing>0 and ("暂缺 "..missing.." 条") or "")
                 if missing>0 then dirty=GetTime()+0.5 end
             end
@@ -175,7 +176,7 @@ local function finish(errorText, fromEvent)
             return
         end
     end
-    pending,R.searchStart=nil,nil
+    pending,R.searchStart,R.manualLoading=nil,nil,nil
     if errorText then
         R.auto=false
         R.nextRefresh=nil
@@ -184,6 +185,7 @@ local function finish(errorText, fromEvent)
         return
     end
     if success then
+        R.draw(req.manual)
         if R.nextRefresh and GetTime()+1>=R.nextRefresh then schedule() end
         message(detail>0 and ("暂缺 "..detail.." 条") or "")
         if detail>0 then dirty=GetTime()+0.5 end
@@ -195,15 +197,19 @@ local function finish(errorText, fromEvent)
     end
 end
 
-function R.request()
+function R.request(mode)
     if not frame:IsShown() then return end
     if not R.selected then message("请先选择活动"); return end
     if pending then return end
     if InCombatLockdown() then schedule();message("战斗中暂停搜索");return end
     local a=R.selected
-    local req={epoch=epoch, overlap=late~=nil}
+    local req={epoch=epoch, overlap=late~=nil, manual=(mode or "manual")=="manual"}
     pending,dirty,late=req,nil,nil
     R.searchStart=GetTime()
+    if req.manual then
+        R.rows,R.updated,R.manualLoading={},nil,true
+        R.draw(true)
+    end
     message("")
     schedule()
     local ok,result=pcall(C_LFGList.Search,a.category,0,0,nil,false,nil,{a.id})
@@ -258,12 +264,12 @@ function R.select(a)
     if a then rememberActivity(a.id) end
     R.resetPlayerFilters()
     R.selected,R.rows,R.updated,R.nextRefresh=a,{},nil,nil
-    dirty,R.searchStart=nil,nil
+    dirty,R.searchStart,R.manualLoading=nil,nil,nil
     -- Detach the old search immediately. Its timer cannot finish a new request.
     if pending then late,pending=pending,nil end
     R.draw(true)
     message("")
-    if a then R.request() end
+    if a then R.request("initial") end
 end
 local function invalidateMenu()
     recentCache=nil
@@ -365,6 +371,6 @@ frame:SetScript("OnUpdate",function(_,dt)
         if r.fresh and now-r.fresh>4 then r.fresh=nil;redraw=true end
     end
     if redraw then R.draw() end
-    if R.nextRefresh and now>=R.nextRefresh and not pending then R.request() end
+    if R.nextRefresh and now>=R.nextRefresh and not pending then R.request("auto") end
     if R.searchStart then R.status() end
 end)

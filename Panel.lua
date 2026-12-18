@@ -625,7 +625,7 @@ local refreshBtn = DS.createButton(query, {
     iconSize = 14,
     iconGap = 4,
     fallbackTextW = 24,
-    onClick = function() R.request() end,
+    onClick = function() R.request("manual") end,
 })
 
 DS.addDivider(bar, "VERTICAL", { x = settingsX - DS.space.lg, insetTop = 11, insetBottom = 11, color = "borderSubtle" })
@@ -862,6 +862,17 @@ local emptyState = DS.createEmptyState(body, {
     h = LIST_H,
 })
 
+local loadingIcon = DS.createIcon(body, "refresh", {
+    size = 24, point = "CENTER", relTo = emptyState, oy = 15, color = "accent",
+})
+local loadingLabel = DS.createText(body, {
+    x = 0, y = LIST_Y + math.floor(LIST_H / 2) + 6, w = LIST_W, h = 22,
+    style = "body", color = "textSecondary", align = "CENTER",
+})
+loadingLabel:SetText("正在搜索…")
+loadingIcon:Hide()
+loadingLabel:Hide()
+
 -- Footer Bar
 local footerBar = DS.createSurface(body, {
     x = 0,
@@ -984,6 +995,15 @@ local clearEmpty = DS.createButton(emptyState, {
 })
 local filteredOut = false
 local function updateEmptyState(count)
+    local loading = R.manualLoading == true
+    loadingIcon:SetShown(loading)
+    loadingIcon:SetBusy(loading, not loading)
+    loadingLabel:SetShown(loading)
+    if loading then
+        emptyState:Hide()
+        if welcome then welcome:Hide() end
+        return
+    end
     if not R.selected and count==0 then
         emptyState:Hide()
         if not welcome then welcome=createWelcome() end
@@ -1008,7 +1028,7 @@ local function updateEmptyState(count)
         emptyState:Hide()
         return
     end
-    if R.searchStart then
+    if R.searchStart and not R.updated then
         emptyState:SetMessage(players and "正在搜索玩家…" or "正在搜索队伍…", R.selected.name)
     elseif not R.updated then
         emptyState:SetMessage(R.message and R.message ~= "" and R.message or "等待搜索结果", "点击右上角「刷新」重新获取列表")
@@ -1039,7 +1059,7 @@ local function draw(reset)
     groupsTab:SetState(players and "default" or "active")
     playersTab:SetState(players and "active" or "default")
     playerBar:SetShown(players)
-    if not ok or (not players and pinned and pinned.n<=1) then pinned=nil end
+    if R.manualLoading or not ok or (not players and pinned and pinned.n<=1) then pinned=nil end
     local activity = R.selected or (pinned and pinned.activity)
     local showTeam = not players and activity ~= nil and activity.category == 2
     local descriptionX = showTeam and COLS.note.x or COLS.composition.x
@@ -1103,7 +1123,7 @@ local function draw(reset)
             summary="总共 "..#display.." 位玩家"
         end
     end
-    footerLeft:SetText(R.selected and summary or "未选择活动")
+    footerLeft:SetText(R.manualLoading and "" or R.selected and summary or "未选择活动")
     footerRight:SetText(players and "最新挂牌优先" or footerSort[R.sortMode])
 end
 R.draw = draw
