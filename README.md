@@ -9,9 +9,9 @@
 集结号（RallyCall）是《魔兽世界：无限》的组队插件，使用游戏原生招募数据。<br>
 想进队，看配置、读说明，直接密语队长。队里缺人，按职业和职责找玩家，也可以自己发布招募。
 
-[**下载 v0.1.0**](https://github.com/SoaringLabs/RallyCall/releases/download/v0.1.0/RallyCall-0.1.0.zip) · [安装](#安装) · [查找队伍](#查找队伍) · [查找玩家](#查找玩家) · [创建队伍](#创建队伍)
+[**下载 v0.1.1**](https://github.com/SoaringLabs/RallyCall/releases/download/v0.1.1/RallyCall-0.1.1.zip) · [安装](#安装) · [查找队伍](#查找队伍) · [查找玩家](#查找玩家) · [创建队伍](#创建队伍)
 
-<sub>国服无限服 · Interface 16001 · [版本说明](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.0)</sub>
+<sub>国服无限服 · Interface 16001 · [版本说明](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.1)</sub>
 
 </div>
 
