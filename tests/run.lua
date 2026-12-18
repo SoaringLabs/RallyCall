@@ -229,7 +229,13 @@ fire("PLAYER_LOGIN")
 assert(not R.auto and R.db.delay==30)
 R.setAutoRefresh(15)
 assert(R.db.delay==30)
-RallyCall_Toggle()
+local function findWidget(match)
+    for _,widget in ipairs(frames) do if match(widget) then return widget end end
+    error("expected widget missing")
+end
+local entry=findWidget(function(w) return w.name=="RallyCallLauncher" end)
+entry:OnMouseDown()
+entry:OnClick()
 assert(#requests==0 and R.panel:IsShown() and R.sortMode=="latest" and not hasText("显示单人"))
 checkArtwork()
 local logoSizes={}
@@ -521,10 +527,6 @@ assert(R.results(a)[1].comment=="｜Ku6｜k｜Tfake｜t")
 info.comment="|Tfake|t"
 assert(R.results(a)[1].comment=="｜Tfake｜t")
 info.comment=original
-local function findWidget(match)
-    for _,widget in ipairs(frames) do if match(widget) then return widget end end
-    error("expected widget missing")
-end
 assert(R.panel:GetWidth()==940 and hasText("团队"))
 local summary=findWidget(function(w) return w.text=="总共 1 条" end)
 local order=findWidget(function(w) return w.text=="人数多优先" end)
@@ -1161,11 +1163,35 @@ do
     assert(refresh._variant=="secondary")
     local positionReset=button("重置界面位置")
     local drawer=positionReset.parent
-    assert(positionReset.icon._kind=="refresh" and positionReset.icon.w==14 and positionReset.h==24)
+    assert(positionReset.icon._kind=="refresh" and positionReset.icon.w==14 and positionReset.h==38)
     local left=positionReset.icon.point[4]
     local right=positionReset.w-positionReset.caption.point[4]-positionReset.caption:GetStringWidth()
     assert(left>=5 and math.abs(left-right)<=1 and positionReset.caption.point[4]==left+19)
     local mini=find(function(w) return w.name=="RallyCallMinimap" end)
+    do
+        local launcher=find(function(w) return w.name=="RallyCallLauncher" end)
+        assert(launcher.parent==UIParent and launcher:IsShown() and R.db.showLauncher)
+        local cursor, oldCursor = 0, GetCursorPosition
+        GetCursorPosition=function() return cursor,cursor end
+        launcher:OnEnter()
+        assert(not tip:IsOwned(launcher) and not tip:IsShown())
+        launcher:OnLeave()
+        launcher:OnMouseDown()
+        launcher:OnDragStart()
+        cursor=10000
+        launcher:OnUpdate()
+        launcher:OnDragStop()
+        assert(not launcher.OnUpdate and R.db.launcherX==1 and R.db.launcherY==0)
+        launcher:OnClick()
+        assert(R.panel:IsShown())
+        launcher:OnEvent("UI_SCALE_CHANGED")
+        assert(launcher.point[4]==UIParent:GetWidth()-launcher:GetWidth())
+        button("悬浮按钮"):OnClick()
+        assert(not launcher:IsShown() and not R.db.showLauncher and mini:IsShown())
+        button("悬浮按钮"):OnClick()
+        assert(launcher:IsShown() and R.db.launcherX==1)
+        GetCursorPosition=oldCursor
+    end
     assert(button("查找玩家").OnClick and button("创建队伍").OnClick)
     do
         local groups, players = button("查找队伍"), button("查找玩家")
@@ -1206,6 +1232,7 @@ do
     R.db.x,R.db.y,R.db.angle=42,25,1
     button("重置界面位置"):OnClick()
     assert(not R.db.x and not R.db.y and R.db.angle==2.5)
+    assert(not R.db.launcherX and not R.db.launcherY)
     assert(mini.point==anchor)
     mini.parent=Minimap
     button("重置界面位置"):OnClick()
@@ -1213,7 +1240,11 @@ do
     do
         local off,short,long=button("关闭"),button("30 秒"),button("60 秒")
         assert(off.parent.parent==drawer and off.parent.selected==1 and not hasText("15 秒"))
-        assert(button("小地图按钮").point[3]==button("锁定位置").point[3])
+        local map, launcher, lock = button("小地图按钮"), button("悬浮按钮"), button("锁定位置")
+        assert(map.point[3]==launcher.point[3] and lock.point[3]==positionReset.point[3])
+        assert(map.point[2]==lock.point[2] and launcher.point[2]==positionReset.point[2])
+        assert(map.point[2]+map.w<launcher.point[2] and map.point[3]-map.h>lock.point[3])
+        assert(lock.point[3]-lock.h>off.parent.point[3])
         long:OnClick()
         assert(R.auto and R.db.auto and R.db.delay==60 and long.parent.selected==3)
         short:OnClick()

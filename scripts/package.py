@@ -8,7 +8,7 @@ toc = root / "RallyCall.toc"
 lines = toc.read_text().splitlines()
 version = next(line.split(": ", 1)[1] for line in lines if line.startswith("## Version: "))
 files = [toc, root / "Bindings.xml", root / "Refresh.tga", root / "RallyCall.tga", root / "LICENSE"]
-files.extend(root / name for name in ("RallyValley.blp", "RallyHorn.tga", "UsersThree.tga", "User.tga", "GearSix.tga", "XRegular.tga", "PlusRegular.tga", "Phosphor-LICENSE.txt"))
+files.extend(root / name for name in ("RallyPlate.tga", "RallyValley.blp", "RallyHorn.tga", "UsersThree.tga", "User.tga", "GearSix.tga", "XRegular.tga", "PlusRegular.tga", "Phosphor-LICENSE.txt"))
 ET.parse(files[1])
 for line in lines:
     if line.endswith(".lua"):
