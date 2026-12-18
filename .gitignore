@@ -5,3 +5,10 @@ dist/
 *.log
 *.zip
 WTF/
+
+# RallyCallLab local downloads and measurement data
+/tools/RallyCallLab/Fonts/*.ttf
+/tools/RallyCallLab/Fonts/*.tmp
+/tools/RallyCallLab/reports/
+/tools/RallyCallLab/RallyCallLab.lua
+__pycache__/
