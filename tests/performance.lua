@@ -149,7 +149,7 @@ for i=1,60 do
     fire(done)
     advance(30)
 end
-assert(#frames==stable and countRows()<=14)
+assert(#frames==stable and countRows()<=15)
 print("PASS bounded history, stable UI pool for 60 refreshes over 30 simulated minutes")
 
 -- A burst must not decode forty members per duplicate notification.
@@ -188,7 +188,7 @@ for _,w in ipairs(frames) do
 end
 tab:OnClick()
 local playerCount,playerRow=countRows()
-assert(playerCount==14 and playerRow.invite and #R.rows==500)
+assert(playerCount==15 and playerRow.invite and #R.rows==500)
 local playerView=playerRow.parent.parent
 stable=#frames
 for i=1,488 do playerView:OnMouseWheel(-1) end

@@ -612,7 +612,7 @@ local tip=R.DS.getTooltip()
 local owner=action:GetParent()
 assert(menu:GetFrameLevel()>action:GetFrameLevel(), "menu must cover listing actions")
 assert(not action.icon:IsShown())
-assert(owner.number.fontSize==15 and owner.number.text=="4/5" and owner.note.fontSize==13)
+assert(owner.number.fontSize==14 and owner.number.text=="4/5" and owner.note.fontSize==12)
 assert(owner.number.w==58 and owner.number.point[2]+owner.number.w+8==owner.leader.point[2])
 assert(owner.activity.text=="黑石塔下层")
 local originalNames=owner.row.names
@@ -627,9 +627,29 @@ assert(comp:IsShown())
 for i,role in ipairs({"tank","heal","dps"}) do
     local slot=comp.slots[i]
     assert(slot.count.fontSize==14 and slot.count.text==(i==3 and "4" or "0"))
-    assert(slot.icon.atlas=="groupfinder-icon-role-large-"..role and slot.icon:GetWidth()==22)
-    assert(slot.count:GetWidth()>=24 and slot.icon.point[4]+22<=i*R.DS.size.roleSlot)
-    assert(slot.count.align=="CENTER" and slot.icon.point[4]==slot.count.point[2]+slot.count:GetWidth()+1)
+    assert(slot.icon.atlas=="groupfinder-icon-role-large-"..role and slot.icon:GetWidth()==21 and slot.icon:GetHeight()==21)
+    assert(slot.count.point[2]==(i-1)*R.DS.size.roleSlot)
+    assert(slot.count.align=="CENTER" and slot.icon.point[2]==slot.count)
+    assert(slot.icon.point[4]==slot.count:GetWidth()+4)
+end
+do
+    local originalWidth=methods.GetStringWidth
+    function methods:GetStringWidth()
+        if self.text=="8" then return 9.5 end
+        return originalWidth(self)
+    end
+    local probe=R.DS.createRoleCounts(owner,{w=147,h=36})
+    methods.GetStringWidth=originalWidth
+    local slot=probe.slots[3]
+    assert(slot.count:GetWidth()==10 and slot.second:GetWidth()==10)
+    assert(slot.second.align=="CENTER" and slot.second.point[2]==slot.count.point[2]+10)
+    for _,n in ipairs({1,8,12,40,0,"?"}) do
+        probe:SetCounts({TANK=0,HEALER=0,DAMAGER=n})
+        assert(slot.count.text..slot.second.text==tostring(n))
+        assert(slot.icon.point[4]==#tostring(n)*10+4)
+        assert(slot.icon.point[4]+slot.icon:GetWidth()<=R.DS.size.roleSlot)
+    end
+    probe:Hide()
 end
 local first=owner.row
 do
@@ -865,7 +885,7 @@ do
     local view=owner:GetParent():GetParent()
     local height=owner:GetHeight()
     local visible=view:GetHeight()/height
-    assert(height==39 and visible==12 and R.panel:GetHeight()==604)
+    assert(height==36 and visible==13 and R.panel:GetHeight()==604)
     assert(action:GetHeight()==24 and -action.point[3]*2+action:GetHeight()==height)
     assert(owner.note:GetHeight()>=34 and owner.note:GetHeight()-2*owner.note.point[3]==height)
     local saved=R.rows
@@ -1589,7 +1609,9 @@ do
     assert(b.row and b.row.class=="DRUID" and b.number.text=="59")
     assert(b.icons[1]:IsShown() and b.icons[2]:IsShown() and not b.icons[3]:IsShown())
     assert(b.parent.parent.h==468 and b.parent.parent.point[3]==-101)
-    assert(b.h==39 and b.action.w==62 and b.invite.w==62 and b.note.point[2]==398)
+    assert(b.number.fontSize==14 and b.note.fontSize==12)
+    for _,icon in ipairs(b.icons) do assert(icon:GetWidth()==21 and icon:GetHeight()==21) end
+    assert(b.h==36 and b.action.w==62 and b.invite.w==62 and b.note.point[2]==398)
     local tank=find(function(w) return w.count and w.caption and w.caption.text=="坦克" end)
     local dps=find(function(w) return w.count and w.caption and w.caption.text=="输出" end)
     local mage=find(function(w) return w.group and w.count and w.caption.text=="|cff69ccf0法师|r" end)
@@ -1615,6 +1637,13 @@ do
     pick:OnClick()
     animate(.3)
     assert(grid:IsOpen() and pick._open and grid.propagate)
+    for _,choice in ipairs({tank,dps,mage,druid}) do
+        local icon=texture(choice)
+        assert(choice.caption.align=="LEFT" and choice.caption.point[2]==icon.point[2]+icon.w+6)
+        assert(choice.caption.fontSize==11 and choice.count.fontSize==11)
+        assert(choice.count.point[2]==choice.w-23 and choice.count.align=="CENTER")
+        assert(choice.caption.point[2]+choice.caption.w==choice.count.point[2])
+    end
     assert(texture(tank).atlas==R.DS.media.roleAtlas.TANK)
     assert(texture(dps).atlas==R.DS.media.roleAtlas.DAMAGER)
     assert(b.icons[1].atlas==texture(tank).atlas and b.icons[2].atlas==R.DS.media.roleAtlas.HEALER)

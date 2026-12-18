@@ -129,12 +129,12 @@ DS.space = {
 }
 
 DS.size = {
-    roleIcon = 22,
+    roleIcon = 21,
     detailIcon = 18,
     detailRow = 21,
     levelRange = 64,
     roleSlot = 49,
-    roleGap = 1,
+    roleGap = 4,
     controlSm = 24,
     controlMd = 28,
     rowHeight = 40,
@@ -400,32 +400,52 @@ function DS.createText(parent, opts)
     return fs
 end
 
--- Keep every count and badge on a fixed grid, including zero and unknown counts.
+-- Measure the role font once per pooled row, never during count updates.
 local roleOrder = { "TANK", "HEALER", "DAMAGER" }
 function DS.createRoleCounts(parent, opts)
     local group = DS.createSurface(parent, opts)
     group.slots = {}
     local size, step = DS.size.roleIcon, DS.size.roleSlot
-    -- Allow 24 units for double digits and keep two units between slots.
-    local countWidth = step - size - 2 - DS.size.roleGap
+    local digitWidth
+    local function digit(x)
+        local label = DS.createText(group, {x=x, y=0, style="roleCount", align="CENTER"})
+        if not digitWidth then
+            local widest = 0
+            for n = 0, 9 do
+                label:SetText(tostring(n))
+                widest = math.max(widest, label:GetStringWidth())
+            end
+            label:SetText("")
+            local limit = (step - size - DS.size.roleGap) / 2
+            digitWidth = widest > 0 and math.min(math.ceil(widest), limit) or limit
+        end
+        label:SetSize(digitWidth, opts.h)
+        return label
+    end
     for i, role in ipairs(roleOrder) do
         local x = (i - 1) * step
-        local count = DS.createText(group, {
-            x = x, y = 0, w = countWidth, h = opts.h,
-            style = "roleCount", align = "CENTER",
-        })
+        local count = digit(x)
+        local second = digit(x + digitWidth)
         local icon = group:CreateTexture(nil, "ARTWORK")
         icon:SetAtlas(DS.media.roleAtlas[role], false)
         icon:SetSize(size, size)
-        icon:SetPoint("LEFT", group, "LEFT", x + countWidth + DS.size.roleGap, 0)
-        group.slots[i] = { count = count, icon = icon }
+        group.slots[i] = { count = count, second = second, icon = icon }
     end
     function group:SetCounts(counts, delisted)
         if not counts then self:Hide(); return end
         for i, role in ipairs(roleOrder) do
             local slot = self.slots[i]
-            slot.count:SetText(tostring(counts[role] or "?"))
-            DS.setTextColor(slot.count, delisted and "delistedText" or "countText")
+            local text = tostring(counts[role] or "?")
+            if slot.text ~= text then
+                slot.count:SetText(text:sub(1, 1))
+                slot.second:SetText(text:sub(2))
+                local width = #text == 2 and 2 * digitWidth or digitWidth
+                slot.icon:SetPoint("LEFT", slot.count, "LEFT", width + DS.size.roleGap, 0)
+                slot.text = text
+            end
+            local color = delisted and "delistedText" or "countText"
+            DS.setTextColor(slot.count, color)
+            DS.setTextColor(slot.second, color)
             slot.icon:SetDesaturated(delisted == true)
             slot.icon:SetAlpha(delisted and 0.44 or 1)
         end
