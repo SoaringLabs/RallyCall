@@ -2,8 +2,8 @@ local addonName, R = ...
 local DS = R.DS
 
 local PANEL_W = 940
-local ROW_H, NOTE_INSET = 39, 2.5
-local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 24, 12 * ROW_H, 32
+local ROW_H, NOTE_INSET = 36, 1
+local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 24, 13 * ROW_H, 32
 local QUERY_H = TITLE_H
 local TITLE_CONTROL_Y = (TITLE_H - DS.size.controlSm) / 2
 local LIST_Y = TITLE_H + QUERY_H + HEAD_H + 1
@@ -170,7 +170,7 @@ local function playerDetails(b)
     b.icons={}
     for i=1,3 do
         local icon=b:CreateTexture(nil,"ARTWORK")
-        icon:SetSize(20,20)
+        icon:SetSize(DS.size.roleIcon, DS.size.roleIcon)
         icon:SetPoint("LEFT",320+(i-1)*24,0)
         b.icons[i]=icon
     end
@@ -249,7 +249,7 @@ local function rowWidget(parent,solo)
         y = NOTE_INSET,
         w = cols.note.w,
         h = ROW_H - 2 * NOTE_INSET,
-        style = "body",
+        style = "body", size = 12,
         color = "textPrimary",
         wrap = true,
         maxLines = 2,
@@ -259,7 +259,7 @@ local function rowWidget(parent,solo)
 
     b.number = DS.createText(b, {
         x = cols.number.x, y = 0, w = cols.number.w, h = ROW_H,
-        style = "partySize",
+        style = "partySize", size = 14,
     })
 
     b.statusTag = DS.createText(b, {
@@ -807,21 +807,23 @@ local function buildPlayerFilters()
     local reset=DS.createButton(playerBar,{x=472,y=TITLE_CONTROL_Y,w=60,h=24,label="重置",
         icon="close",variant="ghost",onClick=clearFilters})
 
+    local iconLeft, iconSize, labelGap = 5, 18, 6
     local function choice(parent,key,group,x,y,w,h)
         local button=DS.createButton(parent,{
             x=x,y=y,w=w,h=h,variant="secondary",fontSize=11,
-            label=ROLES[key] or classLabel(key),padLeft=24,padRight=22,
+            label=ROLES[key] or classLabel(key),align="LEFT",
+            padLeft=iconLeft+iconSize+labelGap,padRight=23,
             onClick=function()
                 group[key]=not group[key] or nil
                 R.draw(true)
             end,
         })
         local icon=button:CreateTexture(nil,"ARTWORK")
-        icon:SetSize(18,18)
-        icon:SetPoint("LEFT",5,0)
+        icon:SetSize(iconSize,iconSize)
+        icon:SetPoint("LEFT",iconLeft,0)
         playerIcon(icon,key)
         button.count=DS.createText(button,{x=w-23,y=0,w=21,h=h,
-            align="CENTER",style="caption",size=10,color="textSecondary"})
+            align="CENTER",style="caption",size=11,color="textSecondary"})
         button.group=group
         choices[key]=button
     end
