@@ -5,7 +5,7 @@ local limit=Constants and Constants.LFGConstsExposed and Constants.LFGConstsExpo
 local roles={"TANK","HEALER","DAMAGER"}
 local labels={"坦克","治疗","输出"}
 local ui,form,draft,pending,lease,confirm
-local paint,submit,selectCategory
+local paint,submit,selectCategory,validate
 local function grouped() return IsInGroup(LE_PARTY_CATEGORY_HOME) end
 local function allowed()
     return not grouped() or (UnitIsGroupLeader and UnitIsGroupLeader("player",LE_PARTY_CATEGORY_HOME)==true)
@@ -23,6 +23,7 @@ end
 
 -- The secure comment field is the submission source. Preserve its parent,
 -- anchors and scripts. Never copy a Lua string into the protected edit box.
+local inputPadX,inputPadY=8,6
 local function release()
     if not lease then return end
     local old=lease
@@ -36,8 +37,23 @@ local function release()
     c:SetFrameStrata(old.strata)
     c:SetFrameLevel(old.level)
     c.EditBox:SetEnabled(old.enabled)
+    c.EditBox:SetTextInsets(unpack(old.insets))
+    local hint=c.EditBox.Instructions
+    hint:ClearAllPoints()
+    for _,point in ipairs(old.hintPoints) do hint:SetPoint(unpack(point)) end
+    if old.hintFont then c.EditBox.Instructions:SetFont(unpack(old.hintFont)) end
     c.EditBox.Instructions:SetText(old.hint)
     c:SetShown(old.shown)
+    -- Only undo edits made during our lease. Blizzard may already have loaded
+    -- a new listing or reclaimed the field when its own window opened.
+    local frame=LFGListingFrame
+    if old.typed and frame.dirty and not frame:IsVisible() then
+        local listed=active()
+        if listed~=nil then
+            local restored=pcall(listed and api.CopyActiveEntryInfoToCreationFields or api.ClearCreationTextFields)
+            if restored and not old.dirty then frame:SetDirty(false) end
+        end
+    end
 end
 local function acquire(edit)
     if not LFGListingFrame then C_AddOns.LoadAddOn("Blizzard_GroupFinder_VanillaStyle") end
@@ -45,17 +61,35 @@ local function acquire(edit)
     local c=frame and frame.ActivityView and frame.ActivityView.Comment
     if not c or frame:IsVisible() then return false end
     -- Do not discard an unfinished draft in Blizzard's own window.
-    if not edit and frame.dirty and clean(c.EditBox:GetText())~="" then
+    if frame.dirty and (edit or clean(c.EditBox:GetText())~="") then
         return false,"请先在官方组队窗口处理未发布的说明"
     end
     if not ui.watched then
         frame:HookScript("OnShow",function() if lease then R.closeRecruit() end end)
+        c.EditBox:HookScript("OnTextChanged",function(box,userInput)
+            if not lease or lease.comment.EditBox~=box then return end
+            if userInput then lease.typed=true end
+            if form and form.auto and not pending then
+                validate(form)
+            end
+        end)
         ui.watched=true
     end
     local box=c.EditBox
-    lease={comment=c,parent=c:GetParent(),strata=c:GetFrameStrata(),w=c:GetWidth(),h=c:GetHeight(),level=c:GetFrameLevel(),
+    local hint=box.Instructions
+    local hintPoints={}
+    for i=1,hint:GetNumPoints() do hintPoints[i]={hint:GetPoint(i)} end
+    lease={dirty=frame.dirty,insets={box:GetTextInsets()},hintPoints=hintPoints,comment=c,parent=c:GetParent(),strata=c:GetFrameStrata(),w=c:GetWidth(),h=c:GetHeight(),level=c:GetFrameLevel(),
         enabled=box:IsEnabled(),hint=box.Instructions:GetText(),shown=c:IsShown(),points={}}
+    local face,size,flags=box.Instructions:GetFont()
+    if face and size then
+        lease.hintFont={face,size,flags}
+        box.Instructions:SetFont(face,DS.type.meta.size,"")
+    end
     for i=1,c:GetNumPoints() do lease.points[i]={c:GetPoint(i)} end
+    box:SetTextInsets(inputPadX,inputPadX,inputPadY,inputPadY)
+    hint:ClearAllPoints()
+    hint:SetPoint("TOPLEFT",box,"TOPLEFT",inputPadX,-inputPadY)
     c:ClearAllPoints()
     c:SetParent(ui.input)
     c:SetFrameStrata(ui.input:GetFrameStrata())
@@ -114,7 +148,7 @@ local function text(parent,x,y,w,h,label,color)
     return DS.createText(parent,{x=x,y=y,w=w,h=h,text=label,color=color or "accent",wrap=true})
 end
 local function build()
-    ui={rows={},roles={},tags={}}
+    ui={rows={},roles={},cats={}}
     local shade=DS.createSurface(R.panel,{bg="bgShadow"})
     ui.shade=shade
     shade:Hide()
@@ -123,7 +157,7 @@ local function build()
     shade:SetFrameStrata("FULLSCREEN_DIALOG")
     shade:EnableMouse(true)
     shade:EnableMouseWheel(true)
-    local f=DS.createSurface(shade,{w=660,h=434,bg="bgFrame",border="borderFocus",corners=true})
+    local f=DS.createSurface(shade,{w=712,h=392,bg="bgFrame",border="borderFrame",corners=true})
     ui.dialog=f
     ui.blocker=CreateFrame("Frame",nil,shade)
     ui.blocker:SetAllPoints(shade)
@@ -131,47 +165,43 @@ local function build()
     ui.blocker:EnableMouse(true)
     ui.blocker:EnableMouseWheel(true)
     ui.blocker:Hide()
-    local header=DS.createSurface(f,{x=1,y=1,w=658,h=36,bg="bgTitlebar"})
-    ui.title=text(header,14,0,520,36,"","accentBright")
-    button(header,624,4,28,28,"×",dismiss,"ghost")
-    local categories={}
-    for i,cat in ipairs(R.categories) do categories[i]=cat.name end
-    ui.cats=DS.createSlidingSegments(f,{
-        x=12,y=49,h=DS.size.controlSm,widths={58,70,82,46,56},
-        labels=categories,neutralFirst=false,
-        onSelect=function(index) selectCategory(R.categories[index].id) end,
-    })
-    ui.count=text(f,14,77,176,24,"","textSecondary")
-    ui.clear=button(f,264,77,62,24,"清空",function() form.ids={};paint() end,"ghost")
-    ui.list=DS.createScrollArea(f,{x=12,y=104,w=308,h=280,step=28})
-    DS.createSurface(f,{x=338,y=48,w=1,h=335,bg="borderFrame"})
-    ui.summary=text(f,350,46,298,24,"")
-    ui.chips=DS.createScrollArea(f,{x=350,y=72,w=288,h=84,step=28})
-    ui.empty=text(ui.chips.child,0,0,280,26,"从左侧选择活动","textMuted")
-    for i=1,limit do
-        ui.tags[i]=button(ui.chips.child,((i-1)%2)*144,math.floor((i-1)/2)*28,141,25,"",function()
-            form.ids[form.selection[i]]=nil
-            paint()
-        end)
+    local header=DS.createSurface(f,{x=1,y=1,w=710,h=38,bg="bgTitlebar"})
+    DS.addDivider(header,"HORIZONTAL",{color="borderSubtle"})
+    ui.title=DS.createText(header,{x=14,y=0,w=600,h=38,style="title",color="accentBright"})
+    DS.createButton(header,{x=674,y=7,w=DS.size.controlSm,h=DS.size.controlSm,
+        variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=dismiss})
+    local nav=DS.createSurface(f,{x=1,y=39,w=710,h=38,bg="bgToolbar"})
+    DS.addDivider(nav,"HORIZONTAL",{color="borderSubtle"})
+    for i,cat in ipairs(R.categories) do
+        ui.cats[i]=DS.createButton(nav,{x=12+(i-1)*106,y=3,w=100,h=32,
+            variant="ghost",underline=true,label=cat.name,textStyle="body",
+            onClick=function() if form.cat~=cat.id then selectCategory(cat.id) end end})
     end
-    ui.roleTitle=text(f,350,162,298,24,"")
+    text(f,14,88,68,24,"选择活动")
+    ui.count=DS.createText(f,{x=82,y=88,w=230,h=24,style="meta"})
+    ui.clear=button(f,350,88,52,24,"清空",function() form.ids={};paint() end,"ghost")
+    ui.list=DS.createScrollArea(f,{x=14,y=120,w=388,h=212,step=36})
+    DS.createSurface(f,{x=411,y=77,w=1,h=268,bg="borderFrame"})
+    ui.roleTitle=text(f,424,88,274,24,"")
     for i,key in ipairs(roles) do
-        local b=button(f,350+(i-1)*101,189,96,31,labels[i],function()
+        local b=button(f,424+(i-1)*94,120,86,32,labels[i],function()
             if form.group then form.roles={[key]=true}
             else form.roles[key]=not form.roles[key] end
             paint()
         end)
         local icon=b:CreateTexture(nil,"ARTWORK")
         icon:SetAtlas(DS.media.roleAtlas[key],false)
-        icon:SetSize(19,19)
+        icon:SetSize(18,18)
         icon:SetPoint("LEFT",8,0)
-        b.tick=DS.createIcon(b,"check",{point="RIGHT",ox=-8,color="accentBright"})
+        b.tick=DS.createIcon(b,"check",{point="RIGHT",size=12,ox=-6,color="accentBright"})
         ui.roles[i]=b
     end
-    ui.noteTitle=text(f,350,226,298,24,"招募说明")
-    ui.input=DS.createSurface(f,{x=350,y=252,w=298,h=131,bg="bgInput",border="borderControl"})
-    ui.note=text(ui.input,7,4,284,123,"","textPrimary")
-    ui.remove=button(f,12,394,98,29,"取消招募",function()
+    ui.noteTitle=text(f,424,169,274,24,"招募说明")
+    ui.input=DS.createSurface(f,{x=424,y=201,w=274,h=131,bg="bgInput",border="borderControl"})
+    ui.note=text(ui.input,7,4,260,123,"","textPrimary")
+    local footer=DS.createSurface(f,{x=1,y=345,w=710,h=46,bg="bgFooter"})
+    DS.createSurface(footer,{x=0,y=0,w=710,h=1,bg="borderSubtle"})
+    ui.remove=button(footer,13,11,98,DS.size.controlSm,"取消招募",function()
         if confirm and GetTime()<confirm then submit(true);return end
         confirm=GetTime()+3
         local deadline=confirm
@@ -180,42 +210,59 @@ local function build()
             if confirm==deadline then confirm=nil;paint() end
         end)
     end)
-    ui.status=text(f,118,391,344,35,"","textSecondary")
-    button(f,472,394,68,29,"关闭",dismiss)
-    ui.save=button(f,548,394,100,29,"发布招募",function() submit(false) end,"primary")
+    ui.status=text(footer,119,5,378,36,"","textSecondary")
+    button(footer,509,11,80,DS.size.controlSm,"关闭",dismiss)
+    ui.save=button(footer,597,11,100,DS.size.controlSm,"发布招募",function() submit(false) end,"primary")
+end
+
+-- Update only the footer while typing in Blizzard's native comment field.
+validate=function(d)
+    local reason
+    if d.readonly then reason="仅队长可以管理招募"
+    elseif #d.selection==0 then reason="请至少选择一项活动"
+    elseif d.full then reason="部分活动人数已满"
+    elseif #d.selection>limit then reason="超出活动上限"
+    elseif d.auto then
+        if not d.auth then
+            reason="该分类需要账号验证"
+        else
+            local note=clean(lease.comment.EditBox:GetText())
+            if not note or not note:find("%S") then reason="请填写招募说明" end
+        end
+    end
+    d.valid=not reason and not pending
+    ui.save:SetControlEnabled(d.valid)
+    ui.status:SetText(reason or d.failure or "")
 end
 
 paint=function()
     local d=form
     local writable=not d.readonly and not pending
-    local names,full={},false
+    d.full=false
     d.selection={}
     local n=GetNumGroupMembers(LE_PARTY_CATEGORY_HOME)
     for _,a in ipairs(d.items) do
         if d.ids[a.id] then
             table.insert(d.selection,a.id)
-            table.insert(names,a.name)
-            if a.max and a.max<=n then full=true end
+            if a.max and a.max<=n then d.full=true end
         end
     end
     local caption=d.readonly and "查看招募" or d.edit and "管理招募" or "创建队伍"
     ui.title:SetText(caption..(d.group and ("    队伍人数 "..n) or ""))
-    ui.cats:SetControlEnabled(writable)
     for i,c in ipairs(R.categories) do
-        if c.id==d.cat then
-            ui.cats:Select(i,not ui.shade:IsShown())
-            ui.summary:SetText("已选活动 · "..c.name)
-        end
+        ui.cats[i]:SetState(c.id==d.cat and "active" or "default")
+        ui.cats[i]:SetControlEnabled(writable)
     end
-    ui.count:SetText("已选 "..#names.." 项    共 "..#d.items.." 项")
+    ui.count:SetText("已选 "..#d.selection.." / "..#d.items)
     local canChoose=writable and not d.auto
-    ui.clear:SetShown(canChoose and #names>0)
-    ui.list:SetContentHeight(#d.items*28)
+    ui.clear:SetShown(canChoose and #d.selection>0)
+    ui.list:SetContentHeight(math.max(0,math.ceil(#d.items/2)*36-4))
     for i=1,math.max(#d.items,#ui.rows) do
         local a=d.items[i]
         local b=ui.rows[i]
         if not b then
-            b=DS.createButton(ui.list.child,{x=0,y=(i-1)*28,w=308,h=27,align="LEFT",padLeft=30,
+            b=DS.createButton(ui.list.child,{x=((i-1)%2)*196,y=math.floor((i-1)/2)*36,
+                w=192,h=32,align="LEFT",padLeft=30,padRight=5,
                 onClick=function()
                     local id=form.items[i].id
                     if form.ids[id] then form.ids[id]=nil
@@ -223,24 +270,22 @@ paint=function()
                     else say("最多选择 "..limit.." 项活动");return end
                     paint()
                 end})
-            b.tick=DS.createIcon(b,"check",{point="LEFT",ox=9,color="accentBright"})
+            b.caption:SetWordWrap(true)
+            b.levelLabel=DS.createText(b,{x=134,y=0,w=52,h=32,style="caption",align="RIGHT"})
+            local check=DS.createSurface(b,{x=8,y=9,w=14,h=14,bg="bgInput",border="borderControlHover"})
+            b.tick=DS.createIcon(check,"check",{point="CENTER",size=12,color="accentBright"})
             ui.rows[i]=b
         end
         b:SetShown(a~=nil)
         if a then
+            local level=R.activityLevelLabel(a)
+            b.levelLabel:SetText(level)
+            DS.setTextColor(b.levelLabel,d.ids[a.id] and "accent" or "textMuted")
+            local reserve=level~="" and math.ceil(b.levelLabel:GetStringWidth())+5 or 0
+            b.caption:SetWidth(b:GetWidth()-30-6-reserve)
             b:SetLabel(a.name)
             b.tick:SetShown(d.ids[a.id]==true)
             b:SetState(d.ids[a.id] and "active" or "default")
-            b:SetControlEnabled(canChoose)
-        end
-    end
-    ui.empty:SetShown(#names==0)
-    ui.chips:SetContentHeight(math.ceil(#names/2)*28)
-    ui.chips:ScrollTo(ui.chips:GetScroll())
-    for i,b in ipairs(ui.tags) do
-        b:SetShown(names[i]~=nil)
-        if names[i] then
-            b:SetLabel(names[i]..(canChoose and "  ×" or ""))
             b:SetControlEnabled(canChoose)
         end
     end
@@ -254,7 +299,7 @@ paint=function()
     if lease then
         local box=lease.comment.EditBox
         box:SetEnabled(writable and d.auth)
-        box.Instructions:SetText(not d.auth and "该分类需要账号验证" or d.auto and "请填写招募说明" or "填写招募说明（选填）")
+        box.Instructions:SetText(not d.auth and "填写说明需要账号验证" or d.auto and "请填写招募说明" or "填写招募说明（选填）")
     end
     ui.note:SetShown(d.readonly)
     ui.remove:SetShown(d.edit and not d.readonly)
@@ -262,10 +307,7 @@ paint=function()
     ui.remove:SetLabel(confirm and DS.colorize("确认取消","danger") or "取消招募")
     ui.save:SetShown(not d.readonly)
     ui.save:SetLabel(pending and "提交中" or d.edit and "更新招募" or "发布招募")
-    d.valid=not full and #names>0 and #names<=limit
-    ui.save:SetControlEnabled(writable and d.valid)
-    ui.status:SetText(d.readonly and "仅队长可以管理招募" or full and "部分活动人数已满" or
-        #names>limit and "超出活动上限" or "")
+    validate(d)
 end
 
 selectCategory=function(id)
@@ -273,7 +315,6 @@ selectCategory=function(id)
     if d.cat~=id then d.ids={} end
     d.cat,d.items=id,{}
     ui.list:ScrollTo(0)
-    ui.chips:ScrollTo(0)
     local info=call(api.GetLfgCategoryInfo,id)
     d.auto=info and info.autoChooseActivity
     d.auth=not d.readonly and call(api.IsPlayerAuthenticatedForLFG,id)==true
@@ -287,10 +328,7 @@ selectCategory=function(id)
 end
 
 local function entry()
-    local listed=active()
-    local enabled=allowed()
-    R.recruitButton:SetLabel(listed and (enabled and "管理招募" or "查看招募") or "创建队伍")
-    R.recruitButton:SetControlEnabled(not pending and listed~=nil and (enabled or listed))
+    R.recruitButton:SetRecruitState(active(), allowed(), pending ~= nil)
 end
 
 function R.openRecruit()
@@ -307,6 +345,7 @@ function R.openRecruit()
     local d=not edit and draft or {ids={},roles={}}
     local catalog=call(R.catalog)
     if not catalog then ui.shade:Hide();say("活动目录暂不可用");return end
+    d.failure=nil
     d.catalog=catalog
     d.edit,d.readonly=edit,not allowed()
     if edit then
@@ -355,19 +394,24 @@ local function sameActivities(expected,actual)
     return true
 end
 
+local savedMessage
 local function finish(request,ok)
     if request~=pending then return end
     if request.submitting then request.signal=ok;return end
     pending=nil
     entry()
     if not ok then
-        if form then paint() end
-        say("未确认操作成功，请核对当前挂牌")
+        local reason=request.failure or "未确认操作成功，请核对当前挂牌"
+        if form then form.failure=reason;paint() end
+        say(reason)
         return
     end
     if not request.edit then draft=nil end
     dismiss()
-    say(request.roleFailed and "招募已保存，职责未更新" or request.remove and "已取消招募" or "招募已保存")
+    savedMessage=nil
+    if request.remove then say("已取消招募");return end
+    savedMessage=request.roleFailed and "招募已保存，职责未更新" or "招募已保存"
+    say(savedMessage)
 end
 
 submit=function(remove)
@@ -376,14 +420,14 @@ submit=function(remove)
         or InCombatLockdown() then return end
     local current=d.edit and call(api.GetActiveEntryInfo)
     if d.edit and (not current or not sameActivities(d.original,clean(current.activityIDs))) then say("挂牌已变化，请重新打开");return end
+    d.failure=nil
     local data
     if not remove then
         paint()
         if not d.valid then return end
-        local note=clean(lease.comment.EditBox:GetText())
-        if d.auto and (not note or note=="") then say("请填写招募说明");return end
         data={activityIDs=d.selection,newPlayerFriendly=current and clean(current.newPlayerFriendly) or false,
             voiceMode=current and clean(current.voiceMode) or nil}
+        if not d.edit then data.generalPlaystyle=Enum.LFGEntryGeneralPlaystyle.FunSerious end
     end
     confirm=nil
     local request={edit=d.edit,remove=remove,ids=d.selection,submitting=true}
@@ -393,6 +437,9 @@ submit=function(remove)
     if remove then ok,result=pcall(api.RemoveListing)
     else ok,result=pcall(d.edit and api.UpdateListing or api.CreateListing,data) end
     if request.signal==false or not ok or clean(result)==false or (not remove and clean(result)~=true) then
+        if not d.edit and not request.failure then
+            request.failure=not ok and "创建接口调用出错，请检查游戏报错" or "游戏未接受创建请求，请检查系统提示"
+        end
         request.submitting=false
         finish(request,false);return
     end
@@ -417,23 +464,48 @@ end
 
 function R.recruitEvent(event)
     if event=="PLAYER_REGEN_DISABLED" then R.closeRecruit();return end
+    if event=="LFG_LIST_ENTRY_EXPIRED_TIMEOUT" or event=="LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS" then
+        if active()~=false or (pending and not pending.edit) then return end
+        local reason=event=="LFG_LIST_ENTRY_EXPIRED_TIMEOUT" and "招募已过期，请重新发布" or "队伍人数超出上限，招募已失效"
+        savedMessage=nil
+        if pending then
+            pending.failure=reason
+            finish(pending,false)
+        end
+        if form and form.edit then R.closeRecruit() end
+        entry()
+        say(reason)
+        return
+    end
     if event=="LFG_LIST_ENTRY_CREATION_FAILED" then
-        if pending then finish(pending,false) end
+        if pending then
+            if not pending.edit then pending.failure="游戏返回创建失败，请检查系统提示" end
+            finish(pending,false)
+        end
         return
     end
     if event~="SHOW" and event~="GROUP_ROSTER_UPDATE" and event~="PARTY_LEADER_CHANGED"
         and event~="LFG_LIST_ACTIVE_ENTRY_UPDATE" and event~="PLAYER_ROLES_ASSIGNED" then return end
     entry()
     if event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" then
+        -- The client can report removal before it sends the expiry reason.
+        if savedMessage and active()==false then
+            if R.message==savedMessage then say("招募已结束") end
+            savedMessage=nil
+        end
         if pending then
             if pending.remove then
                 if active()==false then finish(pending,true) end
             else
                 local current=call(api.GetActiveEntryInfo)
-                if current and sameActivities(pending.ids,clean(current.activityIDs)) then finish(pending,true) end
+                if current and active()==true and sameActivities(pending.ids,clean(current.activityIDs)) then
+                    finish(pending,true)
+                end
             end
             return
-        elseif form then R.closeRecruit() end
+        elseif form and (form.edit or active()==true) then
+            R.closeRecruit()
+        end
     end
     if form then
         if form.readonly~=(not allowed()) or form.group~=grouped() or form.edit~=active() then

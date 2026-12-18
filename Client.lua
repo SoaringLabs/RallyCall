@@ -40,7 +40,40 @@ local function contains(ids,id)
     for _,v in ipairs(ids or {}) do if clean(v)==id then return true end end
 end
 
-function R.catalog()
+-- Use the client group names and ordering. Missing group metadata leaves a
+-- selectable standalone activity, even on clients without the group API.
+local function mapGroup(groups, id, info)
+    local key = number(read(LFGUtil_GetActivityGroupForActivity, id)) or number(info.groupFinderActivityGroupID)
+    if not key or key<=0 or not api.GetActivityGroupInfo then return end
+    if not groups[key] then
+        local ok, name, order = pcall(api.GetActivityGroupInfo, key)
+        if not ok or text(name)=="" then return end
+        groups[key] = {id=key, name=text(name), order=number(order) or 0}
+    end
+    return groups[key]
+end
+
+local function nameBefore(a,b)
+    if a.name==b.name then return a.id<b.id end
+    if strcmputf8i then return strcmputf8i(a.name,b.name)<0 end
+    return a.name<b.name
+end
+
+local function mapBefore(a,b)
+    local x,y = a.group,b.group
+    if x~=y then
+        if not x or not y then return x==nil end
+        if x.order~=y.order then return x.order<y.order end
+        return nameBefore(x,y)
+    end
+    if a.order~=b.order then return a.order>b.order end
+    if a.upper~=b.upper then return a.upper>b.upper end
+    if a.level~=b.level then return a.level>b.level end
+    return nameBefore(a,b)
+end
+
+function R.catalog(groupMaps)
+    local groups={}
     local rows={}
     local active=read(api.GetActiveEntryInfo)
     local ignore=GetCVarBool("disableSuggestedLevelActivityFilter")
@@ -55,6 +88,19 @@ function R.catalog()
                 local lo,hi=number(info.minLevelSuggestion) or 0,number(info.maxLevelSuggestion) or 0
                 if native or ignore or (active and contains(clean(active.activityIDs),id))
                     or ((lo<=0 or level>=lo) and (hi<=0 or level<=hi)) then
+                    if groupMaps and cat==116 then
+                        a.group = mapGroup(groups, id, info)
+                        a.order = number(info.orderIndex) or 0
+                        a.upper = hi>0 and hi or math.huge
+                    end
+                    if (cat==2 or a.raid or cat==118 or cat==116) and lo>0 and hi>=lo then
+                        a.suggestedMin, a.suggestedMax = lo, hi
+                    end
+                    if a.raid then
+                        a.mapID = number(info.mapID)
+                        a.difficultyID = number(info.difficultyID)
+                        a.redirectedDifficultyID = number(info.redirectedDifficultyID)
+                    end
                     rows[#rows+1]=a
                 end
             end
@@ -62,10 +108,129 @@ function R.catalog()
     end
     table.sort(rows,function(a,b)
         if a.category~=b.category then return a.category<b.category end
+        if groupMaps and a.category==116 then return mapBefore(a,b) end
         if a.level~=b.level then return a.level>b.level end
         return a.id<b.id
     end)
     return rows
+end
+
+-- Expired saves may still report kills. Match the raid info panel's active flag.
+function R.raidLocks()
+    local locks = {}
+    local count = number(read(GetNumSavedInstances))
+    if not count then return end
+    for i=1,count do
+        local ok, _, id, _, difficulty, locked, extended, _, raid, _, _, total, killed, _, map =
+            pcall(GetSavedInstanceInfo, i)
+        if not ok or not number(difficulty) then return end
+        if clean(raid) and (clean(locked) or clean(extended)) then
+            if not number(map) or map<=0 or difficulty<=0 or not number(killed) or killed<0
+                or not number(total) or total<=0 or total<killed then return end
+            local redirect = number(read(C_RaidLocks and C_RaidLocks.GetRedirectedDifficultyID, map, difficulty))
+            locks[#locks+1] = {
+                map=map, difficulty=difficulty, redirect=redirect, killed=killed, total=total,
+                index=i, id=number(id),
+            }
+        end
+    end
+    return locks
+end
+
+-- Forever 1.60.1.71427: DungeonEncounter bits by map, restricted to
+-- difficulties present in GroupFinderActivity. Live saves take precedence.
+local raidEncounters = {
+    [249] = { difficulties={[9]=true, [186]=true},
+        {id=1084, name="奥妮克希亚"},
+    },
+    [2981] = { difficulties={[242]=true},
+        {id=3337, name="班达拉尔，巅峰守卫"},
+        {id=3338, name="老暮暗潜伏者"},
+        {id=3339, name="迷时军团"},
+        {id=3340, name="希尔维斯翠丝与风暴怨灵"},
+        {id=3341, name="月蚀女祭司"},
+        {id=3342, name="阿拉罗的复苏"},
+        {id=3343, name="追踪者静风"},
+        {id=3344, name="腐朽古树"},
+        {id=3345, name="深渊者加拉里斯"},
+        {id=3346, name="鬼影缠身的卡斯里斯"},
+        {id=3347, name="荆棘议会"},
+        {id=3348, name="缚梦者尼苏斯"},
+        {id=3349, name="荒野之王"},
+    },
+    [3052] = { difficulties={[243]=true},
+        {id=3491, name="寒嚎"},
+        {id=3483, name="悲伤之井"},
+        {id=3484, name="阿梅斯拉克斯"},
+        {id=3489, name="恐网者卡利斯"},
+        {id=3486, name="长者纠爪"},
+        {id=3485, name="萨亚德的折磨"},
+        {id=3487, name="德利纳尔·歌木"},
+        {id=3490, name="索尼娅·暗影之谷"},
+        {id=3488, name="翁布里诺斯"},
+    },
+}
+
+local function encounters(map, difficulty)
+    local list = raidEncounters[map]
+    if list and list.difficulties[difficulty] then return list end
+end
+
+-- Read a complete set from one source. Saved order can differ from DB2 order.
+function R.raidBosses(lock)
+    local list = encounters(lock.map, lock.difficulty)
+    if list and #list ~= lock.total then list = nil end
+    local function collect(live)
+        local bosses, count = {}, 0
+        for i=1,lock.total do
+            local name, dead
+            if live then
+                local ok, label, _, done = pcall(GetSavedInstanceEncounterInfo, lock.index, i)
+                if not ok or text(label)=="" then return end
+                name, dead = text(label), clean(done)
+            else
+                name = list[i].name
+                if lock.killed>0 and lock.killed<lock.total then
+                    dead = read(C_RaidLocks and C_RaidLocks.IsEncounterComplete, lock.map, list[i].id, lock.difficulty)
+                end
+            end
+            if lock.killed==0 or lock.killed==lock.total then dead = lock.killed>0 end
+            if type(dead)~="boolean" then dead=nil end
+            if dead then count=count+1 end
+            bosses[i]={name=name, dead=dead}
+        end
+        if count~=lock.killed then
+            for _,boss in ipairs(bosses) do boss.dead=nil end
+            return bosses, false
+        end
+        return bosses, true
+    end
+    local saved, valid
+    if lock.index and GetSavedInstanceEncounterInfo then
+        saved, valid = collect(true)
+        if valid then return saved end
+    end
+    if list then
+        local fallback, matched = collect(false)
+        if matched or not saved then return fallback end
+    end
+    return saved
+end
+
+function R.raidProgress(activity, locks)
+    if not locks or not activity.raid or not activity.difficultyID or activity.difficultyID<=0 then return end
+    local shared
+    for _,lock in ipairs(locks) do
+        if lock.map==activity.mapID then
+            if lock.difficulty==activity.difficultyID then return lock end
+            if lock.redirect and lock.redirect>0 and lock.redirect==activity.redirectedDifficultyID then
+                shared=lock
+            end
+        end
+    end
+    if shared then return shared end
+    local list = encounters(activity.mapID, activity.difficultyID)
+    if list then return {map=activity.mapID, difficulty=activity.difficultyID, killed=0, total=#list} end
 end
 
 -- FontString resolves intact search (Kt) and active-entry (Ku) tokens.
@@ -83,9 +248,7 @@ local function base(a,info)
         local entry=activity(clean(id))
         if entry then names[#names+1]=entry.name end
     end
-    local style=number(info.generalPlaystyle)
-    return {activity=a,names=names,comment=R.displayComment(info.comment) or "",members={},
-        style=style and read(GetGeneralPlaystyleString,style),roles={}}
+    return {activity=a,names=names,comment=R.displayComment(info.comment) or "",members={},roles={}}
 end
 
 local soloFields={TANK="tank",HEALER="healer",DAMAGER="dps"}
@@ -146,7 +309,6 @@ local function listing(id,a,previous)
     if previous then
         if #row.names==0 then row.names=previous.names end
         if row.comment=="" then row.comment=previous.comment end
-        row.style=row.style or previous.style
         if not row.leader or row.leader=="" then row.leader=previous.leader end
         if row.leader==previous.leader then row.class=row.class or previous.class end
         local roles=row.roles
@@ -190,19 +352,22 @@ end
 function R.results(a,previousByID)
     local total,ids=api.GetSearchResults()
     if type(clean(ids))~="table" or (number(total) or 0)>0 and #ids==0 then return end
-    local rows,missing,unreadable={},0,{}
+    local rows,missing,unreadable,foreign={},0,{},0
     for _,id in ipairs(ids) do
         local prev=previousByID and previousByID[id]
         local ok,row,reason=pcall(listing,id,a,prev and (prev.latest or prev))
-        -- A different activity indicates another search owns the shared cache.
-        if reason=="foreign" then return nil,"foreign" end
-        if ok and row then
+        -- Concurrent searches can share a result set. A multi-activity listing
+        -- matches if any of its activity IDs is the one we selected.
+        if reason=="foreign" then
+            foreign=foreign+1
+        elseif ok and row then
             rows[#rows+1]=row
         elseif reason~="delisted" then
             unreadable[id]=true
             missing=missing+1
         end
     end
+    if foreign>0 and foreign==#ids then return nil,"foreign" end
     if #rows==0 and missing>0 and not previousByID then return nil,"unavailable" end
     return rows,missing,unreadable
 end

@@ -3,7 +3,7 @@ BINDING_HEADER_RALLYCALL="集结号"
 BINDING_NAME_RALLYCALL_TOGGLE="打开或关闭集结号"
 R.rows={}
 local contacted={}
-local pending,dirty,queued
+local pending,dirty,late
 local SEARCH_TIMEOUT=30
 local whisperTarget
 local epoch=0
@@ -69,19 +69,17 @@ end
 local function schedule()
     R.nextRefresh=R.auto and R.selected and GetTime()+R.db.delay or nil
 end
-function R.changeDelay(seconds)
-    R.db.delay=seconds
-    schedule()
-    R.draw()
-end
-function R.toggleAuto()
-    R.auto=not R.auto
-    R.db.auto=R.auto
+function R.setAutoRefresh(seconds)
+    if seconds~=0 and seconds~=30 and seconds~=60 then return end
+    local enabled=seconds~=0
+    if R.auto==enabled and R.db.auto==enabled and (not enabled or seconds==R.db.delay) then return end
+    if enabled then R.db.delay=seconds end
+    R.auto,R.db.auto=enabled,enabled
     schedule()
     R.draw()
 end
 
-local function snapshot(completed)
+local function snapshot(completed, requireMatch)
     local known,byID={},{}
     for _,r in ipairs(R.rows) do
         known[r.key]=r
@@ -89,6 +87,7 @@ local function snapshot(completed)
     end
     local ok,rows,missing,unreadable=pcall(R.results,R.selected,not completed and byID or nil)
     if not ok or not rows then return false,missing end
+    if requireMatch and #rows==0 then return false,"empty" end
     local function retain(prev,latest)
         -- Keep solo identity and role filters stable if the player joined a group.
         local row=prev.n==1 and prev or latest or prev
@@ -129,14 +128,45 @@ local function snapshot(completed)
     R.draw()
     return true,missing
 end
-local function finish(errorText)
+-- Empty and failed events have no activity ID. During overlap, give a matching
+-- result a short head start and accept late matches until the original deadline.
+local function deferAmbiguous(req, failed)
+    if req.deferred then return end
+    req.deferred=true
+    C_Timer.After(2,function()
+        if pending~=req or req.epoch~=epoch then return end
+        pending,R.searchStart,late=nil,nil,req
+        if not failed then
+            R.rows,R.updated={},GetTime()
+        end
+        message(failed and "搜索失败，请稍后手动刷新" or "")
+        R.draw()
+    end)
+end
+
+local function finish(errorText, fromEvent)
     local req=pending
-    if not req then return end
+    if not req then
+        if late and late.epoch~=epoch and fromEvent then late=nil; return end
+        if late and fromEvent and not errorText then
+            local matched,missing=snapshot(true,true)
+            if matched then
+                late=nil
+                message(missing>0 and ("暂缺 "..missing.." 条") or "")
+                if missing>0 then dirty=GetTime()+0.5 end
+            end
+        end
+        return
+    end
+    if errorText and fromEvent and req.overlap then
+        deferAmbiguous(req,true)
+        return
+    end
     local success,detail
-    if not errorText and req.epoch==epoch then
-        success,detail=snapshot(true)
-        -- A late response for a previous dungeon must not consume our request.
-        if not success and detail=="foreign" then return end
+    if not errorText then
+        success,detail=snapshot(true,req.overlap)
+        if detail=="foreign" then return end
+        if detail=="empty" then deferAmbiguous(req,false); return end
         if not success and not req.recheck then
             req.recheck=true
             C_Timer.After(0.5,function()
@@ -146,28 +176,11 @@ local function finish(errorText)
         end
     end
     pending,R.searchStart=nil,nil
-    if errorText and req.epoch~=epoch and not queued then R.status(); return end
     if errorText then
         R.auto=false
-        queued=false
         R.nextRefresh=nil
-        if req.epoch~=epoch then
-            message("上次请求未成功，请稍后刷新当前活动")
-        else
-            message(errorText.."，请稍后手动刷新")
-        end
+        message(errorText.."，请稍后手动刷新")
         R.draw()
-        return
-    end
-    if req.epoch~=epoch then
-        R.status()
-        if queued and frame:IsShown() then
-            queued=false
-            local latest=epoch
-            C_Timer.After(0,function()
-                if epoch==latest and frame:IsShown() and not pending and R.selected then R.request() end
-            end)
-        end
         return
     end
     if success then
@@ -185,14 +198,11 @@ end
 function R.request()
     if not frame:IsShown() then return end
     if not R.selected then message("请先选择活动"); return end
-    if pending then
-        queued=pending.epoch~=epoch
-        return
-    end
+    if pending then return end
     if InCombatLockdown() then schedule();message("战斗中暂停搜索");return end
     local a=R.selected
-    local req={epoch=epoch}
-    pending,queued,dirty=req,false,nil
+    local req={epoch=epoch, overlap=late~=nil}
+    pending,dirty,late=req,nil,nil
     R.searchStart=GetTime()
     message("")
     schedule()
@@ -200,23 +210,64 @@ function R.request()
     if pending~=req then return end
     if not ok or R.clean(result)==false then finish("搜索受限");return end
     C_Timer.After(SEARCH_TIMEOUT,function()
+        if late==req then late=nil end
         if pending==req then
             finish("搜索超时（"..SEARCH_TIMEOUT.." 秒）")
         end
     end)
 end
+-- Store only IDs. Resolve against the current character's available activities.
+local recentCache
+function R.recentActivities()
+    if recentCache then return recentCache end
+    local ids=R.db and R.db.recentActivities
+    if type(ids)~="table" or not ids[1] then recentCache={}; return recentCache end
+    local ok,items=pcall(R.catalog)
+    if not ok or #items==0 then return {} end
+    local byId={}
+    for _,item in ipairs(items) do byId[item.id]=item end
+    recentCache={}
+    for i=1,3 do
+        local item=byId[ids[i]]
+        if item then
+            recentCache[#recentCache+1]=item
+            byId[item.id]=nil
+        end
+    end
+    return recentCache
+end
+
+local function rememberActivity(id)
+    local previous=R.db.recentActivities
+    local ids={id}
+    if type(previous)=="table" then
+        for i=1,3 do
+            local old=previous[i]
+            if type(old)=="number" and old~=id and old~=ids[2] then ids[#ids+1]=old end
+            if #ids==3 then break end
+        end
+    end
+    R.db.recentActivities=ids
+    recentCache=nil
+end
+
 function R.select(a)
     R.dismiss()
     if (R.selected and R.selected.id)==(a and a.id) then return end
     epoch=epoch+1
+    if a then rememberActivity(a.id) end
     R.resetPlayerFilters()
     R.selected,R.rows,R.updated,R.nextRefresh=a,{},nil,nil
-    queued,dirty=false,nil
+    dirty,R.searchStart=nil,nil
+    -- Detach the old search immediately. Its timer cannot finish a new request.
+    if pending then late,pending=pending,nil end
     R.draw(true)
     message("")
     if a then R.request() end
 end
 local function invalidateMenu()
+    recentCache=nil
+    if not R.selected and frame:IsShown() then R.draw() end
     if frame:IsShown() then R.dismiss() end
     if R.selected then
         local ok,items=pcall(R.catalog)
@@ -229,6 +280,7 @@ local function invalidateMenu()
 end
 local events=CreateFrame("Frame")
 for _,event in ipairs({"PLAYER_LOGIN","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
+    "LFG_LIST_ENTRY_EXPIRED_TIMEOUT","LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS",
     "LFG_LIST_ENTRY_CREATION_FAILED","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED",
     "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_UPDATE_SEARCH_RESULTS","LFG_LIST_ACTIVE_ENTRY_UPDATE",
     "GROUP_ROSTER_UPDATE","CHAT_MSG_WHISPER_INFORM","PLAYER_LEVEL_UP","CVAR_UPDATE","LFG_LIST_AVAILABILITY_UPDATE"}) do
@@ -239,7 +291,7 @@ events:SetScript("OnEvent",function(_,event,first,second)
     if event=="PLAYER_LOGIN" then
         RallyCallDB=RallyCallDB or {}
         R.db=RallyCallDB
-        if R.db.delay~=30 and R.db.delay~=60 then R.db.delay=15 end
+        if R.db.delay~=60 then R.db.delay=30 end
         R.auto=R.db.auto==true
         R.sortMode=R.nextSort[R.db.sortMode] and R.db.sortMode or "latest"
         R.db.angle=R.db.angle or 2.5
@@ -247,8 +299,8 @@ events:SetScript("OnEvent",function(_,event,first,second)
         print(R.DS.colorize("集结号","accent").."  输入 /rally 打开找队伍面板")
     elseif not R.db then return
     elseif event=="CHAT_MSG_WHISPER_INFORM" then sent(second)
-    elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then finish()
-    elseif event=="LFG_LIST_SEARCH_FAILED" then finish("搜索失败")
+    elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then finish(nil,true)
+    elseif event=="LFG_LIST_SEARCH_FAILED" then finish("搜索失败",true)
     elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" or event=="LFG_LIST_UPDATE_SEARCH_RESULTS" then
         if R.updated and not pending and frame:IsShown() then
             if event=="LFG_LIST_SEARCH_RESULT_UPDATED" and R.clean(first) then
@@ -279,9 +331,10 @@ end)
 frame:SetScript("OnHide",function()
     R.closeRecruit()
     R.dismiss()
-    R.nextRefresh,dirty,queued=nil,nil,false
+    R.nextRefresh,dirty=nil,nil
 end)
 frame:SetScript("OnShow",function()
+    recentCache=nil
     R.recruitEvent("SHOW")
     R.DS.appear(frame, "panel")
     R.draw()
