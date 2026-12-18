@@ -114,7 +114,9 @@ function methods:GetFrameStrata()
     return self.strata or (self.parent and self.parent:GetFrameStrata()) or "MEDIUM"
 end
 function methods:SetFrameLevel(level) self.level=level end
-function methods:GetFrameLevel() return self.level or 2 end
+function methods:GetFrameLevel()
+    return self.level or (self.parent and self.parent:GetFrameLevel()+1) or 0
+end
 function methods:SetJustifyH(align) self.align=align end
 function methods:SetFont(_,size) self.fontSize=size end
 function methods:SetColorTexture(r,g,b,a) self.fill=table.concat({r,g,b,a},",") end
@@ -269,6 +271,8 @@ for _,w in ipairs(frames) do
     if w.SetItemsEnabled and w:IsOpen() then menu=w end
 end
 assert(menu)
+assert(R.panel:GetFrameStrata()=="HIGH" and menu:GetFrameStrata()=="HIGH",
+    "menus must cover the browser while staying below system dialogs")
 local startY=menu.point[5]
 local downY=arrow._lines[1].line.startPoint[4]
 local function checkProgress()
@@ -546,6 +550,7 @@ assert(R.sortMode=="desc")
 local action=findWidget(function(w) return w.caption and w.caption.text=="密语" and w.OnMouseDown end)
 local tip=R.DS.getTooltip()
 local owner=action:GetParent()
+assert(menu:GetFrameLevel()>action:GetFrameLevel(), "menu must cover listing actions")
 assert(not action.icon:IsShown())
 assert(owner.number.fontSize==15 and owner.number.text=="4/5" and owner.note.fontSize==13)
 assert(owner.activity.text=="黑石塔下层")
@@ -1178,7 +1183,8 @@ do
     gear:OnClick()
     assert(drawer:IsShown() and hasText("test-version"))
     local shade=drawer.parent
-    assert(shade:IsShown() and shade.mouseEnabled and shade:GetFrameStrata()=="FULLSCREEN_DIALOG")
+    assert(shade:IsShown() and shade.mouseEnabled and shade:GetFrameStrata()=="HIGH")
+    assert(drawer:GetFrameLevel()>shade:GetFrameLevel() and shade:GetFrameLevel()>action:GetFrameLevel())
     assert(shade.parent==gear.parent.parent and shade.point[2]==0 and shade.point[3]==-gear.parent.h)
     assert(shade.w==shade.parent.w and shade.h+gear.parent.h==shade.parent.h)
     assert(shade:GetAlpha()==0 and drawer.point[4]==shade.w-drawer.w+18)
@@ -1694,9 +1700,10 @@ do
     assert(shade:GetAlpha()>0 and shade:GetAlpha()<1 and dialog.point[5]<0)
     animate(.1)
     assert(shade:GetAlpha()==1 and dialog.point[5]==0)
-    assert(R.panel:GetFrameStrata()=="DIALOG")
-    assert(dialog.parent:GetFrameStrata()=="FULLSCREEN_DIALOG","shade must cover nested listing controls")
-    assert(dialog:GetFrameStrata()=="FULLSCREEN_DIALOG" and box:GetFrameStrata()=="FULLSCREEN_DIALOG")
+    assert(R.panel:GetFrameStrata()=="HIGH")
+    assert(shade:GetFrameStrata()=="HIGH" and shade:GetFrameLevel()>action:GetFrameLevel())
+    assert(dialog:GetFrameLevel()>shade:GetFrameLevel() and box:GetFrameLevel()>dialog:GetFrameLevel())
+    assert(dialog:GetFrameStrata()=="HIGH" and box:GetFrameStrata()=="HIGH")
     local tank,heal,dps=control("坦克"),control("治疗"),control("输出")
     assert(tank.point[3]==heal.point[3] and heal.point[3]==dps.point[3])
     assert(tank.point[2]+tank.w<heal.point[2] and heal.point[2]+heal.w<dps.point[2])

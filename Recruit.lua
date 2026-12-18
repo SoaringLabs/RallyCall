@@ -153,8 +153,7 @@ local function build()
     ui.shade=shade
     shade:Hide()
     shade:SetAllPoints(R.panel)
-    -- The browser and its nested rows share DIALOG. Raise the entire modal tree.
-    shade:SetFrameStrata("FULLSCREEN_DIALOG")
+    DS.raiseOverlay(shade)
     shade:EnableMouse(true)
     shade:EnableMouseWheel(true)
     local f=DS.createSurface(shade,{w=712,h=392,bg="bgFrame",border="borderFrame",corners=true})

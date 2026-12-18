@@ -485,7 +485,7 @@ end
 local frame = CreateFrame("Frame", "RallyCallPanel", UIParent)
 R.panel = frame
 frame:Hide()
-frame:SetFrameStrata("DIALOG")
+frame:SetFrameStrata("HIGH")
 frame:SetSize(PANEL_W, PANEL_H)
 frame:SetClampedToScreen(true)
 frame:SetMovable(true)
@@ -1509,7 +1509,7 @@ end
 local settingsShade = DS.createSurface(body, {
     x=0, y=TITLE_H, w=BODY_W, h=BODY_H-TITLE_H, bg="bgShadow",
 })
-settingsShade:SetFrameStrata("FULLSCREEN_DIALOG")
+DS.raiseOverlay(settingsShade)
 settingsShade:EnableMouse(true)
 settingsShade:EnableMouseWheel(true)
 settingsShade:Hide()
