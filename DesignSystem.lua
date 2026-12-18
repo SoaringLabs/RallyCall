@@ -3,6 +3,12 @@ local _, R = ...
 local DS = {}
 R.DS = DS
 
+-- Inherit HIGH from the panel. Leave room for nested rows, masks and
+-- action buttons below each overlay without competing with system dialogs.
+function DS.raiseOverlay(frame)
+    frame:SetFrameLevel(frame:GetParent():GetFrameLevel() + 20)
+end
+
 local FONT_PATH = STANDARD_TEXT_FONT or "Fonts\\ARKai_T.ttf"
 
 local function parseColor(hex, alpha)
@@ -1351,7 +1357,7 @@ function DS.createPopover(parent, opts)
         bg = "bgDropdown",
         border = "borderDropdown",
     })
-    pop:SetFrameStrata("FULLSCREEN_DIALOG")
+    DS.raiseOverlay(pop)
     local progress, start, goal, elapsed, duration = 0, 0, 0, 0, 0
     local function render(value)
         progress = value
