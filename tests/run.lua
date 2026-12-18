@@ -359,6 +359,18 @@ do
             for _ in pairs(marked) do n=n+1 end
             assert(n==3 and marked[ids[1]] and marked[ids[2]] and marked[ids[3]])
         end
+        -- Verify each drop independently, including both Stratholme entrances.
+        local owned
+        C_Item={GetItemCount=function(id) return id==owned and 1 or 0 end}
+        for i,activity in ipairs({837,812,811,813,814,815,797,1603,816,810,1979,1978}) do
+            active=({96075,96076,96087,96088})[math.ceil(i/3)]
+            owned=272016+i
+            local marked=R.weeklyActivities()
+            assert(marked[activity]=="complete")
+            for id,status in pairs(marked) do
+                assert(id==activity or status=="weekly")
+            end
+        end
         active=96087
         local width=row.caption.w
         menu:OnEvent("QUEST_LOG_UPDATE")
@@ -368,6 +380,29 @@ do
         local badgeX=row.levelLabel.point[2]+badge.point[4]-badge.w
         assert(badge.point[4]==-2 and 12+row.caption.w+6==badgeX)
         assert(wash:IsShown() and wash.gradient[1]=="HORIZONTAL" and wash.gradient[3][4]==0)
+        local gold,captionWidth=badge.bg.fill,row.caption.w
+        assert(not badge.check:IsShown() and badge.w==32)
+        owned=272023
+        menu:OnEvent("BAG_UPDATE_DELAYED")
+        assert(badge.check:IsShown() and badge.check.point[2]==badge and badge.label.text=="周常")
+        assert(badge.w==46 and badge.bg.fill~=gold and not wash:IsShown())
+        assert(row.caption.w==captionWidth-14 and 12+row.caption.w+6==badgeX-14)
+        row:OnEnter()
+        row:OnLeave()
+        row:SetState("active")
+        row:SetState("default")
+        assert(badge.check:IsShown() and not wash:IsShown())
+        owned=nil
+        menu:OnEvent("BAG_UPDATE_DELAYED")
+        assert(not badge.check:IsShown() and wash:IsShown() and badge.bg.fill==gold)
+        assert(badge.w==32 and row.caption.w==captionWidth)
+        C_Item.GetItemCount=function() return 1 end
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        assert(badge.check:IsShown())
+        C_Item.GetItemCount=function() error("restricted") end
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        assert(not badge.check:IsShown() and badge.bg.fill==gold and wash:IsShown())
+        C_Item=nil
         local normal=badge.border.top.fill
         row:OnEnter()
         assert(badge.border.top.fill~=normal)
@@ -403,7 +438,7 @@ do
         C_QuestLog=nil
         menu:OnEvent("QUEST_LOG_UPDATE")
         assert(not row.progress:IsShown() and not badge:IsShown() and not wash:IsShown())
-        print("PASS weekly dungeon sets, active log only, unavailable data and recycled rows")
+        print("PASS weekly item mappings, badge updates, active log only, unavailable data and recycled rows")
     end
     local locked, extended, killed, total, difficulty, map = false, false, 1, 13, 9, 123
     local requestsForLocks=0
