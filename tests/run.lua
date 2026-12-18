@@ -128,6 +128,8 @@ function methods:SetSize(w,h) self.w,self.h=w,h end
 function methods:SetWidth(w) self.w=w end
 function methods:GetWidth() return self.w or 160 end
 function methods:GetStringWidth() return #(self.text or "")*5 end
+function methods:SetWordWrap(value) self.wrap=value end
+function methods:SetMaxLines(value) self.maxLines=value end
 function methods:GetStringHeight() return 15 end
 function methods:GetEffectiveScale() return 1 end
 function methods:GetLeft() return self.left or 10 end
@@ -164,6 +166,9 @@ function methods:CreateFontString() return CreateFrame("Font",nil,self) end
 UISpecialFrames,SlashCmdList,RAID_CLASS_COLORS,LOCALIZED_CLASS_NAMES_MALE={},{},{},{MAGE="法师",DRUID="德鲁伊",PRIEST="牧师"}
 Minimap,UIParent,GameTooltip=CreateFrame(),CreateFrame(),CreateFrame()
 UIParent:SetSize(1440,900)
+local displayHeight=2160
+function GetPhysicalScreenSize() return displayHeight*16/9,displayHeight end
+function methods:GetUnboundedStringWidth() return self.naturalWidth or self:GetStringWidth() end
 RAID_CLASS_COLORS.MAGE={colorStr="ff69ccf0"}
 RAID_CLASS_COLORS.DRUID={colorStr="ffff7d0a"}
 RAID_CLASS_COLORS.PRIEST={colorStr="ffffffff"}
@@ -534,6 +539,19 @@ do
     local version=findWidget(function(w) return w.text=="vtest-version" end)
     assert(version.parent==summary.parent and version.point[2]+version.w==924)
     assert(order.point[2]+order.w+24==version.point[2] and version.fontSize<order.fontSize)
+    local before=version.w
+    version.naturalWidth=before+12.25
+    displayHeight=720
+    R.panel:OnEvent("DISPLAY_SIZE_CHANGED")
+    advance(.25)
+    assert(version.w>=version.naturalWidth and version.point[2]+version.w==924,"stale version width")
+    assert(order.point[2]+order.w+24==version.point[2],"sort label overlaps version")
+    local badge=findWidget(function(w) return w.parent==summary.parent and w.label and w.SetStatus end)
+    assert(badge.point[2]+badge.w+10==order.point[2] and badge.label.w==badge.w-24)
+    version.naturalWidth=nil
+    displayHeight=2160
+    advance(.25)
+    assert(version.w==before, "resolution restored without a scale event")
 end
 local sort=findWidget(function(w) return w.caption and w.caption.text=="人数" end)
 assert(sort.down:IsShown() and not sort.up:IsShown() and sort.down:GetWidth()==7)
@@ -555,6 +573,7 @@ local owner=action:GetParent()
 assert(menu:GetFrameLevel()>action:GetFrameLevel(), "menu must cover listing actions")
 assert(not action.icon:IsShown())
 assert(owner.number.fontSize==15 and owner.number.text=="4/5" and owner.note.fontSize==13)
+assert(owner.number.w==58 and owner.number.point[2]+owner.number.w+8==owner.leader.point[2])
 assert(owner.activity.text=="黑石塔下层")
 local originalNames=owner.row.names
 owner.row.names={"黑石塔下层","通灵学院","黑石塔上层"}
@@ -569,9 +588,29 @@ for i,role in ipairs({"tank","heal","dps"}) do
     local slot=comp.slots[i]
     assert(slot.count.fontSize==14 and slot.count.text==(i==3 and "4" or "0"))
     assert(slot.icon.atlas=="groupfinder-icon-role-large-"..role and slot.icon:GetWidth()==22)
+    assert(slot.count:GetWidth()>=24 and slot.icon.point[4]+22<=i*R.DS.size.roleSlot)
     assert(slot.count.align=="CENTER" and slot.icon.point[4]==slot.count.point[2]+slot.count:GetWidth()+1)
 end
 local first=owner.row
+do
+    assert(owner.leader.w==118 and owner.leader.point[2]+118+6==owner.composition.point[2])
+    assert(owner.activity.point[2]+owner.activity.w+8==owner.number.point[2])
+    assert(not owner.leader.wrap and owner.note.wrap and owner.note.maxLines==2)
+    local leader,comment=first.leader,first.comment
+    first.leader="风吹过艾尔文森林-测试服务器"
+    first.comment=string.rep("来个治疗，打完直接下一把。欢迎新手，组满就出发。",4)
+    R.draw()
+    owner:OnEnter()
+    local function fullLine(text)
+        return findWidget(function(w)
+            return w.parent==tip and w:IsShown() and w.wrap and w.text==text and w.h==0
+        end)
+    end
+    assert(fullLine(first.activity.name.."  ·  "..first.leader) and fullLine(first.comment))
+    owner:OnLeave()
+    first.leader,first.comment=leader,comment
+    R.draw()
+end
 do
     local members, activity = first.members, first.activity
     LOCALIZED_CLASS_NAMES_MALE.PALADIN="圣骑士"
@@ -614,6 +653,7 @@ raid.activity,raid.n=c,36
 local teamHeader=findWidget(function(w) return w.text=="团队" end)
 local noteHeader=findWidget(function(w) return w.text=="说明" end)
 local dungeonWidth=owner.note:GetWidth()
+assert(dungeonWidth==353,"wider role counts must not narrow the recruitment note")
 R.selected,R.rows=c,{}
 R.draw()
 assert(not teamHeader:IsShown() and noteHeader.point[2]==comp.point[2])
@@ -683,6 +723,7 @@ do
     R.draw()
     assert(owner.row==mine and clear:GetParent():IsShown() and summary.text:find("另置顶 1"))
     assert(action.caption.text=="当前队伍" and not action._enabled)
+    assert(action.caption.w==66 and not action.icon:IsShown())
     assert(owner.activity:GetHeight()==owner:GetHeight())
     R.pin=pin
     R.selected,R.rows=c,{raid}
@@ -1290,6 +1331,25 @@ do
     for i,label in ipairs({scaleLabel,alphaLabel}) do
         assert(label.align=="RIGHT" and label.point[2]+label.w==sliders[i].point[2]+sliders[i].w)
     end
+    UIParent:SetSize(1187.2,667.8)
+    sliders[1]:SetValue(125)
+    assert(R.db.scale==125 and R.panel:GetScale()*604<=667.8 and R.panel:GetScale()>=1.10)
+    assert(scaleLabel.text=="125%" and hasText("窗口缩放（实际 110%）"))
+    local savedX,savedY=R.db.x,R.db.y
+    for _,wh in ipairs({{1365,768},{1024,768},{940,604},{700,400},{640,480},{1920,1080}}) do
+        UIParent:SetSize(wh[1],wh[2])
+        advance(.25)
+        local scale=R.panel:GetScale()
+        assert(scale*940<=wh[1]+.001 and scale*604<=wh[2]+.001)
+        assert(R.db.scale==125 and R.db.x==savedX and R.db.y==savedY)
+    end
+    UIParent:SetSize(800,900)
+    advance(.25)
+    assert(R.panel:GetScale()*940<=800 and R.db.scale==125)
+    UIParent:SetSize(1440,900)
+    R.panel:OnEvent("UI_SCALE_CHANGED")
+    advance(.25)
+    assert(R.panel:GetScale()==1.25 and R.db.scale==125)
     sliders[1]:SetValue(110)
     local alpha = sliders[2]
     alpha:OnMouseDown("LeftButton")
@@ -1667,6 +1727,9 @@ do
         box:OnTextChanged(true)
     end
     box.Instructions=CreateFrame("Font",nil,box)
+    comment:SetSize(394,47)
+    box:SetWidth(376)
+    box.Instructions:SetWidth(394)
     box.Instructions:SetText("native")
     box.insets={1,2,3,4}
     function box:GetTextInsets() return unpack(self.insets) end
@@ -1740,6 +1803,8 @@ do
     assert(tank.point[2]+tank.w<heal.point[2] and heal.point[2]+heal.w<dps.point[2])
     assert(dps.point[2]+dps.w==comment.parent.point[2]+comment.parent.w)
     assert(hasText("已选 1 / 2"))
+    assert(box:GetWidth()==246, "edit box must fit the 264-unit viewport including scrollbar space")
+    assert(box.Instructions:GetWidth()==230, "hint must fit the padded text area")
     assert(table.concat(box.insets,",")=="8,8,6,6")
     assert(box.Instructions.point[4]==8 and box.Instructions.point[5]==-6)
     assert(box.Instructions.fontSize==12 and dialog.w==712 and dialog.h==392)
@@ -1748,11 +1813,15 @@ do
     assert(first.point[3]==second.point[3] and math.abs(first.point[2]-second.point[2])==196)
     assert(first.levelLabel.text=="(55-60)" and second.levelLabel.text=="(60)")
     assert(first.levelLabel.align=="RIGHT" and first.levelLabel.fontSize==11)
+    assert(first.levelLabel.w==64 and first.levelLabel.point[2]+first.levelLabel.w==186)
     assert(first.caption.w<second.caption.w)
+    first.levelLabel.naturalWidth=62
     assert(first.tick.point[1]=="CENTER" and first.tick:IsShown() and not second.tick:IsShown() and control("清空"):IsShown())
     click("清空")
     assert(hasText("已选 0 / 2") and not control("清空"):IsShown() and not control("发布招募")._enabled)
     click("副本812")
+    assert(first.caption.w==156-62-5)
+    first.levelLabel.naturalWidth=nil
     click("副本797")
     assert(hasText("已选 2 / 2"))
     click("坦克")
@@ -1773,6 +1842,7 @@ do
     assert(not shade:IsShown() and not shade.OnUpdate)
     assert(comment:GetFrameStrata()=="HIGH")
     assert(comment.parent==native and box.Instructions.text=="native")
+    assert(box:GetWidth()==376 and box.Instructions:GetWidth()==394)
     assert(table.concat(box.insets,",")=="1,2,3,4")
     assert(box.Instructions.point[4]==1 and box.Instructions.point[5]==-2)
     assert(box.Instructions.face=="native.ttf" and box.Instructions.fontSize==16 and box.Instructions.flags=="OUTLINE")
@@ -1818,8 +1888,10 @@ do
     assert(comment.parent==native and box.text=="官方尚未保存的修改" and native.dirty)
     native:SetDirty(false)
     R.openRecruit()
+    assert(box:GetWidth()==246 and box.Instructions:GetWidth()==230)
     typeNote("放弃修改")
     R.closeRecruit()
+    assert(box:GetWidth()==376 and box.Instructions:GetWidth()==394)
     assert(not native.dirty and box.text==active.comment)
     R.openRecruit()
     click("坦克")

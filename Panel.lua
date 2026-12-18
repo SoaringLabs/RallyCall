@@ -15,14 +15,15 @@ local LIST_W = BODY_W - 10
 -- Shared column geometry guarantees pixel-aligned header and rows.
 local actionX = LIST_W - DS.space.lg - 66
 local activityW = 120
-local numberX = 14 + activityW + DS.space.lg
-local leaderX = numberX + 54 + DS.space.lg
-local teamX, teamW = leaderX + 114 + DS.space.lg, 3 * DS.size.roleSlot
-local noteX = teamX + teamW + DS.space.lg
+local numberW, numberGap, leaderW = 58, 8, 118
+local numberX = 14 + activityW + numberGap
+local leaderX = numberX + numberW + numberGap
+local teamX, teamW = leaderX + leaderW + DS.space.sm, 3 * DS.size.roleSlot
+local noteX = teamX + teamW + DS.space.sm
 local COLS = {
     activity    = { x = 14,  w = activityW  },
-    number      = { x = numberX, w = 54  },
-    leader      = { x = leaderX, w = 114 },
+    number      = { x = numberX, w = numberW  },
+    leader      = { x = leaderX, w = leaderW },
     composition = { x = teamX, w = teamW },
     note        = { x = noteX, w = actionX - noteX - DS.space.lg },
     action      = { x = actionX, w = 66 },
@@ -884,24 +885,16 @@ local footerBar = DS.createSurface(body, {
 DS.addDivider(footerBar, "HORIZONTAL", { edge = "TOP", color = "borderSubtle" })
 
 local version = C_AddOns and C_AddOns.GetAddOnMetadata(addonName, "Version") or ""
-local sortRight = BODY_W - 14
+local versionLabel, versionDivider
 if version ~= "" then
-    local label = DS.createText(footerBar, {
+    versionLabel = DS.createText(footerBar, {
         text="v"..version:gsub("^[vV]", ""), style="caption", size=10,
         color="textFaint", align="RIGHT",
     })
-    local width = math.min(160, math.ceil(label:GetStringWidth()) + 2)
-    label:SetSize(width, FOOTER_H)
-    label:SetPoint("TOPLEFT", sortRight-width, 0)
-    label:SetAlpha(0.9)
-    local dividerX = sortRight - width - DS.space.lg
-    DS.addDivider(footerBar, "VERTICAL", {x=dividerX, insetTop=10, insetBottom=10, color="borderControl"})
-    sortRight = dividerX - DS.space.lg
+    versionLabel:SetAlpha(0.9)
+    versionDivider = DS.addDivider(footerBar, "VERTICAL", {insetTop=10,insetBottom=10,color="borderControl"})
 end
-local sortX = sortRight - 90
-local statusBadge = DS.createStatusBadge(footerBar, {
-    x=334, y=4, w=sortX-334-10, h=24,
-})
+local statusBadge = DS.createStatusBadge(footerBar, {x=334, y=4, h=24})
 local footerLeft = DS.createText(footerBar, {
     x = 14,
     y = 0,
@@ -913,15 +906,32 @@ local footerLeft = DS.createText(footerBar, {
 })
 
 local footerRight = DS.createText(footerBar, {
-    x = sortX,
-    y = 0,
-    w = sortRight - sortX,
+    w = 90,
     h = FOOTER_H,
     style = "caption",
     size = 11,
     color = "textFaint",
     align = "RIGHT",
 })
+
+local function layoutFooter()
+    local right = BODY_W - 14
+    if versionLabel then
+        local width = math.min(160, math.ceil(versionLabel:GetUnboundedStringWidth()) + 2)
+        versionLabel:SetSize(width, FOOTER_H)
+        versionLabel:SetPoint("TOPLEFT", right-width, 0)
+        local dividerX = right - width - DS.space.lg
+        versionDivider:ClearAllPoints()
+        versionDivider:SetPoint("TOPLEFT", dividerX, -10)
+        versionDivider:SetPoint("BOTTOMLEFT", dividerX, 10)
+        right = dividerX - DS.space.lg
+    end
+    local sortX = right - 90
+    footerRight:SetPoint("TOPLEFT", sortX, 0)
+    local badgeWidth = sortX - 334 - 10
+    statusBadge:SetWidth(badgeWidth)
+    statusBadge.label:SetWidth(badgeWidth - 24)
+end
 
 -- Created only on the first empty visit. Other empty states keep their own actions.
 local welcome
@@ -1182,7 +1192,7 @@ local noActivities = DS.createText(menu, {
     x=CATEGORY_W, y=38, w=260, h=24, align="CENTER", color="textMuted", text="暂无可选活动",
 })
 local ITEM_W = MENU_W - CATEGORY_W - 8
-local LEVEL_W = 62
+local LEVEL_W = DS.size.levelRange
 local function progressColor(lock)
     if lock.killed == 0 then return "textMuted" end
     return lock.killed == lock.total and "success" or "accent"
@@ -1302,7 +1312,7 @@ local function updateProgress(btn, locks, weekly)
     btn.lock = R.raidProgress(a, locks)
     btn.weekly = a.category==2 and weekly and weekly[a.id] or false
     btn.progress:SetShown(btn.lock ~= nil)
-    local right = 10 + (a.suggestedMin and math.max(34, btn.levelLabel:GetStringWidth()) + 6 or 0)
+    local right = 10 + (a.suggestedMin and math.max(34, btn.levelLabel:GetUnboundedStringWidth()) + 6 or 0)
     if btn.weekly then
         if not btn.weeklyBadge then addWeeklyBadge(btn) end
         -- Reserve the entire level column, even when the level text is short.
@@ -1559,6 +1569,26 @@ local function positionPanel()
     frame:SetPoint("CENTER", UIParent, "CENTER", (R.db.x or 0)/scale, (R.db.y or 0)/scale)
 end
 
+-- UI replacements may scale UIParent without firing UI_SCALE_CHANGED.
+-- Recheck the geometry on the existing visible-panel tick, not every frame.
+local lastWidth,lastHeight,lastPixels,lastScale,scaleTitle
+function R.layoutPanel(force)
+    local w,h = UIParent:GetWidth(),UIParent:GetHeight()
+    local _,pixels = GetPhysicalScreenSize()
+    if w<=0 or h<=0 or not pixels or pixels<=0 then return end
+    local requested = R.db.scale
+    if not force and w==lastWidth and h==lastHeight and pixels==lastPixels and requested==lastScale then return end
+    lastWidth,lastHeight,lastPixels,lastScale = w,h,pixels,requested
+    local limit = math.floor(100*math.min(w/PANEL_W,h/PANEL_H))
+    local percent = math.max(1, math.min(requested,limit))
+    frame:SetScale(percent/100)
+    positionPanel()
+    layoutFooter()
+    if scaleTitle then
+        scaleTitle:SetText(percent<requested and ("窗口缩放（实际 "..percent.."%）") or "窗口缩放")
+    end
+end
+
 local function createLauncher(db)
     local b = CreateFrame("Button", "RallyCallLauncher", UIParent)
     b:SetSize(98, 32)
@@ -1691,7 +1721,8 @@ local function buildSettings()
     label(drawer,16,204,60,20,"窗口外观","control","accent")
     DS.addDivider(drawer,"HORIZONTAL",{y=214,insetLeft=78,insetRight=16,color="borderFrame"})
     local function slider(y, title, key, low, high, default, apply)
-        label(drawer,16,y,168,24,title)
+        local titleLabel=label(drawer,16,y,200,24,title)
+        if key=="scale" then scaleTitle=titleLabel end
         local caption=label(drawer,248,y,48,24,"","control","accentBright","RIGHT")
         local control = CreateFrame("Slider", nil, drawer)
         control:SetPoint("TOPLEFT", 16, -y-36)
@@ -1735,9 +1766,8 @@ local function buildSettings()
         control:SetScript("OnValueChanged", update)
         return control
     end
-    slider(240, "窗口缩放", "scale", 75, 125, 100, function(value)
-        frame:SetScale(value)
-        positionPanel()
+    slider(240, "窗口缩放", "scale", 75, 125, 100, function()
+        R.layoutPanel(true)
     end)
     local transparency = slider(312, "背景透明度", "transparency", 0, 80, 2, function(value)
         local r, g, b = DS.rgba("bgFrame")
@@ -1847,7 +1877,13 @@ settingsButton = DS.createButton(bar, {
     end,
 })
 frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
-frame:SetScript("OnEvent", function()
+frame:RegisterEvent("UI_SCALE_CHANGED")
+frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+frame:SetScript("OnEvent", function(_,event)
+    if event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
+        lastPixels=nil
+        return
+    end
     if not frame:IsShown() then return end
     if classMenu:IsOpen() and not classMenu:IsMouseOver() and not classTrigger:IsMouseOver() then
         classMenu:SetOpen(false)
