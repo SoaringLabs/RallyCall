@@ -13,7 +13,7 @@ end
 local function active() return clean(api.HasActiveEntryInfo()) end
 local function say(text)
     R.message=text
-    R.status()
+    if R.panel:IsShown() then R.status() end
     if form then ui.status:SetText(text) end
 end
 local function call(fn,...)
@@ -335,6 +335,7 @@ selectCategory=function(id)
 end
 
 local function entry()
+    if not R.recruitButton or not R.panel:IsShown() then return end
     R.recruitButton:SetRecruitState(active(), allowed(), pending ~= nil)
 end
 
@@ -469,7 +470,14 @@ submit=function(remove)
     C_Timer.After(15,function() if pending==request then finish(request,false) end end)
 end
 
+function R.trimRecruit()
+    if draft and not form and not pending then
+        draft.catalog,draft.items,draft.selection=nil,nil,nil
+    end
+end
+
 function R.recruitEvent(event)
+    if not R.panel:IsShown() and not pending and not savedMessage and not form then return end
     if event=="PLAYER_REGEN_DISABLED" then R.closeRecruit();return end
     if event=="LFG_LIST_ENTRY_EXPIRED_TIMEOUT" or event=="LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS" then
         if active()~=false or (pending and not pending.edit) then return end

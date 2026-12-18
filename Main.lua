@@ -5,6 +5,25 @@ R.rows={}
 local contacted={}
 local pending,dirty,late
 local SEARCH_TIMEOUT=30
+local changed,byResult,freshRows=nil,{},{}
+local hiddenAt,resume,menuDirty,redrawPending
+local combat=false
+local groupGone,entryGone
+local function paused() return combat or InCombatLockdown() end
+
+-- Bound each session history independently, including long open sessions.
+local histories=setmetatable({},{__mode="k"})
+function R.remember(map,key,value)
+    local h=histories[map]
+    if not h then h={next=1};histories[map]=h end
+    if value and not map[key] then
+        local old=h[h.next]
+        if old and h[old]==h.next then map[old],h[old]=nil,nil end
+        h[h.next],h[key]=key,h.next
+        h.next=h.next%256+1
+    end
+    map[key]=value
+end
 local whisperTarget
 local epoch=0
 local frame=R.panel
@@ -33,9 +52,9 @@ function R.invite(row)
     if seconds>0 then return end
     if not R.currentPlayer(row) then message("挂牌已变化，请刷新"); return end
     if not pcall(C_PartyInfo.InviteUnit,row.leader) then message("无法发起邀请"); return end
-    invited[row.key]=row.leader
+    R.remember(invited,row.key,row.leader)
     cooldown[row.leader]=GetTime()+5
-    R.draw()
+    R.repaint(row.key)
 end
 
 function R.tell(row)
@@ -51,11 +70,13 @@ local function sent(name)
     name=R.clean(name)
     if type(name)~="string" or name=="" then return end
     if whisperTarget and whisperTarget.leader==name then
-        contacted[whisperTarget.key]=name
+        local key=whisperTarget.key
+        R.remember(contacted,key,name)
         whisperTarget=nil
-        R.draw()
+        if frame:IsShown() then R.repaint(key) end
         return
     end
+    if not frame:IsShown() or paused() then return end
     local match
     for _,r in ipairs(R.rows) do
         if r.leader and (r.leader==name or (not name:find("-",1,true) and r.leader:match("^[^-]+")==name)) then
@@ -63,7 +84,7 @@ local function sent(name)
             match=r
         end
     end
-    if match then contacted[match.key]=match.leader; R.draw() end
+    if match then R.remember(contacted,match.key,match.leader); R.repaint(match.key) end
 end
 
 local function schedule()
@@ -76,16 +97,20 @@ function R.setAutoRefresh(seconds)
     if enabled then R.db.delay=seconds end
     R.auto,R.db.auto=enabled,enabled
     schedule()
-    R.draw()
+    if R.syncAuto then R.syncAuto() end
 end
 
-local function snapshot(completed, requireMatch)
-    local known,byID={},{}
+local function clearResults()
+    groupGone,entryGone=nil,nil
+    R.rows,R.updated,byResult,freshRows,changed={},nil,{},{},nil
+end
+
+local function snapshot(completed, requireMatch, changes)
+    local known={}
     for _,r in ipairs(R.rows) do
         known[r.key]=r
-        if not completed and r.id and not r.own and not r.gone then byID[r.id]=r end
     end
-    local ok,rows,missing,unreadable=pcall(R.results,R.selected,not completed and byID or nil)
+    local ok,rows,missing,unreadable=pcall(R.results,R.selected,not completed and byResult or nil,changes)
     if not ok or not rows then return false,missing end
     if requireMatch and #rows==0 then return false,"empty" end
     local function retain(prev,latest)
@@ -95,7 +120,7 @@ local function snapshot(completed, requireMatch)
         row.created=prev.created
         row.sortN=prev.sortN or prev.n
         row.filterRoles=prev.filterRoles or prev.roles
-        row.latest=nil
+        row.latest,row.recheck=nil,nil
         return row
     end
     local stamp=GetTime()
@@ -123,8 +148,19 @@ local function snapshot(completed, requireMatch)
             end
         end
     end
+    byResult,freshRows={},{}
+    for _,row in ipairs(rows) do
+        if row.id and not row.own and not row.gone then byResult[row.id]=row end
+        if row.fresh then freshRows[row.key]=row end
+    end
+    if completed then groupGone,entryGone=nil,nil end
+    local oldRows=R.rows
     R.rows=rows
-    if completed then R.updated=stamp else R.draw() end
+    if completed then
+        R.updated=stamp
+    elseif not changes or redrawPending or not R.patchRows(rows,oldRows) then
+        R.draw()
+    end
     return true,missing
 end
 -- Empty and failed events have no activity ID. During overlap, give a matching
@@ -134,9 +170,15 @@ local function deferAmbiguous(req, failed)
     req.deferred=true
     C_Timer.After(2,function()
         if pending~=req or req.epoch~=epoch then return end
+        if not frame:IsShown() or paused() then
+            req.deferred=nil
+            req.ready,req.failure=true,failed and "搜索失败" or nil
+            return
+        end
         pending,R.searchStart,R.manualLoading,late=nil,nil,nil,req
         if not failed then
-            R.rows,R.updated={},GetTime()
+            clearResults()
+            R.updated=GetTime()
         end
         message(failed and "搜索失败，请稍后手动刷新" or "")
         R.draw()
@@ -145,6 +187,17 @@ end
 
 local function finish(errorText, fromEvent)
     local req=pending
+    if not frame:IsShown() or paused() then
+        if req then
+            if fromEvent or not errorText then
+                req.ready,req.failure=true,errorText
+            else
+                pending,R.searchStart,R.manualLoading=nil,nil,nil
+                resume=true
+            end
+        elseif fromEvent then late=nil end
+        return
+    end
     if not req then
         if late and late.epoch~=epoch and fromEvent then late=nil; return end
         if late and fromEvent and not errorText then
@@ -201,13 +254,14 @@ function R.request(mode)
     if not frame:IsShown() then return end
     if not R.selected then message("请先选择活动"); return end
     if pending then return end
-    if InCombatLockdown() then schedule();message("战斗中暂停搜索");return end
+    if paused() then resume=true;schedule();message("战斗中暂停搜索");return end
     local a=R.selected
     local req={epoch=epoch, overlap=late~=nil, manual=(mode or "manual")=="manual"}
-    pending,dirty,late=req,nil,nil
+    pending,dirty,late,changed=req,nil,nil,nil
     R.searchStart=GetTime()
     if req.manual then
-        R.rows,R.updated,R.manualLoading={},nil,true
+        clearResults()
+        R.manualLoading=true
         R.draw(true)
     end
     message("")
@@ -228,7 +282,12 @@ function R.recentActivities()
     if recentCache then return recentCache end
     local ids=R.db and R.db.recentActivities
     if type(ids)~="table" or not ids[1] then recentCache={}; return recentCache end
-    local ok,items=pcall(R.catalog)
+    local wanted={}
+    for i=1,3 do
+        local id=ids[i]
+        if type(id)=="number" then wanted[id]=true end
+    end
+    local ok,items=pcall(R.catalog,false,wanted)
     if not ok or #items==0 then return {} end
     local byId={}
     for _,item in ipairs(items) do byId[item.id]=item end
@@ -263,7 +322,8 @@ function R.select(a)
     epoch=epoch+1
     if a then rememberActivity(a.id) end
     R.resetPlayerFilters()
-    R.selected,R.rows,R.updated,R.nextRefresh=a,{},nil,nil
+    clearResults()
+    R.selected,R.nextRefresh,resume=a,nil,nil
     dirty,R.searchStart,R.manualLoading=nil,nil,nil
     -- Detach the old search immediately. Its timer cannot finish a new request.
     if pending then late,pending=pending,nil end
@@ -272,9 +332,10 @@ function R.select(a)
     if a then R.request("initial") end
 end
 local function invalidateMenu()
-    recentCache=nil
-    if not R.selected and frame:IsShown() then R.draw() end
-    if frame:IsShown() then R.dismiss() end
+    if not menuDirty or not frame:IsShown() or paused() then return end
+    menuDirty,recentCache=nil,nil
+    if not R.selected then R.draw() end
+    R.dismiss()
     if R.selected then
         local ok,items=pcall(R.catalog)
         if not ok or #items==0 then return end
@@ -284,8 +345,28 @@ local function invalidateMenu()
         R.select(nil)
     end
 end
+local function reconcileOwn()
+    if not groupGone and not entryGone then return end
+    for _,row in ipairs(R.rows) do
+        if row.own and (entryGone or row.n>1) then row.gone=true end
+    end
+    groupGone,entryGone=nil,nil
+end
+
+-- Share in-flight searches across quick closes and combat.
+local function resumeSearch()
+    if paused() then return end
+    if pending and pending.ready then
+        pending.ready=nil
+        finish(pending.failure,true)
+    elseif resume and R.selected then
+        resume=nil
+        R.request("initial")
+    end
+end
+
 local events=CreateFrame("Frame")
-for _,event in ipairs({"PLAYER_LOGIN","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
+for _,event in ipairs({"PLAYER_LOGIN","PLAYER_REGEN_ENABLED","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
     "LFG_LIST_ENTRY_EXPIRED_TIMEOUT","LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS",
     "LFG_LIST_ENTRY_CREATION_FAILED","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED",
     "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_UPDATE_SEARCH_RESULTS","LFG_LIST_ACTIVE_ENTRY_UPDATE",
@@ -304,60 +385,108 @@ events:SetScript("OnEvent",function(_,event,first,second)
         R.initPanel()
         print(R.DS.colorize("集结号","accent").."  输入 /rally 打开找队伍面板")
     elseif not R.db then return
+    elseif event=="PLAYER_REGEN_DISABLED" then
+        combat=true
+        changed=nil
+    elseif event=="PLAYER_REGEN_ENABLED" then
+        combat=false
+        if frame:IsShown() then
+            invalidateMenu()
+            if dirty then dirty=GetTime()+0.35 end
+            resumeSearch()
+        end
     elseif event=="CHAT_MSG_WHISPER_INFORM" then sent(second)
     elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then finish(nil,true)
     elseif event=="LFG_LIST_SEARCH_FAILED" then finish("搜索失败",true)
     elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" or event=="LFG_LIST_UPDATE_SEARCH_RESULTS" then
         if R.updated and not pending and frame:IsShown() then
-            if event=="LFG_LIST_SEARCH_RESULT_UPDATED" and R.clean(first) then
-                for _,row in ipairs(R.rows) do
-                    if row.id==first and not row.own and not row.gone then
-                        R.captureUpdate(row)
-                        break
-                    end
-                end
+            if paused() then dirty=dirty or GetTime();return end
+            local id=event=="LFG_LIST_SEARCH_RESULT_UPDATED" and R.clean(first)
+            if not dirty and id then changed={} end
+            if not id then changed=nil
+            else
+                if changed then changed[id]=true end
+                local row=byResult[id]
+                if row then R.captureUpdate(row) end
             end
             dirty=dirty or GetTime()+0.35
         end
     elseif event=="LFG_LIST_ROLE_UPDATE" then
-        if frame:IsShown() then R.draw() end
+        if frame:IsShown() and not paused() then R.draw() end
     elseif event=="GROUP_ROSTER_UPDATE" or event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" then
-        if (event=="GROUP_ROSTER_UPDATE" and not IsInGroup()) or
-            (event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" and not C_LFGList.HasActiveEntryInfo()) then
-            for _,row in ipairs(R.rows) do
-                if row.own and (row.n>1 or event=="LFG_LIST_ACTIVE_ENTRY_UPDATE") then row.gone=true end
-            end
-        end
-        if frame:IsShown() then R.draw() end
+        if R.invalidateCatalog then R.invalidateCatalog() end
+        recentCache=nil
+        if not frame:IsShown() and not R.rows[1] then return end
+        if event=="GROUP_ROSTER_UPDATE" then
+            if not groupGone and not IsInGroup() then groupGone=true end
+        elseif not C_LFGList.HasActiveEntryInfo() then entryGone=true end
+        redrawPending=true
     elseif event=="PLAYER_LEVEL_UP" or event=="LFG_LIST_AVAILABILITY_UPDATE" or
         (event=="CVAR_UPDATE" and R.clean(first)=="disableSuggestedLevelActivityFilter") then
-        C_Timer.After(0,invalidateMenu)
+        if R.invalidateCatalog then R.invalidateCatalog() end
+        if not menuDirty then
+            menuDirty=true
+            if frame:IsShown() and not paused() then C_Timer.After(0,invalidateMenu) end
+        end
     end
 end)
+-- At most one outstanding timer, even during rapid open/close cycles.
+local cleanupScheduled
+local function cleanup()
+    cleanupScheduled=nil
+    if not hiddenAt then return end
+    local age=GetTime()-hiddenAt
+    if age>=30 then
+        recentCache,whisperTarget,cooldown=nil,nil,{}
+        R.trimRecruit()
+    end
+    if age>=120 then
+        clearResults()
+        contacted,invited={},{}
+        R.releaseList()
+        resume=R.selected~=nil
+        return
+    end
+    cleanupScheduled=true
+    C_Timer.After((age<30 and 30 or 120)-age,cleanup)
+end
 frame:SetScript("OnHide",function()
+    changed=nil
+    hiddenAt=GetTime()
+    if not cleanupScheduled then cleanupScheduled=true;C_Timer.After(30,cleanup) end
     R.closeRecruit()
     R.dismiss()
     R.nextRefresh,dirty=nil,nil
 end)
 frame:SetScript("OnShow",function()
+    hiddenAt,redrawPending=nil,nil
+    reconcileOwn()
+    if R.buildPanel then R.buildPanel() end
+    -- The opening draw already refreshes the welcome shortcuts.
+    if R.selected then invalidateMenu()
+    elseif menuDirty then menuDirty,recentCache=nil,nil end
     R.layoutPanel(true)
-    recentCache=nil
     R.recruitEvent("SHOW")
     R.DS.appear(frame, "panel")
     R.draw()
     R.status()
     schedule()
+    resumeSearch()
 end)
 local elapsed=0
 frame:SetScript("OnUpdate",function(_,dt)
     elapsed=elapsed+dt
     if elapsed<0.25 then return end
     elapsed=0
+    if paused() then return end
     R.layoutPanel()
     local now=GetTime()
+    if redrawPending then reconcileOwn() end
     if dirty and now>=dirty and not pending then
-        dirty=nil
-        local ok,missing=snapshot(false)
+        local changes=changed
+        dirty,changed=nil,nil
+        local ok,missing=snapshot(false,nil,changes)
+        if ok then redrawPending=nil end
         if ok and R.message:find("^暂缺") then
             message(missing>0 and ("暂缺 "..missing.." 条") or "")
         end
@@ -368,11 +497,13 @@ frame:SetScript("OnUpdate",function(_,dt)
             if now>=untilTime then cooldown[name]=nil end
         end
     end
-    local redraw=false
-    for _,r in ipairs(R.rows) do
-        if r.fresh and now-r.fresh>4 then r.fresh=nil;redraw=true end
+    if redrawPending then redrawPending=nil;R.draw() end
+    for key,r in pairs(freshRows) do
+        if now-r.fresh>4 then
+            r.fresh,freshRows[key]=nil,nil
+            R.repaint(key)
+        end
     end
-    if redraw then R.draw() end
     if R.nextRefresh and now>=R.nextRefresh and not pending then R.request("auto") end
     if R.searchStart then R.status() end
 end)

@@ -231,6 +231,9 @@ local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
 local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
 fire("PLAYER_LOGIN")
+if arg[2]=="perf" then
+    return assert(loadfile("tests/performance.lua"))(R,frames,fire,advance,requests,arg[3])
+end
 assert(not R.auto and R.db.delay==30)
 R.setAutoRefresh(15)
 assert(R.db.delay==30)
@@ -514,6 +517,8 @@ assert(#requests==3 and requests[3]==838)
 fire(done);advance(0)
 assert(#requests==3 and R.searchStart and #R.rows==0)
 result=838;fire(done)
+assert(R.rows[1].lazyRoster and #R.rows[1].members==0)
+R.loadRoster(R.rows[1])
 assert(#R.rows==1 and R.rows[1].activity.raid and #R.rows[1].members==4)
 R.request("auto");fire("LFG_LIST_SEARCH_FAILED","throttled")
 assert(#R.rows==1 and R.updated==0 and not R.auto)
@@ -1202,6 +1207,7 @@ do
     assert(R.recruitButton._variant=="primary" and R.recruitButton.icon._kind=="plus")
     assert(R.recruitButton.icon.mask.texture==R.DS.media.plus and R.recruitButton.icon:GetWidth()==14)
     assert(refresh._variant=="secondary")
+    gear:OnClick();animate(.2);gear:OnClick();animate(.2)
     local positionReset=button("重置界面位置")
     local drawer=positionReset.parent
     assert(positionReset.icon._kind=="refresh" and positionReset.icon.w==14 and positionReset.h==38)
@@ -1459,6 +1465,7 @@ do
                 minLevelSuggestion=55-id,maxLevelSuggestion=id==2 and 63 or 60}
         end
         R.selected={id=11,category=116}
+        fire("LFG_LIST_AVAILABILITY_UPDATE");advance(0)
         selector:OnClick()
         animate(.2)
         local west,east=button("卡利姆多"),button("东部王国")
@@ -1486,11 +1493,13 @@ do
         selector:OnClick()
         animate(.2)
         api.GetActivityGroupInfo=nil
+        fire("LFG_LIST_AVAILABILITY_UPDATE");advance(0)
         selector:OnClick()
         assert(not west:IsShown() and button("地图2").caption.point[2]==12)
         selector:OnClick()
         animate(.2)
         api.GetAvailableActivities,api.GetActivityInfoTable,R.selected=oldList,oldInfo,oldSelected
+        fire("LFG_LIST_AVAILABILITY_UPDATE");advance(0)
         print("PASS map group ordering, level ranges, collapse, selected map reveal and ungrouped fallback")
     end
     for _,cat in ipairs({116,118,120}) do
@@ -1713,6 +1722,7 @@ do
 end
 
 -- Recruitment uses the native comment widget and separate solo/group roles.
+R.panel:Show()
 do
     local leader,removed,posted,updated,solo,role=true,0
     local native=CreateFrame("Frame")

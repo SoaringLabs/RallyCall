@@ -34,7 +34,7 @@ local function activity(id)
     if not supported[cat] then return end
     local name=text(a.fullName)
     if name=="" then name=text(a.shortName) end
-    return R.activity(id,name,cat,number(a.minLevelSuggestion) or number(a.minLevel),number(a.maxNumPlayers))
+    return R.activity(id,name,cat,number(a.minLevelSuggestion) or number(a.minLevel),number(a.maxNumPlayers)),a
 end
 local function contains(ids,id)
     for _,v in ipairs(ids or {}) do if clean(v)==id then return true end end
@@ -72,7 +72,7 @@ local function mapBefore(a,b)
     return nameBefore(a,b)
 end
 
-function R.catalog(groupMaps)
+function R.catalog(groupMaps,wanted)
     local groups={}
     local rows={}
     local active=read(api.GetActiveEntryInfo)
@@ -82,9 +82,9 @@ function R.catalog(groupMaps)
         local cat=category.id
         local native=read(LFGUtil_GetFilteredActivities,cat)
         for _,id in ipairs(native or read(api.GetAvailableActivities,cat) or {}) do
-            local a=activity(id)
+            local a,info
+            if not wanted or wanted[id] then a,info=activity(id) end
             if a and a.category==cat then
-                local info=read(api.GetActivityInfoTable,id) or {}
                 local lo,hi=number(info.minLevelSuggestion) or 0,number(info.maxLevelSuggestion) or 0
                 if native or ignore or (active and contains(clean(active.activityIDs),id))
                     or ((lo<=0 or level>=lo) and (hi<=0 or level<=hi)) then
@@ -267,10 +267,12 @@ function R.displayComment(value)
     return text(comment)
 end
 
-local function base(a,info)
+local function base(a,info,cache)
     local names={}
     for _,id in ipairs(clean(info.activityIDs) or {}) do
-        local entry=activity(clean(id))
+        local key=clean(id)
+        local entry=cache and cache[key] or activity(key)
+        if cache and key then cache[key]=entry end
         if entry then names[#names+1]=entry.name end
     end
     return {activity=a,names=names,comment=R.displayComment(info.comment) or "",members={},roles={}}
@@ -299,8 +301,42 @@ local function withLiveRoles(row)
     return pin
 end
 
-local function listing(id,a,previous)
-    local info=read(api.GetSearchResultInfo,id)
+local function readRoster(row,previous)
+    local id,n=row.id,row.n
+    for i=1,math.min(n,40) do
+        local m=read(api.GetSearchResultPlayerInfo,id,i)
+        local old=previous and previous.members[i]
+        if m then
+            if n==1 then
+                row.class=clean(m.classFilename) or row.class
+                applySoloRoles(row,clean(m.lfgRoles))
+            end
+            local member={class=clean(m.classFilename),level=number(m.level),
+                role=clean(m.assignedRole),leader=clean(m.isLeader)}
+            if old and (not member.class or member.class==old.class) then
+                for k,v in pairs(old) do if member[k]==nil then member[k]=v end end
+            end
+            row.members[i]=member
+        elseif old then
+            row.members[i]=old
+        else
+            row.members[i]={}
+        end
+    end
+    row.lazyRoster=nil
+end
+
+-- Never attach members from a recycled native search ID.
+function R.loadRoster(row)
+    if not row.lazyRoster then return end
+    local info=read(api.GetSearchResultInfo,row.id)
+    if info and clean(info.partyGUID)==row.key and number(info.numMembers)==row.n then
+        readRoster(row)
+    end
+end
+
+local function listing(id,a,previous,cache,capturedInfo)
+    local info=capturedInfo or read(api.GetSearchResultInfo,id)
     if not info then return end
     local ids=clean(info.activityIDs)
     if ids and #ids>0 and not contains(ids,a.id) then return nil,"foreign" end
@@ -317,7 +353,7 @@ local function listing(id,a,previous)
         if not previous then return end
         n=previous.n
     end
-    local row=base(a,info)
+    local row=base(a,info,cache)
     row.key=guid or previous.key
     row.delisted=delisted
     row.id=id
@@ -345,42 +381,48 @@ local function listing(id,a,previous)
             end
         end
     end
-    for i=1,math.min(n,40) do
-        local m=read(api.GetSearchResultPlayerInfo,id,i)
-        local old=previous and previous.members[i]
-        if m then
-            if n==1 then
-                row.class=clean(m.classFilename) or row.class
-                applySoloRoles(row,clean(m.lfgRoles))
-            end
-            local member={class=clean(m.classFilename),level=number(m.level),
-                role=clean(m.assignedRole),leader=clean(m.isLeader)}
-            if old and (not member.class or member.class==old.class) then
-                for k,v in pairs(old) do if member[k]==nil then member[k]=v end end
-            end
-            row.members[i]=member
-        elseif old then
-            row.members[i]=old
-        else
-            row.members[i]={}
-        end
+    if n==1 or delisted or capturedInfo then
+        readRoster(row,previous)
+    else
+        row.lazyRoster=true
     end
     return row
 end
 
 -- Capture the event before the shared search cache drops the result ID.
 function R.captureUpdate(prev)
-    local ok,row=pcall(listing,prev.id,prev.activity,prev.latest or prev)
-    if ok and row and row.key==prev.key then prev.latest=row end
+    local info=read(api.GetSearchResultInfo,prev.id)
+    if not info then return end
+    -- Preserve the first roster before eviction, but defer repeat notifications
+    -- for a still-active roster of the same size to the batch reconciliation.
+    if prev.latest and not clean(info.isDelisted) and not prev.delisted
+        and prev.latest.n==number(info.numMembers) then
+        prev.recheck=true
+        return
+    end
+    local ok,row=pcall(listing,prev.id,prev.activity,prev.latest or prev,nil,info)
+    if ok and row and row.key==prev.key then
+        prev.latest,prev.recheck=row,nil
+    else
+        prev.latest,prev.recheck=nil,nil
+    end
 end
 
-function R.results(a,previousByID)
+function R.results(a,previousByID,changed)
+    local cache={}
     local total,ids=api.GetSearchResults()
     if type(clean(ids))~="table" or (number(total) or 0)>0 and #ids==0 then return end
     local rows,missing,unreadable,foreign={},0,{},0
     for _,id in ipairs(ids) do
         local prev=previousByID and previousByID[id]
-        local ok,row,reason=pcall(listing,id,a,prev and (prev.latest or prev))
+        local ok,row,reason
+        if prev and changed and not changed[id] then
+            ok,row=true,prev
+        elseif prev and changed and prev.latest and not prev.recheck then
+            ok,row=true,prev.latest
+        else
+            ok,row,reason=pcall(listing,id,a,prev and (prev.latest or prev),cache)
+        end
         -- Concurrent searches can share a result set. A multi-activity listing
         -- matches if any of its activity IDs is the one we selected.
         if reason=="foreign" then

@@ -21,6 +21,8 @@ def collect(path):
             yield data
 
 def rows(data):
+    if '模式 性能观测' in data or '模式 性能快照' in data:
+        return
     face = None
     for line in data.splitlines():
         if line.startswith('['):
@@ -34,7 +36,14 @@ def rows(data):
 def export(src,dest):
     dest.mkdir(exist_ok=True, parents=True)
     for i,data in enumerate(collect(src)):
-        mode='layout' if '模式 真实布局' in data else 'stress' if '模式 极限压力' in data else 'capture'
+        if '模式 真实布局' in data:
+            mode = 'layout'
+        elif '模式 极限压力' in data:
+            mode = 'stress'
+        elif '模式 性能观测' in data or '模式 性能快照' in data:
+            mode = 'perf'
+        else:
+            mode = 'capture'
         prefix=dest/f'{mode}-{i:02d}'
         prefix.with_suffix('.txt').write_text(data+'\n')
         samples=list(rows(data))

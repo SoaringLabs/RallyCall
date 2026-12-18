@@ -50,7 +50,7 @@ local function switch(idx)
         tabs[i]:SetEnabled(i~=idx)
     end
 end
-for i,title in ipairs({"环境与检测","字体对照","像素对照","报告"}) do
+for i,title in ipairs({"环境与检测","字体对照","像素对照","报告","性能诊断"}) do
     local p=CreateFrame("Frame",nil,panel)
     p:SetPoint("TOPLEFT",20,-91)
     p:SetSize(720,345)
@@ -206,6 +206,153 @@ for i,s in ipairs(L.scales) do
     button(pixels,(i-1)*112,303,105,fmt("%.0f%%",s*100),function() setScale(i) end)
 end
 pixels:SetScript("OnShow",function() setScale(scaleIndex) end)
+
+local perfPage=pages[5]
+local perfThreshold=L.perf and L.perf.DEFAULT_SPIKE_MS or 33.3
+label(perfPage,0,0,720,40,"按需启动/停止轻量性能观测，记录 RallyCall 内存、可用 CPU、帧时间尖峰与阶段快照。停止后不再逐帧采样，不强制 GC，不修改任何游戏设置。")
+local perfInfo=label(perfPage,0,48,720,104,"")
+perfInfo:SetJustifyV("TOP")
+perfInfo:SetSpacing(6)
+local perfThresholdBtns,perfMarkBtns={},{}
+local perfStartBtn,perfMarkBtn,perfStopBtn
+
+local function capFlag(v,okText,offText)
+    if v==true then return okText or "可用" end
+    if v==false then return offText or "不可用" end
+    return "未知"
+end
+
+local function refreshPerf()
+    if not L.perf then
+        perfInfo:SetText("性能诊断模块未加载")
+        return
+    end
+    local st=L.perf.status()
+    local cap=st.capabilities
+    local stateLine
+    if st.running then
+        stateLine=fmt("状态 观测中   时长 %.1fs   帧数 %d   尖峰(>=%.1fms) %d   峰值 %.2fms   阶段 %d (%s)",
+            st.elapsed,st.frames,st.spikeMs,st.spikes,st.maxMs,st.stages,st.currentStage or "")
+    else
+        stateLine=fmt("状态 待机（未采样）   当前尖峰阈值 >=%.1fms",perfThreshold)
+    end
+    local spText=cap.scriptProfile==true and (cap.legacyCpu and "on(可用)" or "on(API缺失)")
+        or (cap.scriptProfile==false and "off(未修改)" or "不可用")
+    local profText=cap.profiler and "可用" or (cap.profilerPresent and "未启用" or "不可用")
+    local capLine=fmt("目标插件 RallyCall=%s(窗口可见=%s)   memory=%s   profiler=%s   scriptProfile=%s",
+        capFlag(cap.rcLoaded,"已加载","未加载"),tostring(cap.panelVisible),
+        capFlag(cap.memory,"可用","不可用"),profText,spText)
+    local tipLine="建议点击「开始观测」后关闭本窗口以减少界面干扰，再使用 /rclab perf mark <阶段> 与 /rclab perf stop 结束。"
+    perfInfo:SetText(stateLine.."\n"..capLine.."\n"..tipLine)
+    perfStartBtn:SetEnabled(not st.running)
+    perfMarkBtn:SetEnabled(st.running)
+    perfStopBtn:SetEnabled(st.running)
+    for _,item in ipairs(perfMarkBtns) do item:SetEnabled(st.running) end
+    for _,item in ipairs(perfThresholdBtns) do
+        item.btn:SetEnabled(not st.running and math.abs(item.val-perfThreshold)>0.05)
+    end
+end
+
+local function perfStartAction(threshold,stageLabel,silent)
+    if not L.perf then return end
+    local ok,msg=L.perf.start(threshold or perfThreshold,stageLabel)
+    if ok then perfThreshold=L.perf.status().spikeMs end
+    status:SetText(msg)
+    if not silent then print("RallyCallLab",msg) end
+    if panel:IsShown() then refreshPerf() end
+end
+
+local function perfMarkAction(stageLabel,silent)
+    if not L.perf then return end
+    local ok,msg=L.perf.mark(stageLabel)
+    status:SetText(ok and ("已记录"..msg) or msg)
+    if not silent then print("RallyCallLab",msg) end
+    if panel:IsShown() then refreshPerf() end
+end
+
+local function perfStopAction(stageLabel,silent)
+    if not L.perf then return end
+    local ok,res=L.perf.stop(stageLabel)
+    if ok then
+        save(res)
+        status:SetText(res[1])
+        if not silent then print("RallyCallLab",res[1]) end
+        if panel:IsShown() then refreshPerf(); switch(4) end
+    else
+        status:SetText(res)
+        if not silent then print("RallyCallLab",res) end
+        if panel:IsShown() then refreshPerf() end
+    end
+end
+
+local function perfSnapAction(stageLabel,silent)
+    if not L.perf then return end
+    local lines=L.perf.snap(stageLabel)
+    save(lines)
+    status:SetText(lines[1])
+    if not silent then print("RallyCallLab",lines[1]) end
+    if panel:IsShown() then refreshPerf() end
+end
+
+label(perfPage,0,166,92,24,"尖峰阈值","GameFontNormal")
+for i,opt in ipairs({{"33ms",33.3},{"50ms",50},{"100ms",100}}) do
+    local b=button(perfPage,96+(i-1)*84,162,76,opt[1],function()
+        perfThreshold=opt[2]
+        refreshPerf()
+        status:SetText(fmt("性能尖峰阈值已设为 >=%.1fms",perfThreshold))
+    end)
+    perfThresholdBtns[i]={btn=b,val=opt[2]}
+end
+
+perfStartBtn=button(perfPage,0,202,112,"开始观测",function() perfStartAction(perfThreshold,nil,true) end)
+perfMarkBtn=button(perfPage,120,202,112,"阶段快照",function() perfMarkAction(nil,true) end)
+perfStopBtn=button(perfPage,240,202,118,"停止并保存",function() perfStopAction(nil,true) end)
+button(perfPage,366,202,112,"单次快照",function() perfSnapAction(nil,true) end)
+button(perfPage,486,202,104,"刷新状态",refreshPerf)
+
+label(perfPage,0,248,92,24,"快捷阶段","GameFontNormal")
+for i,preset in ipairs({{"标记待机","待机"},{"标记打开","打开"},{"标记刷新","刷新"},{"标记关闭","关闭"}}) do
+    perfMarkBtns[i]=button(perfPage,96+(i-1)*104,244,96,preset[1],function() perfMarkAction(preset[2],true) end)
+end
+label(perfPage,0,288,720,48,"命令：/rclab perf start [阈值ms] [阶段] | mark [阶段] | stop [阶段] | snap [阶段] | status。不会自动开启 scriptProfile；如需旧版 CPU 累计耗时，请自行开启后重载，测试完关闭。","GameFontDisable")
+perfPage:SetScript("OnShow",refreshPerf)
+
+local function handlePerfCommand(arg)
+    if not L.perf then print("RallyCallLab","性能诊断模块未加载"); return end
+    local sub,rest=arg:match("^(%S+)%s*(.-)$")
+    sub=(sub or ""):lower()
+    if sub=="start" then
+        local threshold,stageLabel=perfThreshold,nil
+        if rest~="" then
+            local tok,tail=rest:match("^(%S+)%s*(.-)$")
+            local n=tonumber(tok)
+            if n then
+                threshold=n
+                stageLabel=tail~="" and tail or nil
+            else
+                stageLabel=rest
+            end
+        end
+        perfStartAction(threshold,stageLabel,false)
+    elseif sub=="mark" then
+        perfMarkAction(rest~="" and rest or nil,false)
+    elseif sub=="stop" then
+        perfStopAction(rest~="" and rest or nil,false)
+    elseif sub=="snap" or sub=="snapshot" then
+        perfSnapAction(rest~="" and rest or nil,false)
+    elseif sub=="status" then
+        local st=L.perf.status()
+        local line=st.running
+            and fmt("观测中 时长=%.1fs 帧数=%d 尖峰(>=%.1fms)=%d 峰值=%.2fms 阶段=%d(%s)",
+                st.elapsed,st.frames,st.spikeMs,st.spikes,st.maxMs,st.stages,st.currentStage or "")
+            or fmt("待机（未采样） 尖峰阈值>=%.1fms",perfThreshold)
+        print("RallyCallLab",line)
+        if panel:IsShown() then refreshPerf() end
+    else
+        print("RallyCallLab","用法: /rclab perf [start [阈值ms] [阶段] | mark [阶段] | stop [阶段] | snap [阶段] | status]")
+    end
+end
+
 local function run(stress)
     if L.running then return end
     samples=stress and L.stress or L.samples
@@ -227,6 +374,7 @@ panel:SetScript("OnShow",function()
     fit()
     scan(false)
     display(RallyCallLabDB and RallyCallLabDB.report)
+    if current==5 then refreshPerf() end
 end)
 panel:SetScript("OnHide",function() clearMarks(); edit:ClearFocus() end)
 panel:RegisterEvent("UI_SCALE_CHANGED")
@@ -240,11 +388,23 @@ switch(1)
 SLASH_RALLYCALLLAB1="/rallytest"
 SLASH_RALLYCALLLAB2="/rclab"
 SlashCmdList.RALLYCALLLAB=function(msg)
+    msg=(msg or ""):match("^%s*(.-)%s*$")
     if msg=="" and panel:IsShown() then panel:Hide(); return end
     if msg=="check" then
         local lines=L.scan()
         save(lines)
         print("RallyCallLab",lines[#lines])
+        return
+    end
+    if msg=="perf" then
+        panel:Show()
+        switch(5)
+        refreshPerf()
+        return
+    end
+    local perfArg=msg:match("^perf%s+(.+)$")
+    if perfArg then
+        handlePerfCommand(perfArg)
         return
     end
     panel:Show()

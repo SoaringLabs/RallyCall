@@ -1,9 +1,10 @@
 ## Interface: 16001
 ## AllowLoadGameType: camelot
 ## Title: RallyCallLab
-## Notes: Standalone UI measurements and layout comparisons. /rallytest
-## Notes-zhCN: 界面适配实验室。输入 /rallytest 打开。
+## Notes: Standalone UI measurements, layout comparisons, and optional perf diagnostics. /rallytest
+## Notes-zhCN: 界面适配与可选性能诊断实验室。输入 /rallytest 打开。
 ## Version: 0.3.0
 ## SavedVariables: RallyCallLabDB
 Lab.lua
+Perf.lua
 Panel.lua
