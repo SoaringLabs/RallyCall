@@ -115,6 +115,31 @@ function R.catalog(groupMaps)
     return rows
 end
 
+-- Booty Bay "In Demand" quests -> Forever LFG activity IDs (not map IDs).
+local weeklyDungeons = {
+    [96075] = {[837]=true, [812]=true, [811]=true},   -- Blackrock
+    [96076] = {[813]=true, [814]=true, [815]=true},   -- Dire Maul
+    [96087] = {[797]=true, [816]=true, [1603]=true},  -- Scholomance and Stratholme
+    [96088] = {[810]=true, [1979]=true, [1978]=true}, -- Temple, Blackmaw, Shaper's Terrace
+}
+
+-- Re-read the character's log even if the quest predates addon installation.
+function R.weeklyActivities()
+    local log = C_QuestLog or {}
+    local current
+    for id,activities in pairs(weeklyDungeons) do
+        local accepted = read(log.IsOnQuest,id)
+        if accepted==nil then
+            accepted = (number(read(log.GetLogIndexForQuestID,id)) or 0)>0
+        end
+        if accepted then
+            if current then return end
+            current = activities
+        end
+    end
+    return current
+end
+
 -- Expired saves may still report kills. Match the raid info panel's active flag.
 function R.raidLocks()
     local locks = {}

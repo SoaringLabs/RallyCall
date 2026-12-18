@@ -118,6 +118,8 @@ function methods:GetFrameLevel() return self.level or 2 end
 function methods:SetJustifyH(align) self.align=align end
 function methods:SetFont(_,size) self.fontSize=size end
 function methods:SetColorTexture(r,g,b,a) self.fill=table.concat({r,g,b,a},",") end
+function CreateColor(...) return {...} end
+function methods:SetGradient(dir,left,right) self.gradient={dir,left,right} end
 function methods:SetPoint(...) self.point={...} end
 function methods:ClearAllPoints() self.point=nil end
 function methods:SetSize(w,h) self.w,self.h=w,h end
@@ -327,6 +329,63 @@ do
             if w.caption and w.caption.text==name and w._variant=="menuItem" then return w:OnClick() end
         end
         error(name)
+    end
+    do
+        local active
+        C_QuestLog={GetLogIndexForQuestID=function(id) return id==active and 1 or 0 end}
+        for id,ids in pairs({[96075]={837,812,811},[96076]={813,814,815},
+            [96087]={797,816,1603},[96088]={810,1979,1978}}) do
+            active=id
+            local marked=R.weeklyActivities()
+            local n=0
+            for _ in pairs(marked) do n=n+1 end
+            assert(n==3 and marked[ids[1]] and marked[ids[2]] and marked[ids[3]])
+        end
+        active=96087
+        local width=row.caption.w
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        local badge, wash = row.weeklyBadge, row.weeklyWash
+        assert(badge:IsShown() and badge.label.text=="周常" and not row.progress:IsShown())
+        assert(badge.point[1]=="RIGHT" and badge.point[2]==row.levelLabel and badge.point[3]=="LEFT")
+        local badgeX=row.levelLabel.point[2]+badge.point[4]-badge.w
+        assert(badge.point[4]==-2 and 12+row.caption.w+6==badgeX)
+        assert(wash:IsShown() and wash.gradient[1]=="HORIZONTAL" and wash.gradient[3][4]==0)
+        local normal=badge.border.top.fill
+        row:OnEnter()
+        assert(badge.border.top.fill~=normal)
+        row:OnLeave()
+        row:SetState("active")
+        assert(badge:IsShown() and not wash:IsShown())
+        row:SetState("default")
+        local original=row.caption.text
+        row:SetLabel(string.rep("斯坦索姆（仆从入口）",2))
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        assert(row.levelLabel.point[2]+badge.point[4]-badge.w==badgeX and 12+row.caption.w+6==badgeX)
+        row.levelLabel:SetText("(60)")
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        assert(12+row.caption.w+6==badgeX and badge.point[2]==row.levelLabel)
+        row.levelLabel:SetText("(10-60)")
+        row:SetLabel(original)
+        assert(not item("黑石塔下层").progress:IsShown() and row.levelLabel.text=="(10-60)")
+        active=nil
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        assert(not badge:IsShown() and not wash:IsShown() and row.caption.w==width)
+        C_QuestLog.IsQuestFlaggedCompleted=function() return true end
+        assert(not R.weeklyActivities())
+        category("团队副本")
+        assert(not row.progress:IsShown())
+        -- Already accepted before opening the selector, without an acceptance event.
+        active=96087
+        category("地下城")
+        assert(badge:IsShown() and wash:IsShown() and not row.progress:IsShown())
+        C_QuestLog.IsOnQuest=function(id) return id==96087 or id==96075 end
+        assert(not R.weeklyActivities())
+        C_QuestLog.IsOnQuest=function() error("unavailable") end
+        assert(R.weeklyActivities()[797])
+        C_QuestLog=nil
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        assert(not row.progress:IsShown() and not badge:IsShown() and not wash:IsShown())
+        print("PASS weekly dungeon sets, active log only, unavailable data and recycled rows")
     end
     local locked, extended, killed, total, difficulty, map = false, false, 1, 13, 9, 123
     local requestsForLocks=0

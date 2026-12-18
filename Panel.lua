@@ -1248,12 +1248,51 @@ function details:ShowRaid(btn)
     self:Show()
 end
 
-local function updateLock(btn, locks)
+-- Only allocate decoration for rows that have held a weekly dungeon.
+local function addWeeklyBadge(btn)
+    local edge, bright = {0.56,0.44,0.24,1}, {0.78,0.63,0.35,1}
+    local badge = DS.createSurface(btn, {w=32,h=16,bg={0.21,0.165,0.09,1},border=edge})
+    badge:SetPoint("RIGHT",btn.levelLabel,"LEFT",-2,0)
+    badge.label = DS.createText(badge, {x=0,y=0,w=32,h=16,style="micro",align="CENTER",
+        text="周常",color={0.96,0.84,0.55,1}})
+    local wash = btn:CreateTexture(nil,"BACKGROUND",nil,1)
+    wash:SetPoint("LEFT",btn,"LEFT",0,0)
+    wash:SetSize(ITEM_W*0.78,MENU_ROW_H)
+    wash:SetColorTexture(1,1,1,1)
+    if wash.SetGradient and CreateColor then
+        wash:SetGradient("HORIZONTAL",CreateColor(0.855,0.678,0.361,0.14),CreateColor(0.855,0.678,0.361,0))
+    else
+        wash:SetColorTexture(0.855,0.678,0.361,0.06)
+    end
+    btn.weeklyBadge, btn.weeklyWash = badge, wash
+    local baseStyle = btn.ApplyStyle
+    function btn:ApplyStyle()
+        baseStyle(self)
+        local active = self._state=="active"
+        wash:SetShown(self.weekly and not active)
+        if self.weekly then
+            badge.border:SetColor(self._hovered and bright or edge)
+            if not active and not self._hovered then self.caption:SetTextColor(0.95,0.84,0.58) end
+        end
+    end
+end
+
+local function updateProgress(btn, locks, weekly)
     local a = btn.activity
     btn.lock = R.raidProgress(a, locks)
+    btn.weekly = a.category==2 and weekly and weekly[a.id] or false
     btn.progress:SetShown(btn.lock ~= nil)
     local right = 10 + (a.suggestedMin and math.max(34, btn.levelLabel:GetStringWidth()) + 6 or 0)
+    if btn.weekly then
+        if not btn.weeklyBadge then addWeeklyBadge(btn) end
+        -- Reserve the entire level column, even when the level text is short.
+        right = 10 + LEVEL_W + 2 + btn.weeklyBadge:GetWidth() + 6
+    end
     btn.caption:SetWidth(ITEM_W - (a.group and 26 or 12) - right - (btn.lock and 46 or 0))
+    if btn.weeklyBadge then
+        btn.weeklyBadge:SetShown(btn.weekly)
+        btn:ApplyStyle()
+    end
     if btn.lock then
         btn.progress:SetPoint("RIGHT", btn, "RIGHT", -right, 0)
         btn.progress:SetText(("%d/%d"):format(btn.lock.killed, btn.lock.total))
@@ -1293,13 +1332,17 @@ local function acquireItem(idx)
     return menuItems[idx]
 end
 
--- Update visible rows in place so a raid info response never resets scrolling.
+-- Refresh visible rows without resetting the scroll position.
 menu:RegisterEvent("UPDATE_INSTANCE_INFO")
-menu:SetScript("OnEvent", function(self)
-    if not self:IsOpen() or self.category ~= 114 then return end
-    local locks = R.raidLocks()
+menu:RegisterEvent("QUEST_LOG_UPDATE")
+menu:SetScript("OnEvent", function(self,event)
+    if not self:IsOpen() then return end
+    if event=="QUEST_LOG_UPDATE" and self.category~=2 then return end
+    if event=="UPDATE_INSTANCE_INFO" and self.category~=114 then return end
+    local locks = self.category==114 and R.raidLocks()
+    local weekly = self.category==2 and R.weeklyActivities()
     for _,btn in ipairs(menuItems) do
-        if btn:IsShown() then updateLock(btn, locks) end
+        if btn:IsShown() then updateProgress(btn, locks, weekly) end
     end
 end)
 
@@ -1351,6 +1394,7 @@ showCategory = function(category, keepScroll)
     details:Clear()
     menu.category = category
     local locks = category == 114 and R.raidLocks()
+    local weekly = category==2 and R.weeklyActivities()
     for id, button in pairs(categoryButtons) do
         button:SetState(id == category and "active" or "default")
     end
@@ -1386,7 +1430,7 @@ showCategory = function(category, keepScroll)
             btn:SetLabel(a.name)
             btn.levelLabel:SetText(R.activityLevelLabel(a))
             DS.setTextColor(btn.levelLabel, selected and (a.group and "accentDim" or "accent") or "textMuted")
-            updateLock(btn, locks)
+            updateProgress(btn, locks, weekly)
             btn:SetState(selected and "active" or "default")
             btn:Show()
             if selected then
