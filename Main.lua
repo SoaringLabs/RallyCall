@@ -43,16 +43,20 @@ end
 local invited, cooldown={},{}
 function R.inviteState(row)
     local remaining=(cooldown[row.leader] or 0)-GetTime()
-    return invited[row.key]==row.leader and row.leader~=nil, math.max(0,math.ceil(remaining))
+    local attempt=invited[row.key]
+    local action=attempt and attempt.leader==row.leader and attempt.action
+    return action, math.max(0,math.ceil(remaining))
 end
 
-function R.invite(row)
-    if not R.canInvite(row) then return end
+function R.invite(row,expectedAction)
+    local action,enabled=R.inviteAction(row)
+    if not enabled or action~=expectedAction then return end
     local _,seconds=R.inviteState(row)
     if seconds>0 then return end
     if not R.currentPlayer(row) then message("挂牌已变化，请刷新"); return end
-    if not pcall(C_PartyInfo.InviteUnit,row.leader) then message("无法发起邀请"); return end
-    R.remember(invited,row.key,row.leader)
+    -- The native party API routes ordinary members' invites to the leader.
+    if not pcall(C_PartyInfo.InviteUnit,row.leader) then message("无法发起"..action); return end
+    R.remember(invited,row.key,{leader=row.leader,action=action})
     cooldown[row.leader]=GetTime()+5
     R.repaint(row.key)
 end

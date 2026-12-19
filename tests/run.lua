@@ -1611,7 +1611,7 @@ do
     assert(b.parent.parent.h==468 and b.parent.parent.point[3]==-101)
     assert(b.number.fontSize==14 and b.note.fontSize==12)
     for _,icon in ipairs(b.icons) do assert(icon:GetWidth()==21 and icon:GetHeight()==21) end
-    assert(b.h==36 and b.action.w==62 and b.invite.w==62 and b.note.point[2]==398)
+    assert(b.h==36 and b.action.w==54 and b.invite.w==70 and b.note.point[2]==398)
     local tank=find(function(w) return w.count and w.caption and w.caption.text=="坦克" end)
     local dps=find(function(w) return w.count and w.caption and w.caption.text=="输出" end)
     local mage=find(function(w) return w.group and w.count and w.caption.text=="|cff69ccf0法师|r" end)
@@ -1714,9 +1714,45 @@ do
     assert(not R.manualLoading and tank._state=="active" and b.invite._iconShown and b.action._iconShown)
     UnitIsGroupLeader=function() return false end
     UnitIsGroupAssistant=function() return false end
-    active={activityIDs={result}}
-    assert(not R.canInvite(b.row))
-    active=nil
+    do
+        local oldGroup=IsInGroup
+        IsInGroup=function() return true end
+        fire("GROUP_ROSTER_UPDATE")
+        advance(.3)
+        assert(b.invite.caption.text=="提议邀请" and b.invite._enabled)
+        assert(b.invite._iconShown and b.invite.caption.w>=4*b.invite.caption.fontSize)
+        C_PartyInfo.IsPartyFull=function() return true end
+        press(b.invite)
+        R.draw()
+        assert(not b.invite._enabled and #invited==1)
+        C_PartyInfo.IsPartyFull=nil
+        R.draw()
+        b.invite:OnMouseDown("LeftButton")
+        UnitIsGroupLeader=function() return true end
+        b.invite:OnClick("LeftButton")
+        R.draw()
+        assert(#invited==1 and b.invite.caption.text=="邀请" and b.invite._enabled)
+        UnitIsGroupLeader=function() return false end
+        UnitIsGroupAssistant=function() return true end
+        R.draw()
+        assert(b.invite.caption.text=="邀请" and b.invite._enabled)
+        UnitIsGroupAssistant=function() return false end
+        R.draw()
+        info.partyGUID="reused"
+        press(b.invite)
+        assert(#invited==1)
+        info.partyGUID="solo5"
+        press(b.invite)
+        press(b.invite)
+        assert(#invited==2 and invited[2]==info.leaderName and b.invite.caption.text=="5s")
+        assert(R.inviteState(b.row)=="提议邀请")
+        IsInGroup=oldGroup
+        R.draw()
+        press(b.invite)
+        assert(#invited==2 and not b.invite._enabled)
+        advance(5)
+        assert(b.invite.caption.text=="邀请" and b.invite._enabled and b.invite._iconShown)
+    end
     b.row.own=true
     R.draw()
     assert(b.me:IsShown() and not b.invite:IsShown() and not b.action:IsShown() and tank.count.text=="0")
