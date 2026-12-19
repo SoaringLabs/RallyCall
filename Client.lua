@@ -115,6 +115,65 @@ function R.catalog(groupMaps,wanted)
     return rows
 end
 
+-- Forever LFG activity ID -> outdoor uiMapID, x%, y%, zone (DungeonsForever 2.2.70).
+local entrances = {
+    [796] = {1413, 46.0, 36.4, "贫瘠之地"}, -- 哀嚎洞穴
+    [797] = {1422, 68.9, 72.8, "西瘟疫之地"}, -- 通灵学院
+    [798] = {1454, 51.5, 49.7, "奥格瑞玛"}, -- 怒焰裂谷
+    [799] = {1436, 42.5, 71.7, "西部荒野"}, -- 死亡矿井
+    [800] = {1421, 44.8, 67.8, "银松森林"}, -- 影牙城堡
+    [801] = {1440, 14.1, 13.1, "灰谷"}, -- 黑暗深渊
+    [803] = {1426, 24.4, 39.8, "丹莫罗"}, -- 诺莫瑞根
+    [804] = {1413, 41.8, 89.4, "贫瘠之地"}, -- 剃刀沼泽
+    [805] = {1420, 85.2, 32.1, "提瑞斯法林地"}, -- 血色修道院 - 墓地
+    [806] = {1413, 49.1, 93.4, "贫瘠之地"}, -- 剃刀高地
+    [807] = {1418, 44.6, 12.1, "荒芜之地"}, -- 奥达曼
+    [808] = {1446, 38.7, 20.0, "塔纳利斯"}, -- 祖尔法拉克
+    [809] = {1443, 29.1, 62.5, "凄凉之地"}, -- 玛拉顿
+    [810] = {1435, 69.5, 52.5, "悲伤沼泽"}, -- 沉没的神庙
+    [811] = {1427, 45.6, 89.4, "灼热峡谷"}, -- 黑石深渊
+    [812] = {1428, 33.0, 25.2, "燃烧平原"}, -- 黑石塔下层
+    [813] = {1444, 64.8, 30.2, "菲拉斯"}, -- 厄运之槌（东）
+    [814] = {1444, 60.3, 30.2, "菲拉斯"}, -- 厄运之槌（西）
+    [815] = {1444, 62.5, 24.9, "菲拉斯"}, -- 厄运之槌（北）
+    [816] = {1423, 27.1, 10.7, "东瘟疫之地"}, -- 斯坦索姆（主门）
+    [827] = {1420, 85.2, 32.1, "提瑞斯法林地"}, -- 血色修道院 - 军械库
+    [828] = {1420, 85.2, 32.1, "提瑞斯法林地"}, -- 血色修道院 - 大教堂
+    [829] = {1420, 85.2, 32.1, "提瑞斯法林地"}, -- 血色修道院 - 图书馆
+    [837] = {1428, 33.0, 25.2, "燃烧平原"}, -- 黑石塔上层
+    [1603] = {1423, 43.5, 19.4, "东瘟疫之地"}, -- 斯坦索姆（仆从入口）
+    [1978] = {1449, 48.1, 6.1, "安戈洛环形山"}, -- 塑造者之台
+    [1979] = {1447, 38.6, 33.2, "艾萨拉"}, -- 黑喉要塞
+    [1980] = {1445, 75.3, 14.1, "尘泥沼泽"}, -- 奥卡兹监狱
+    [1981] = {1437, 47.8, 56.3, "湿地"}, -- 挖掘场：湿地
+    [1982] = {1420, 65.0, 70.0, "提瑞斯法林地"}, -- 洛丹伦废墟
+    [1983] = {1416, 8.0, 61.2, "奥特兰克山脉"}, -- 达拉然城
+    [1984] = {1455, 28.2, 47.7, "铁炉堡"}, -- 领主大厅
+    [1985] = {1434, 21.5, 27.7, "荆棘谷"}, -- 沉没之城
+    [1986] = {2548, 37.5, 37.9, "河林"}, -- 克罗多克要塞
+}
+
+function R.dungeonEntrance(a)
+    if a and a.category == 2 then return entrances[a.id] end
+end
+
+function R.markEntrance(a)
+    local p = R.dungeonEntrance(a)
+    local map = C_Map
+    local open = map and map.OpenWorldMap or OpenWorldMap
+    if not (p and map and map.SetUserWaypoint and CreateVector2D and open) then return false end
+    if map.CanSetUserWaypointOnMap and not read(map.CanSetUserWaypointOnMap, p[1]) then return false end
+    local point = {uiMapID=p[1], position=CreateVector2D(p[2]/100, p[3]/100)}
+    local ok, result = pcall(map.SetUserWaypoint, point)
+    if not ok or result == false then return false end
+    if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+        pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, false)
+    end
+    ok, result = pcall(open, p[1])
+    if not ok or result == false then return false, "open" end
+    return true
+end
+
 -- Booty Bay "In Demand" quests: Forever LFG activity ID -> required item ID.
 -- Each objective needs one item. Quest log order differs from the picker.
 local weeklyDungeons = {

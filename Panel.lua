@@ -708,6 +708,53 @@ local selector = DS.createSelectTrigger(query, {
     onClick = function() R.menu() end,
     onClear = function() R.select(nil) end,
 })
+local entrance = DS.createButton(selector, {
+    w=52, h=21, variant="secondary", textStyle="control",
+    label="入口", icon="pin", iconSize=13, iconGap=3,
+    onEnter=function(self)
+        local p = R.dungeonEntrance(R.selected)
+        if not p then return end
+        tip:Begin(self, {anchor="RIGHT", minWidth=152})
+        tip:AddTitle("点击在地图上标记入口", "accentBright")
+        tip:AddLine(string.format("%s  %.1f, %.1f", p[4], p[2], p[3]), "textSecondary")
+        tip:Finish()
+    end,
+    onLeave=function(self) tip:HideFor(self) end,
+    onClick=function(self)
+        tip:HideFor(self)
+        local ok, reason = R.markEntrance(R.selected)
+        if ok then
+            if R.message == self.lastError then R.message = "" end
+            self.lastError = nil
+            frame:Hide() -- The HIGH browser would otherwise cover the world map.
+        else
+            self.lastError = reason == "open" and "入口已标记，无法打开世界地图" or "暂时无法标记副本入口"
+            R.message = self.lastError
+            R.status()
+        end
+    end,
+})
+entrance:Hide()
+
+local function layoutSelector(force)
+    local a = R.selected
+    local name = a and a.name
+    local point = R.dungeonEntrance(a)
+    if not force and selector.lastName == name and selector.lastEntrance == point then return end
+    selector.lastName, selector.lastEntrance = name, point
+    local gap = 8
+    selector:SetValue(name, nil, point and entrance:GetWidth() + gap)
+    entrance:SetShown(point ~= nil)
+    if point then
+        local caption = selector.caption
+        local width = math.min(caption:GetWidth(), math.ceil(caption:GetUnboundedStringWidth()))
+        entrance:ClearAllPoints()
+        entrance:SetPoint("LEFT", selector, "LEFT", 10 + width + gap, 0)
+    else
+        tip:HideFor(entrance)
+    end
+end
+
 function R.syncAuto() end
 local refreshBtn = DS.createButton(query, {
     x = refreshX,
@@ -1261,7 +1308,7 @@ local function draw(reset)
     filteredOut = applied and stats.total > 0 and stats.matched == 0
     updateEmptyState(#display)
 
-    selector:SetValue(R.selected and R.selected.name or nil)
+    layoutSelector()
     local latest = R.sortMode == "latest"
     sortBtn:SetState(latest and "default" or "active")
     for direction, arrow in pairs({asc=sortBtn.up, desc=sortBtn.down}) do
@@ -1768,6 +1815,7 @@ function R.layoutPanel(force)
     frame:SetScale(percent/100)
     positionPanel()
     layoutFooter()
+    layoutSelector(true)
     if scaleTitle then
         scaleTitle:SetText(percent<requested and ("窗口缩放（实际 "..percent.."%）") or "窗口缩放")
     end

@@ -536,6 +536,17 @@ function DS.createIcon(parent, kind, opts)
         end
         local d = r / math.sqrt(2)
         addLineSegment(holder, lines, layer, 1.2, -d, -d, d, d)
+    elseif kind == "pin" then
+        local r, cy = s * .32, s * .13
+        local x, y = 0, -s * .45
+        for i = 0, 10 do
+            local angle = math.pi * (1.2 - i * .14)
+            local nx, ny = r * math.cos(angle), cy + r * math.sin(angle)
+            addLineSegment(holder, lines, layer, 1.2, x, y, nx, ny)
+            x, y = nx, ny
+        end
+        addLineSegment(holder, lines, layer, 1.2, x, y, 0, -s * .45)
+        addLineSegment(holder, lines, layer, 2, -1, cy, 1, cy)
     elseif kind == "search" then
         local t = opts.thickness or 1.3
         local cx, cy = -s * 0.11, s * 0.11
@@ -1197,7 +1208,7 @@ function DS.createSelectTrigger(parent, opts)
     b:SetScript("OnLeave", function() b._hovered = false; sync() end)
     b:SetScript("OnClick", function() if opts.onClick then opts.onClick() end end)
 
-    function b:SetValue(text, iconWidth)
+    function b:SetValue(text, iconWidth, trailingWidth)
         self._hasValue = text ~= nil and text ~= ""
         label:SetText(self._hasValue and text or (opts.placeholder or ""))
         local showClear = self._hasValue and opts.onClear ~= nil
@@ -1205,7 +1216,7 @@ function DS.createSelectTrigger(parent, opts)
             label:ClearAllPoints()
             label:SetPoint("LEFT", b, "LEFT", 10 + iconWidth, 0)
         end
-        label:SetWidth(w - (showClear and 56 or 34) - (iconWidth or 0))
+        label:SetWidth(w - (showClear and 56 or 34) - (iconWidth or 0) - (trailingWidth or 0))
         clearBtn:SetShown(showClear)
         sync()
     end
