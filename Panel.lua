@@ -407,6 +407,10 @@ local function rowWidget(parent,solo)
     return b
 end
 
+local function showsTeam(activity)
+    return activity ~= nil and (activity.category == 2 or activity.raid)
+end
+
 local function positionNote(label, x, inset)
     if label.noteX == x then return end
     label:ClearAllPoints()
@@ -457,7 +461,7 @@ local function paint(b, row, showTeam, descriptionX)
     if muted then b._btnHover = false end
     if not b.invite then
         b.number:SetText(cap and (row.n .. "/" .. cap) or (row.n .. "人"))
-        b.composition:SetCounts(showTeam and row.activity.category == 2 and row.roles, muted)
+        b.composition:SetCounts(showTeam and showsTeam(row.activity) and row.roles, muted)
     end
     if muted and row.leader and row.leader ~= "" then
         b.leader:SetText(DS.colorize(row.leader, "delistedText"))
@@ -1274,7 +1278,7 @@ local function draw(reset)
     playerBar:SetShown(players)
     if R.manualLoading or not ok or (not players and pinned and pinned.n<=1) then pinned=nil end
     local activity = R.selected or (pinned and pinned.activity)
-    local showTeam = not players and activity ~= nil and activity.category == 2
+    local showTeam = not players and showsTeam(activity)
     local descriptionX = showTeam and COLS.note.x or COLS.composition.x
     teamHeader:SetShown(showTeam)
     positionNote(noteHeader, descriptionX, 0)

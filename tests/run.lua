@@ -702,11 +702,11 @@ local comp=owner.composition
 assert(comp:IsShown())
 for i,role in ipairs({"tank","heal","dps"}) do
     local slot=comp.slots[i]
-    assert(slot.count.fontSize==14 and slot.count.text==(i==3 and "4" or "0"))
+    assert(slot.count.fontSize==14 and slot.count.text=="" and slot.second.text==(i==3 and "4" or "0"))
     assert(slot.icon.atlas=="groupfinder-icon-role-large-"..role and slot.icon:GetWidth()==21 and slot.icon:GetHeight()==21)
     assert(slot.count.point[2]==(i-1)*R.DS.size.roleSlot)
     assert(slot.count.align=="CENTER" and slot.icon.point[2]==slot.count)
-    assert(slot.icon.point[4]==slot.count:GetWidth()+4)
+    assert(slot.icon.point[4]==2*slot.count:GetWidth()+4)
 end
 do
     local originalWidth=methods.GetStringWidth
@@ -721,8 +721,11 @@ do
     assert(slot.second.align=="CENTER" and slot.second.point[2]==slot.count.point[2]+10)
     for _,n in ipairs({1,8,12,40,0,"?"}) do
         probe:SetCounts({TANK=0,HEALER=0,DAMAGER=n})
-        assert(slot.count.text..slot.second.text==tostring(n))
-        assert(slot.icon.point[4]==#tostring(n)*10+4)
+        local text=tostring(n)
+        assert(slot.count.text..slot.second.text==text)
+        assert(slot.count.text==(#text==2 and text:sub(1,1) or ""))
+        assert(slot.second.text==(#text==2 and text:sub(2,2) or text))
+        assert(slot.icon.point[4]==2*10+4)
         assert(slot.icon.point[4]+slot.icon:GetWidth()<=R.DS.size.roleSlot)
     end
     probe:Hide()
@@ -785,19 +788,41 @@ do
 end
 local raid={}
 for k,v in pairs(first) do raid[k]=v end
-raid.activity,raid.n=c,36
+raid.activity,raid.n,raid.roles=c,36,{TANK=2,HEALER=6,DAMAGER=28}
+local bgActivity=R.activity(1118,"奥特兰克山谷",118,60,40)
+local bg={}
+for k,v in pairs(first) do bg[k]=v end
+bg.activity,bg.n=bgActivity,12
 local teamHeader=findWidget(function(w) return w.text=="团队" end)
 local noteHeader=findWidget(function(w) return w.text=="说明" end)
 local dungeonWidth=owner.note:GetWidth()
 assert(dungeonWidth==353,"wider role counts must not narrow the recruitment note")
 R.selected,R.rows=c,{}
 R.draw()
-assert(not teamHeader:IsShown() and noteHeader.point[2]==comp.point[2])
+assert(teamHeader:IsShown() and noteHeader.point[2]>comp.point[2])
 R.rows={raid}
+R.draw()
+assert(owner.note.point[2]==noteHeader.point[2] and owner.note:GetWidth()==dungeonWidth)
+assert(owner.number.text=="36/40" and comp:IsShown())
+assert(comp.slots[1].count.text..comp.slots[1].second.text=="2")
+assert(comp.slots[2].count.text..comp.slots[2].second.text=="6")
+assert(comp.slots[3].count.text..comp.slots[3].second.text=="28")
+do
+    local pin=R.pin
+    R.selected,R.rows=nil,{}
+    R.pin=function() return raid end
+    R.draw()
+    assert(teamHeader:IsShown() and owner.row==raid and comp:IsShown())
+    R.pin=pin
+end
+R.selected,R.rows=bgActivity,{}
+R.draw()
+assert(not teamHeader:IsShown() and noteHeader.point[2]==comp.point[2])
+R.rows={bg}
 R.draw()
 assert(owner.note.point[2]==noteHeader.point[2] and owner.note:GetWidth()==noteHeader:GetWidth())
 assert(owner.note:GetWidth()>dungeonWidth)
-assert(owner.number.text=="36/40" and not comp:IsShown())
+assert(owner.number.text=="12/40" and not comp:IsShown())
 R.selected,R.rows=a,{first}
 R.draw()
 assert(teamHeader:IsShown() and owner.note:GetWidth()==dungeonWidth)
@@ -865,7 +890,7 @@ do
     R.selected,R.rows=c,{raid}
     R.draw()
     assert(not controls:IsShown() and not reset:IsShown())
-    assert(owner.row==raid and not clear:GetParent():IsShown() and not teamHeader:IsShown())
+    assert(owner.row==raid and not clear:GetParent():IsShown() and teamHeader:IsShown() and comp:IsShown())
     R.selected,R.rows=a,{first}
     R.draw()
     assert(heal._state=="active" and not owner:IsShown())
@@ -1231,7 +1256,7 @@ do
     local team=owner.row
     assert(team.delisted and owner.number.text=="5/5" and team.roles.HEALER==1)
     assert(#team.members==5 and team.members[5].role=="HEALER")
-    assert(owner.composition.slots[2].count.text=="1" and team.sortN==4)
+    assert(owner.composition.slots[2].count.text=="" and owner.composition.slots[2].second.text=="1" and team.sortN==4)
     local peer=row("peer",5,5,1)
     peer.created=team.created+1
     assert(R.visible({peer,team},nil,"asc")[1]==team)
