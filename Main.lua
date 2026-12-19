@@ -1,6 +1,6 @@
 local addon,R=...
 BINDING_HEADER_RALLYCALL="集结号"
-BINDING_NAME_RALLYCALL_TOGGLE="打开或关闭集结号"
+BINDING_NAME_RALLYCALL_TOGGLE="显示/隐藏主界面"
 R.rows={}
 local contacted={}
 local pending,dirty,late

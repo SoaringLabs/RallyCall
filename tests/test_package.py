@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +47,14 @@ class PackageTests(unittest.TestCase):
             self.assertEqual({n for n in archive.namelist() if n.endswith(".lua")},
                              {"RallyCall/" + n + ".lua" for n in
                               ("DesignSystem", "Model", "Client", "Panel", "Recruit", "Main")})
+
+    def test_main_window_binding(self):
+        with zipfile.ZipFile(self.package) as archive:
+            bindings = ET.fromstring(archive.read("RallyCall/Bindings.xml"))
+        toggle = bindings.find("Binding[@name='RALLYCALL_TOGGLE']")
+        self.assertIsNotNone(toggle)
+        self.assertEqual(toggle.get("category"), "BINDING_HEADER_RALLYCALL")
+        self.assertEqual(toggle.text.strip(), "RallyCall_Toggle()")
 
     def test_probe_in_archive(self):
         with zipfile.ZipFile(self.package, "a") as archive:
