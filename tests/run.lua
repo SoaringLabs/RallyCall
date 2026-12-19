@@ -543,7 +543,83 @@ do
     RequestRaidInfo,GetNumSavedInstances,GetSavedInstanceInfo,C_RaidLocks=nil,nil,nil,nil
     print("PASS raid lock expiry, active and extended kills, difficulty matching, live tooltip and pooled rows")
 end
-R.select(a); R.select(b); R.select(c)
+do
+    local button=findWidget(function(w) return w.parent==selector and w.caption and w.caption.text=="入口" end)
+    assert(not button:IsShown() and not R.dungeonEntrance({category=114,id=797}))
+    assert(not R.dungeonEntrance({category=2,id=99999}))
+    local function point(id) return R.dungeonEntrance({category=2,id=id}) end
+    assert(point(816)[2]==27.1 and point(1603)[2]==43.5)
+    assert(point(813)[2]==64.8 and point(814)[2]==60.3 and point(815)[2]==62.5)
+    R.select(a)
+    local clearLeft=selector.w+clear.point[4]-clear.w
+    assert(button:IsShown() and button.point[4]+button.w<=clearLeft-4)
+    local caption=selector.caption
+    local measure,anchor=caption.GetUnboundedStringWidth,button.SetPoint
+    local reads,moves=0,0
+    caption.GetUnboundedStringWidth=function(self)
+        reads=reads+1
+        return measure(self)
+    end
+    button.SetPoint=function(self,...)
+        moves=moves+1
+        return anchor(self,...)
+    end
+    local name=a.name
+    a.name="斯坦索姆（仆从入口）"
+    caption.naturalWidth=180
+    R.draw()
+    assert(caption.text==a.name and caption.w<caption.naturalWidth)
+    assert(button.point[4]+button.w==clearLeft-4)
+    for i=1,20 do R.draw(); R.layoutPanel() end
+    assert(reads==1 and moves==1,"unchanged selector must not be measured or repositioned")
+    caption.naturalWidth=95
+    R.layoutPanel(true)
+    assert(reads==2 and moves==2 and button.point[4]==18+95)
+    caption.GetUnboundedStringWidth,button.SetPoint=nil,nil
+    caption.naturalWidth=nil
+    a.name=name
+    R.draw()
+    button:OnEnter()
+    assert(hasText("燃烧平原  33.0, 25.2"))
+    button:OnLeave()
+    R.select(b)
+    local oldMap,oldTrack,oldVector=C_Map,C_SuperTrack,CreateVector2D
+    local pin,opened,tracked
+    CreateVector2D=function(x,y) return {x=x,y=y} end
+    C_Map={CanSetUserWaypointOnMap=function() return false end,
+        SetUserWaypoint=function(p) pin=p end,OpenWorldMap=function(id) opened=id end}
+    C_SuperTrack={SetSuperTrackedUserWaypoint=function(v) tracked=v end}
+    local badge=findWidget(function(w) return w.SetStatus and w.label end)
+    local function expectFailure(msg)
+        button:OnClick()
+        assert(R.panel:IsShown() and badge:IsShown() and badge.label.text==msg)
+    end
+    expectFailure("暂时无法标记副本入口")
+    assert(not pin and not opened and tracked==nil)
+    C_Map.CanSetUserWaypointOnMap=function(id) return id==1422 end
+    local set,open=C_Map.SetUserWaypoint,C_Map.OpenWorldMap
+    C_Map.SetUserWaypoint=function() error("blocked") end
+    expectFailure("暂时无法标记副本入口")
+    assert(not opened and tracked==nil)
+    C_Map.SetUserWaypoint=set
+    C_Map.OpenWorldMap=function() error("blocked") end
+    expectFailure("入口已标记，无法打开世界地图")
+    assert(pin.uiMapID==1422 and tracked==false)
+    C_Map.OpenWorldMap=function() return false end
+    expectFailure("入口已标记，无法打开世界地图")
+    C_Map.OpenWorldMap=open
+    pin,tracked=nil,nil
+    button:OnClick()
+    assert(pin.uiMapID==1422 and opened==1422 and tracked==false)
+    assert(math.abs(pin.position.x-.689)<.0001 and math.abs(pin.position.y-.728)<.0001)
+    assert(not R.panel:IsShown())
+    C_Map,C_SuperTrack,CreateVector2D=oldMap,oldTrack,oldVector
+    R.panel:Show()
+    assert(not badge:IsShown())
+    R.select(c)
+    assert(not button:IsShown() and selector.caption.w==selector.w-56)
+    print("PASS dungeon-only entrance, region tooltip, split entrances, waypoint without navigation")
+end
 assert(table.concat(R.db.recentActivities,",")=="838,797,812")
 assert(clear:IsShown())
 animate(0.2)
