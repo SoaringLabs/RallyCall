@@ -1927,6 +1927,9 @@ do
     function box.Instructions:SetFont(face,size,flags)
         self.face,self.fontSize,self.flags=face,size,flags
     end
+    box.SetFont=box.Instructions.SetFont
+    function box:GetFont() return self.face,self.fontSize,self.flags end
+    box:SetFont("input.ttf",15,"OUTLINE")
     comment.EditBox=box
     comment:SetFrameStrata("HIGH")
     native.ActivityView={Comment=comment}
@@ -1993,6 +1996,7 @@ do
     assert(box.Instructions:GetWidth()==230, "hint must fit the padded text area")
     assert(table.concat(box.insets,",")=="8,8,6,6")
     assert(box.Instructions.point[4]==8 and box.Instructions.point[5]==-6)
+    assert(box.face=="input.ttf" and box.fontSize==12 and box.flags=="")
     assert(box.Instructions.fontSize==12 and dialog.w==712 and dialog.h==392)
     assert(control("关闭").h==24 and control("发布招募").h==24)
     local first,second=control("副本812"),control("副本797")
@@ -2031,6 +2035,7 @@ do
     assert(box:GetWidth()==376 and box.Instructions:GetWidth()==394)
     assert(table.concat(box.insets,",")=="1,2,3,4")
     assert(box.Instructions.point[4]==1 and box.Instructions.point[5]==-2)
+    assert(box.face=="input.ttf" and box.fontSize==15 and box.flags=="OUTLINE")
     assert(box.Instructions.face=="native.ttf" and box.Instructions.fontSize==16 and box.Instructions.flags=="OUTLINE")
     R.openRecruit()
     animate(.2)
@@ -2075,9 +2080,12 @@ do
     native:SetDirty(false)
     R.openRecruit()
     assert(box:GetWidth()==246 and box.Instructions:GetWidth()==230)
+    assert(box.fontSize==12)
     typeNote("放弃修改")
+    assert(box.fontSize==12)
     R.closeRecruit()
     assert(box:GetWidth()==376 and box.Instructions:GetWidth()==394)
+    assert(box.fontSize==15)
     assert(not native.dirty and box.text==active.comment)
     R.openRecruit()
     click("坦克")
