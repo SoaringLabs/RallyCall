@@ -38,7 +38,8 @@ RallyCall_Toggle()
 local draw=R.draw
 R.draw=function(...) draws=draws+1;return draw(...) end
 local before=#frames
-R.select(R.activity(838,"团本",114,60,40))
+local raid=R.activity(838,"团本",114,60,40)
+R.select(raid)
 fire(done)
 local n,first=countRows()
 print("100x40: bound rows, new UI objects, member reads, activity reads",n,#frames-before,members,activityReads,"test VM KB",heap())
@@ -64,6 +65,14 @@ if baseline then return end
 assert(n<=16 and members==40 and activityReads<=2 and whisperDraws==0)
 assert(#R.rows==0 and countRows()==0 and #requests==1)
 RallyCall_Toggle()
+assert(not R.selected and not R.searchStart and #requests==1)
+assert(R.db.recentActivities[1]==838)
+local welcome
+for _,w in ipairs(frames) do
+    if w.texture and w.texture:find("RallyValley.blp",1,true) then welcome=w.parent end
+end
+assert(welcome and welcome:IsShown(), "sleep must reopen on the welcome page")
+R.select(raid)
 assert(#requests==2 and requests[2]==838)
 fire(done)
 assert(#R.rows==100)
@@ -167,10 +176,10 @@ RallyCall_Toggle()
 assert(#requests==oldRequests+2)
 fire(done)
 RallyCall_Toggle()
-advance(1)
-assert(#R.rows==100)
 advance(119)
-assert(#R.rows==0)
+assert(#R.rows==100 and R.selected)
+advance(1)
+assert(#R.rows==0 and not R.selected)
 print("PASS duplicate update burst and quick reopen resetting idle deadline")
 
 -- Both pools stay bounded independently even after switching tabs at depth.
@@ -181,6 +190,8 @@ api.GetSearchResultInfo=function(id)
     return result
 end
 RallyCall_Toggle()
+assert(#requests==oldRequests+2)
+R.select(raid)
 fire(done)
 local tab
 for _,w in ipairs(frames) do
@@ -223,3 +234,23 @@ R.menu()
 assert(activityReads>afterInvalidation)
 R.menu()
 print("PASS catalog reuse, selective recent lookup and invalidation")
+
+-- A hidden timeout or combat must not restart a search after sleep.
+R.select(raid)
+fire(done)
+R.setAutoRefresh(30)
+R.request("manual")
+local beforeSleep=#requests
+RallyCall_Toggle()
+advance(30)
+advance(90)
+fire("PLAYER_REGEN_DISABLED")
+RallyCall_Toggle()
+fire("PLAYER_REGEN_ENABLED")
+fire(done)
+advance(61)
+assert(R.auto and not R.nextRefresh and not R.selected and not R.manualLoading)
+assert(#requests==beforeSleep and #R.rows==0)
+R.select(raid)
+assert(#requests==beforeSleep+1 and R.nextRefresh==GetTime()+30)
+print("PASS sleep returns home, preserves auto preference and waits for a selection")
