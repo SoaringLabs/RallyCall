@@ -44,6 +44,7 @@ local function release()
     hint:ClearAllPoints()
     hint:SetWidth(old.hintWidth)
     for _,point in ipairs(old.hintPoints) do hint:SetPoint(unpack(point)) end
+    if old.inputFont then c.EditBox:SetFont(unpack(old.inputFont)) end
     if old.hintFont then c.EditBox.Instructions:SetFont(unpack(old.hintFont)) end
     c.EditBox.Instructions:SetText(old.hint)
     c:SetShown(old.shown)
@@ -85,6 +86,11 @@ local function acquire(edit)
     lease={dirty=frame.dirty,insets={box:GetTextInsets()},hintPoints=hintPoints,comment=c,parent=c:GetParent(),strata=c:GetFrameStrata(),w=c:GetWidth(),h=c:GetHeight(),level=c:GetFrameLevel(),
         boxWidth=box:GetWidth(),hintWidth=hint:GetWidth(),
         enabled=box:IsEnabled(),hint=box.Instructions:GetText(),shown=c:IsShown(),points={}}
+    local inputFace,inputSize,inputFlags=box:GetFont()
+    if inputFace and inputSize then
+        lease.inputFont={inputFace,inputSize,inputFlags}
+        box:SetFont(inputFace,DS.type.meta.size,"")
+    end
     local face,size,flags=box.Instructions:GetFont()
     if face and size then
         lease.hintFont={face,size,flags}
