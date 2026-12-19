@@ -478,11 +478,13 @@ function R.pin(a,rows)
     return withLiveRoles(row)
 end
 
-function R.canInvite(row)
-    return not row.pinned and not row.own and not row.gone and not row.delisted
+function R.inviteAction(row)
+    local suggest=IsInGroup() and not UnitIsGroupLeader("player") and not UnitIsGroupAssistant("player")
+    local enabled=not row.pinned and not row.own and not row.gone and not row.delisted
         and row.n==1 and row.leader and row.leader~=""
         and C_PartyInfo and C_PartyInfo.InviteUnit
-        and (not IsInGroup() or UnitIsGroupLeader("player") or UnitIsGroupAssistant("player"))
+        and not (suggest and C_PartyInfo.IsPartyFull and C_PartyInfo.IsPartyFull())
+    return suggest and "提议邀请" or "邀请", enabled
 end
 
 -- Search IDs can be reused between mouse-down and click.

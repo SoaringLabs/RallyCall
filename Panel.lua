@@ -115,7 +115,8 @@ local function showRowTooltip(b)
             if (row.roles[key] or 0)>0 then roles[#roles+1]=ROLES[key] end
         end
         tip:AddLine(classLabel(row.class) .. "  " .. table.concat(roles," / "), "textSecondary")
-        if R.inviteState(row) then tip:AddLine("已尝试邀请", "success") end
+        local attempt=R.inviteState(row)
+        if attempt then tip:AddLine("已尝试"..attempt, "success") end
     else
         R.loadRoster(row)
         addRoster(row)
@@ -178,9 +179,11 @@ end
 
 local function paintInvite(b,row)
     local used,seconds=R.inviteState(row)
-    local enabled=seconds==0 and R.canInvite(row) or false
+    local action,available=R.inviteAction(row)
+    local enabled=seconds==0 and available or false
+    b.invite.inviteAction=action
     b.invite:SetIconShown(used and seconds==0)
-    b.invite:SetLabel(seconds>0 and seconds.."s" or "邀请")
+    b.invite:SetLabel(seconds>0 and seconds.."s" or action)
     b.invite:SetState(not enabled and "disabled" or used and "contacted" or "default")
     b.invite:SetControlEnabled(enabled)
     if seconds>0 then
@@ -325,11 +328,11 @@ local function rowWidget(parent,solo)
     end
     b.syncVisual = syncVisual
 
-    local function actionButton(x,label,handler)
+    local function actionButton(x,width,label,handler)
         return DS.createButton(b, {
             x = x,
             y = (ROW_H - DS.size.controlSm) / 2,
-            w = solo and 62 or cols.action.w,
+            w = width,
             h = DS.size.controlSm,
             variant = "rowAction",
             textStyle = "caption",
@@ -341,10 +344,11 @@ local function rowWidget(parent,solo)
             fallbackTextW = 22,
             onMouseDown = function(self)
                 self.target = b.row
+                self.targetAction = self.inviteAction
             end,
             onClick = function(self)
                 local row = b.row
-                if self.target == row and row and self._enabled then handler(row) end
+                if self.target == row and row and self._enabled then handler(row,self.targetAction) end
                 self.target = nil
             end,
             onEnter = function()
@@ -359,9 +363,9 @@ local function rowWidget(parent,solo)
             end,
         })
     end
-    b.action=actionButton(solo and 784 or actionX,"密语",function(row) R.tell(row) end)
+    b.action=actionButton(solo and 784 or actionX,solo and 54 or cols.action.w,"密语",function(row) R.tell(row) end)
     if solo then
-        b.invite=actionButton(852,"邀请",function(row) R.invite(row) end)
+        b.invite=actionButton(844,70,"邀请",R.invite)
     end
 
     b.mask = DS.createSurface(b, { bg = "dimMask" })
