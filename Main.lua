@@ -448,7 +448,10 @@ local function cleanup()
         clearResults()
         contacted,invited={},{}
         R.releaseList()
-        resume=R.selected~=nil
+        -- Return home without drawing the hidden panel or resuming a timed-out search.
+        epoch=epoch+1
+        R.selected,resume,pending,late=nil,nil,nil,nil
+        R.searchStart,R.manualLoading,R.message=nil,nil,""
         return
     end
     cleanupScheduled=true
