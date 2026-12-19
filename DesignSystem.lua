@@ -429,6 +429,7 @@ function DS.createRoleCounts(parent, opts)
         local icon = group:CreateTexture(nil, "ARTWORK")
         icon:SetAtlas(DS.media.roleAtlas[role], false)
         icon:SetSize(size, size)
+        icon:SetPoint("LEFT", count, "LEFT", 2 * digitWidth + DS.size.roleGap, 0)
         group.slots[i] = { count = count, second = second, icon = icon }
     end
     function group:SetCounts(counts, delisted)
@@ -437,10 +438,9 @@ function DS.createRoleCounts(parent, opts)
             local slot = self.slots[i]
             local text = tostring(counts[role] or "?")
             if slot.text ~= text then
-                slot.count:SetText(text:sub(1, 1))
-                slot.second:SetText(text:sub(2))
-                local width = #text == 2 and 2 * digitWidth or digitWidth
-                slot.icon:SetPoint("LEFT", slot.count, "LEFT", width + DS.size.roleGap, 0)
+                local two = #text == 2
+                slot.count:SetText(two and text:sub(1, 1) or "")
+                slot.second:SetText(two and text:sub(2, 2) or text)
                 slot.text = text
             end
             local color = delisted and "delistedText" or "countText"
