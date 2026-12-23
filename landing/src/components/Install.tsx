@@ -40,14 +40,17 @@ export function Install({ v }: PageProps) {
             </a>
           </article>
 
-          <article class="channel-card mock">
+          <article class="channel-card available">
             <div class="channel-head">
               <span class="channel-icon" aria-hidden="true">CF</span>
-              <span class="badge-pill badge-mock">{v.statusLabels[v.channels.curseforge.status]}</span>
+              <span class="badge-pill badge-available"><span class="status-dot"></span><span>{v.badgeAvailable}</span></span>
             </div>
             <h3>CurseForge</h3>
             <p>{v.chCfDesc}</p>
-            <a data-channel="curseforge" data-destination="github_release" class="channel-btn placeholder" href={v.releaseUrl} target="_blank" rel="noreferrer">{v.cfFallback}</a>
+            <div class="channel-slot">{v.statusCurVal} · v{v.channels.curseforge.version}</div>
+            <a data-channel="curseforge" data-destination="curseforge" class="channel-btn live" href={v.channels.curseforge.url} target="_blank" rel="noreferrer">
+              <span>{v.chCfBtn}</span>
+            </a>
           </article>
 
           <article class="channel-card mock">

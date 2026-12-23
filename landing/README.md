@@ -76,8 +76,8 @@ the session. Exclude that campaign source when measuring organic traffic.
 ## Release sync and availability
 
 [channels.json](channels.json) records the published GitHub version separately
-from NewBeeBox and the two pending channels. Keep the latter independent until
-each listing is verified. The public page never calls the GitHub API.
+from NewBeeBox and CurseForge. Update each version only after verifying its
+public listing. WowUp remains in testing. The public page never calls the GitHub API.
 
 Publishing a stable release runs **Prepare landing release** against the latest
 stable GitHub release. It checks the expected uploaded ZIP and prepares a
