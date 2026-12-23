@@ -1,0 +1,10 @@
+{
+  "version": "0.1.0",
+  "title": ["Find groups and recruit players", "查找队伍与招募玩家"],
+  "changes": [
+    ["Browse groups, find solo players, or create and manage your own listing in RallyCall’s first stable release.", "集结号首个正式版支持查找队伍、查找玩家、创建和管理招募。"],
+    ["Adjust the window and refresh settings to suit your play style.", "可以按习惯调整界面和刷新设置。"],
+    ["The game server determines how many results you see and how long listings stay active.", "搜索结果数量及招募挂牌持续时间以游戏服务器实际返回为准。"]
+  ],
+  "support": ["For WoW Forever. This version has a Simplified Chinese UI.", "适用于《魔兽世界：无限》，本版插件界面为简体中文。"]
+}

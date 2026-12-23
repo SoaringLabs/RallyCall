@@ -31,3 +31,7 @@ Run the first command in game to preview English, or the second to restore clien
 ```
 
 After extracting a build, run `lua5.1 tests/run.lua <addon-directory> release` to verify that overrides are ignored, or use `preview` for the development build. When adding a Lua module, update the TOC, packaging script, and packaging tests together.
+
+## GitHub Releases
+
+Read the [release guide](releases/README.md) and [bilingual template](releases/template.md) before drafting or editing a release. Generate the notes with `python3 scripts/release_notes.py docs/releases/vX.Y.Z.json` using the release version.

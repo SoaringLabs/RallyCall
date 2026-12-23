@@ -1,0 +1,13 @@
+{
+  "version": "0.1.1",
+  "title": ["Weekly dungeon markers and smoother scrolling", "周常副本标记与滚动优化"],
+  "changes": [
+    ["Pick up the weekly dungeon quest to see the relevant dungeons marked in the activity list.", "接到地下城周常任务后，打开「选择活动」，对应的副本旁会显示「周常」标记。"],
+    ["Drag the new floating button wherever you like. You can toggle it and the minimap button separately.", "新增可拖动的悬浮按钮。悬浮按钮和小地图按钮可在设置里分别开关。"],
+    ["Manual refresh clears old results and shows search progress. Auto refresh keeps the list visible and tries to preserve your place.", "手动刷新会清空旧列表并显示搜索进度。自动刷新会保留当前列表，尽量保持阅读位置。"],
+    ["Long lists load and scroll more smoothly with fewer repeat reads and redraws.", "优化大量挂牌时的加载和滚动，减少重复读取与界面重绘。"],
+    ["Closing the window pauses auto refresh. Reopen within two minutes to pick up where you left off. After that, reopening starts a fresh search with the same activity and filters.", "关窗后暂停自动刷新。两分钟内重开可继续浏览，满两分钟后清理旧列表，再次打开会沿用活动和筛选条件重新搜索。"],
+    ["Improved layout and listing text across resolutions and UI scales. RallyCall no longer covers game confirmation dialogs.", "改进不同分辨率和界面缩放下的窗口布局与招募文字显示，修复集结号遮挡游戏系统确认框的问题。"]
+  ],
+  "support": ["For WoW Forever in China. This version has a Simplified Chinese UI.", "适用于《魔兽世界：无限》国服，本版插件界面为简体中文。"]
+}

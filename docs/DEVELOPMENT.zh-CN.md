@@ -21,3 +21,7 @@
 ```
 
 解压后用 `lua5.1 tests/run.lua <插件目录> release` 验证正式版忽略开发设置，或用 `lua5.1 tests/run.lua <插件目录> preview` 验证开发版。新增正式 Lua 模块时，同步更新 TOC、打包脚本和打包测试中的模块清单。
+
+## GitHub 发版
+
+新建或修改 Release 前，先读[发版流程](releases/README.md)和[双语模板](releases/template.md)。将示例版本替换为目标版本，运行 `python3 scripts/release_notes.py docs/releases/vX.Y.Z.json`。核对英文和简体中文内容后，使用生成的标题和正文发布。
