@@ -304,7 +304,6 @@ function renderAddon() {
   document.getElementById('tab-players').textContent = t.tabPlayers;
   document.getElementById('btn-create-label').textContent = t.btnCreate;
   document.getElementById('refresh-label').textContent = t.refresh;
-  document.getElementById('foot-right').textContent = t.footRight;
 
   const sel = document.getElementById('dungeon-select');
   for (const opt of sel.options) opt.textContent = t.dungeons[opt.value];

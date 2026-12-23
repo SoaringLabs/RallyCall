@@ -13,6 +13,7 @@ export function renderPage(page: Page) {
     <html lang={v.lang}>
       <head>
         <meta charset="utf-8" />
+        <meta name="google-site-verification" content="_tMKe4g5wixmybH8JvlmJlBFLSGqveexjId_A3p80Z4" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{v.pageTitle}</title>
         <meta name="description" content={v.description} />
