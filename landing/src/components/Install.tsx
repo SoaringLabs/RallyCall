@@ -16,6 +16,19 @@ export function Install({ v }: PageProps) {
         <div class="channels-grid">
           <article class="channel-card available">
             <div class="channel-head">
+              <span class="channel-icon" aria-hidden="true">CF</span>
+              <span class="badge-pill badge-available"><span class="status-dot"></span><span>{v.badgeAvailable}</span></span>
+            </div>
+            <h3>CurseForge</h3>
+            <p>{v.chCfDesc}</p>
+            <div class="channel-slot">{v.statusCurVal} · v{v.channels.curseforge.version}</div>
+            <a data-channel="curseforge" data-destination="curseforge" class="channel-btn live" href={v.channels.curseforge.url} target="_blank" rel="noreferrer">
+              <span>{v.chCfBtn}</span>
+            </a>
+          </article>
+
+          <article class="channel-card available">
+            <div class="channel-head">
               <span class="channel-icon" aria-hidden="true">GH</span>
               <span class="badge-pill badge-available"><span class="status-dot"></span><span>{v.badgeAvailable}</span></span>
             </div>
@@ -37,19 +50,6 @@ export function Install({ v }: PageProps) {
             <div class="channel-slot">{v.chBoxMeta}</div>
             <a data-channel="newbeebox" data-destination="newbeebox" class="channel-btn live" href={v.channels.newbeebox.url} target="_blank" rel="noreferrer">
               <span>{v.chBoxBtn}</span>
-            </a>
-          </article>
-
-          <article class="channel-card available">
-            <div class="channel-head">
-              <span class="channel-icon" aria-hidden="true">CF</span>
-              <span class="badge-pill badge-available"><span class="status-dot"></span><span>{v.badgeAvailable}</span></span>
-            </div>
-            <h3>CurseForge</h3>
-            <p>{v.chCfDesc}</p>
-            <div class="channel-slot">{v.statusCurVal} · v{v.channels.curseforge.version}</div>
-            <a data-channel="curseforge" data-destination="curseforge" class="channel-btn live" href={v.channels.curseforge.url} target="_blank" rel="noreferrer">
-              <span>{v.chCfBtn}</span>
             </a>
           </article>
 

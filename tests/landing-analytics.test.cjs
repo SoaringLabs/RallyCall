@@ -72,8 +72,8 @@ test('channel cards distinguish direct listings from the WowUp guide', () => {
     assert.equal(name, 'install_channel_clicked');
     return [data.channel, data.destination];
   }), [
-    ['github', 'github_release'], ['newbeebox', 'newbeebox'],
-    ['curseforge', 'curseforge'], ['wowup', 'wowup_guide'],
+    ['curseforge', 'curseforge'], ['github', 'github_release'],
+    ['newbeebox', 'newbeebox'], ['wowup', 'wowup_guide'],
   ]);
 });
 
