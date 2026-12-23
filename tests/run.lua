@@ -2,6 +2,7 @@
 local root=(arg[1] or ".").."/"
 local R={}
 local function loadPart(name) assert(loadfile(root..name..".lua"))("RallyCall",R) end
+function GetLocale() return "zhCN" end
 loadPart("DesignSystem")
 loadPart("Model")
 local function row(key,n,max,age)
@@ -209,7 +210,7 @@ C_LFGList={
 }
 -- Load UI modules in the same order as the game, including the shared design system.
 for line in io.lines(root.."RallyCall.toc") do
-    local name=line:match("^([%w_]+)%.lua%s*$")
+    local name=line:match("^([%w_/]+)%.lua%s*$")
     if name and name~="Model" and name~="DesignSystem" then loadPart(name) end
 end
 local function hasText(fragment)
@@ -230,7 +231,90 @@ end
 local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
 local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
+if arg[2]=="preview" or arg[2]=="release" then
+    RallyCallDB={devLocale="enUS",apiPreview="enUS"}
+end
 fire("PLAYER_LOGIN")
+if arg[2]=="release" then
+    R.panel:Show()
+    assert(hasText("查找队伍") and R.locale=="zhCN")
+    assert(R.activityName(812,"客户端原名")=="客户端原名")
+    assert(R.activityName(812,"")=="黑石塔下层")
+    assert(R.nativeName("法师")=="法师")
+    GetLocale = function() return "enGB" end
+    R.initLocale()
+    assert(R.locale=="enUS" and R.activityGroupName(295,nil)=="Eastern Kingdoms")
+    assert(R.activityName(1988,nil)=="The Barrow Deeps")
+    assert(R.activityName(99999,"New raid")=="New raid")
+    print("PASS release ignores saved developer settings and follows client")
+    return
+end
+if arg[2]=="preview" then
+    R.panel:Show()
+    assert(hasText("Find Groups") and hasText("Dungeons") and not hasText("地下城"))
+    -- Exercise the English controls with their real frame widths.
+    for _,widget in ipairs(frames) do
+        if widget._kind=="gearSix" then widget.parent:OnClick(); break end
+    end
+    assert(hasText("Reset Positions") and hasText("Appearance") and hasText("Off"))
+    assert(hasText("30s") and hasText("60s") and hasText("Background Transparency"))
+    assert(hasText("Type " .. R.DS.colorize("/rally","accentBright") .. " to toggle RallyCall"))
+    R.select(R.activity(812,"Lower Blackrock Spire",2,55,5))
+    advance(19)
+    assert(hasText("Searching 19s"))
+    fire(done)
+    assert(hasText("Map") and not hasText("Entrance"))
+    for _,widget in ipairs(frames) do
+        if widget.text=="Find Players" then widget.parent:OnClick(); break end
+    end
+    R.menu()
+    R.openRecruit()
+    assert(hasText("Activities") and hasText("Close") and hasText("List Group"))
+    local activities, groups = 0, 0
+    for key, native in pairs(R.LOCALE.zhCN) do
+        local activity = key:match("^ACTIVITY_(%d+)$")
+        local group = key:match("^GROUP_(%d+)$")
+        if activity or group then
+            local lookup = activity and R.activityName or R.activityGroupName
+            local expected = R.LOCALE.enUS[key]
+            assert(expected and expected ~= "" and expected ~= native, key)
+            assert(lookup(tonumber(activity or group), native) == expected, key)
+            assert(lookup(99999, native) == expected, key)
+            if activity then activities = activities + 1 else groups = groups + 1 end
+        end
+    end
+    assert(activities == 116 and groups == 7)
+    assert(R.activityName(1987,"海加尔峰")=="Hyjal Summit")
+    assert(R.activityName(1991,"海加尔山")=="Mount Hyjal")
+    assert(R.activityName(1979,"黑喉要塞")=="Blackmaw Hold")
+    assert(R.activityGroupName(99999,"未知分组")=="未知分组")
+    assert(R.activityName(812,"黑石塔下层")=="Lower Blackrock Spire")
+    assert(R.activityName(99999,"战歌峡谷")=="Warsong Gulch")
+    assert(R.activityName(99999,"阿拉希盆地")=="Arathi Basin")
+    assert(R.activityName(99999,"暗矛群岛")=="Darkspear Islands")
+    assert(R.activityName(99999,"奥特兰克山谷")=="Alterac Valley")
+    assert(R.activityName(1988,"深穴")=="The Barrow Deeps")
+    assert(R.nativeName("卡利姆多")=="Kalimdor")
+    assert(R.nativeName("法师")=="Mage")
+    assert(R.activityName(99999,"未知活动")=="未知活动")
+    assert(R.L("ZONE_1453")=="Stormwind City")
+    assert(R.L("ZONE_"..R.dungeonEntrance({category=2,id=797})[1])=="Western Plaguelands")
+    local lock={map=249,difficulty=9,total=1,killed=0}
+    assert(R.raidBosses(lock)[1].name=="Onyxia")
+    GetSavedInstanceEncounterInfo=function() return "奥妮克希亚",0,false end
+    lock.index=1
+    assert(R.raidBosses(lock)[1].name=="Onyxia")
+    R.db.devLocale, R.db.apiPreview = nil, nil
+    R.initLocale()
+    assert(R.raidBosses(lock)[1].name=="奥妮克希亚" and R.L("ZONE_1422")=="西瘟疫之地")
+    assert(R.activityName(1988,"深穴")=="深穴")
+    assert(R.activityName(99999,"战歌峡谷")=="战歌峡谷")
+    GetLocale = function() return "frFR" end
+    R.initLocale()
+    assert(R.activityName(812,"nom natif")=="nom natif" and R.L("DUNGEONS")=="Dungeons")
+    print("PASS English preview, native fallback and locale reset")
+    return
+end
 if arg[2]=="perf" then
     return assert(loadfile("tests/performance.lua"))(R,frames,fire,advance,requests,arg[3])
 end
@@ -515,12 +599,25 @@ do
     assert(pane:GetHeight()==384 and pane.body.track:IsShown())
     GetSavedInstanceEncounterInfo=nil
     GetNumSavedInstances=function() return 0 end
-    for _,case in ipairs({{249,9,1},{249,186,1},{2981,242,13},{3052,243,9}}) do
+    for _,case in ipairs({{249,9,1},{249,186,1},{2981,242,13},{3052,243,8}}) do
         raid.mapID,raid.difficultyID=case[1],case[2]
         update(true)
         assert(count.text=="0/"..case[3] and pane:GetHeight()==51+case[3]*22)
         assert(not pane.rows[case[3]+1]:IsShown() and not pane.body.track:IsShown())
     end
+    assert(pane.rows[8].name.text=="索尼娅·暗影之谷")
+    local saved={map=3052,difficulty=243,total=8,killed=5,index=1}
+    assert(R.raidProgress(raid,{saved})==saved)
+    local bosses=R.raidBosses(saved)
+    assert(#bosses==8 and bosses[1].name=="寒嚎" and bosses[8].name=="索尼娅·暗影之谷")
+    saved.total=9
+    assert(R.raidProgress(raid,{saved}).total==9)
+    assert(R.raidBosses(saved)[9].name=="翁布里诺斯")
+    GetSavedInstanceEncounterInfo=function(_,i) return "原生"..i,0,i<=5 end
+    assert(R.raidBosses(saved)[9].name=="原生9")
+    GetSavedInstanceEncounterInfo=nil
+    saved.total=7
+    assert(not R.raidBosses(saved))
     raid.difficultyID=999
     update(false)
     raid.difficultyID=243
@@ -548,6 +645,8 @@ do
     assert(not button:IsShown() and not R.dungeonEntrance({category=114,id=797}))
     assert(not R.dungeonEntrance({category=2,id=99999}))
     local function point(id) return R.dungeonEntrance({category=2,id=id}) end
+    assert(point(802)[1]==1453 and point(802)[2]==50.4 and point(802)[3]==66.2)
+    assert(R.L("ZONE_1453")=="暴风城")
     assert(point(816)[2]==27.1 and point(1603)[2]==43.5)
     assert(point(813)[2]==64.8 and point(814)[2]==60.3 and point(815)[2]==62.5)
     R.select(a)
@@ -1846,7 +1945,7 @@ do
         press(b.invite)
         press(b.invite)
         assert(#invited==2 and invited[2]==info.leaderName and b.invite.caption.text=="5s")
-        assert(R.inviteState(b.row)=="提议邀请")
+        assert(R.inviteState(b.row)=="suggest")
         IsInGroup=oldGroup
         R.draw()
         press(b.invite)
@@ -1895,7 +1994,7 @@ do
     R.db.recentActivities={1116,1118,999999}
     local restored={}
     for line in io.lines(root.."RallyCall.toc") do
-        local path=line:match("^([%w_]+%.lua)%s*$")
+        local path=line:match("^([%w_/]+%.lua)%s*$")
         if path then assert(loadfile(root..path))("RallyCall",restored) end
     end
     local login=frames[#frames]

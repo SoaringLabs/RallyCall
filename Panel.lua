@@ -34,7 +34,9 @@ local PLAYER = {
     activity={x=14,w=110}, leader={x=126,w=146}, number={x=272,w=48},
     composition={x=320,w=78}, note={x=398,w=374}, action={x=782,w=134},
 }
-local ROLES = { TANK = "坦克", HEALER = "治疗", DAMAGER = "输出" }
+local ROLES = {}
+-- Initialized after the client or development locale is selected.
+local english
 
 local tip = DS.getTooltip()
 
@@ -51,7 +53,7 @@ local raidColumns = {
 }
 
 local function classLabel(class)
-    local name = LOCALIZED_CLASS_NAMES_MALE[class] or "未知"
+    local name = R.nativeName(LOCALIZED_CLASS_NAMES_MALE[class]) or R.L("UNKNOWN")
     return "|cff" .. DS.classHex(class) .. name .. "|r"
 end
 
@@ -85,8 +87,8 @@ local function addRoster(row)
             if assigned == role then
                 local gap = previous and previous ~= role and DS.space.xs or 0
                 tip:AddColumns(memberColumns, {
-                    ROLES[role] or "未分配", classLabel(member.class),
-                    (member.level or "?") .. "级", member.leader and "队长" or "",
+                    ROLES[role] or R.L("UNASSIGNED"), classLabel(member.class),
+                    R.L("LEVEL_VALUE"):format(member.level or "?", R.L("TEXT_17")), member.leader and R.L("LEADER") or "",
                 }, DS.media.roleAtlas[role], gap)
                 previous = role
             end
@@ -98,10 +100,10 @@ local function showRowTooltip(b)
     local row = b.row
     if not row then return end
     tip:Begin(b, { anchor = "RIGHT", minWidth = 268, maxWidth = 340 })
-    tip:AddTitle(row.activity.name .. "  ·  " .. (row.leader or "未知队长"), "textPrimary")
+    tip:AddTitle(row.activity.name .. "  ·  " .. (row.leader or R.L("UNKNOWN_LEADER")), "textPrimary")
     if not row.unknownAge then
         local mins = math.max(0, math.floor((GetTime() - row.created) / 60))
-        tip:AddLine("发布于 " .. mins .. " 分钟前", "textMuted", { style = "caption", padTop = 2 })
+        tip:AddLine(R.L("PUBLISHED_MINUTES_AGO"):format(mins), "textMuted", { style = "caption", padTop = 2 })
     end
     if row.comment ~= "" then
         tip:AddDivider(6, 6)
@@ -116,7 +118,7 @@ local function showRowTooltip(b)
         end
         tip:AddLine(classLabel(row.class) .. "  " .. table.concat(roles," / "), "textSecondary")
         local attempt=R.inviteState(row)
-        if attempt then tip:AddLine("已尝试"..attempt, "success") end
+        if attempt then tip:AddLine(R.L(attempt=="suggest" and "SUGGEST_ATTEMPT" or "INVITE_ATTEMPT"), "success") end
     else
         R.loadRoster(row)
         addRoster(row)
@@ -127,10 +129,10 @@ local function showRowTooltip(b)
         tip:AddDivider(6, 6)
     end
     if #row.names > 1 then
-        tip:AddLine("报名活动：" .. table.concat(row.names, "、"), "accentDim", { style = "caption", wrap = true, spacing = 2 })
+        tip:AddLine(R.L("SELECTED_ACTIVITIES"):format(table.concat(row.names, R.L("LIST_SEPARATOR"))), "accentDim", { style = "caption", wrap = true, spacing = 2 })
     end
     if R.contacted(row) then
-        tip:AddLine(players and "已密语该玩家" or "已联系过该队长", "success", { style = "caption" })
+        tip:AddLine(players and R.L("WHISPER_SENT_TO_THIS_PLAYER") or R.L("LEADER_CONTACTED"), "success", { style = "caption" })
     end
     tip:Finish()
 end
@@ -167,7 +169,7 @@ local function playerDetails(b)
     b.portrait:SetSize(20,20)
     b.portrait:SetPoint("LEFT",126,0)
     b.me=DS.createSurface(b,{y=12,w=20,h=16,bg="bgInput",border="accentDim"})
-    DS.createText(b.me,{x=0,y=0,w=20,h=16,style="caption",align="CENTER",color="accentBright",text="我"})
+    DS.createText(b.me,{x=0,y=0,w=20,h=16,style="caption",align="CENTER",color="accentBright",text=R.L("ME")})
     b.icons={}
     for i=1,3 do
         local icon=b:CreateTexture(nil,"ARTWORK")
@@ -183,7 +185,7 @@ local function paintInvite(b,row)
     local enabled=seconds==0 and available or false
     b.invite.inviteAction=action
     b.invite:SetIconShown(used and seconds==0)
-    b.invite:SetLabel(seconds>0 and seconds.."s" or action)
+    b.invite:SetLabel(seconds>0 and seconds.."s" or action == "suggest" and R.L("SUGGEST_INVITE") or R.L("INVITE"))
     b.invite:SetState(not enabled and "disabled" or used and "contacted" or "default")
     b.invite:SetControlEnabled(enabled)
     if seconds>0 then
@@ -267,7 +269,7 @@ local function rowWidget(parent,solo)
 
     b.statusTag = DS.createText(b, {
         x = solo and 837 or actionX + 23, y = 0, w = 43, h = ROW_H,
-        style = "caption", color = "delistedStatus", text = "已下架",
+        style = "caption", color = "delistedStatus", text = R.L("DELISTED"),
     })
 
     if solo then
@@ -363,9 +365,9 @@ local function rowWidget(parent,solo)
             end,
         })
     end
-    b.action=actionButton(solo and 784 or actionX,solo and 54 or cols.action.w,"密语",function(row) R.tell(row) end)
+    b.action=actionButton(solo and 784 or actionX,solo and (english and 64 or 54) or cols.action.w,R.L("WHISPER"),function(row) R.tell(row) end)
     if solo then
-        b.invite=actionButton(844,70,"邀请",R.invite)
+        b.invite=actionButton(english and 854 or 844,english and 60 or 70,R.L("INVITE"),R.invite)
     end
 
     b.mask = DS.createSurface(b, { bg = "dimMask" })
@@ -446,7 +448,7 @@ local function paint(b, row, showTeam, descriptionX)
 
     -- Preserve intact native protected comment tokens without wrapping markup.
     if not b.invite then positionNote(b.note, descriptionX, NOTE_INSET) end
-    b.note:SetText(row.comment ~= "" and row.comment or DS.colorize("无招募说明", muted and "delistedText" or "textFaint"))
+    b.note:SetText(row.comment ~= "" and row.comment or DS.colorize(R.L("NO_RECRUITMENT_NOTE"), muted and "delistedText" or "textFaint"))
     local cap = row.activity.max
     DS.setTextColor(b.note, muted and "delistedText" or "textPrimary")
     DS.setTextColor(b.number, muted and "delistedText" or "countText")
@@ -460,7 +462,7 @@ local function paint(b, row, showTeam, descriptionX)
     b.action:SetShown(not muted)
     if muted then b._btnHover = false end
     if not b.invite then
-        b.number:SetText(cap and (row.n .. "/" .. cap) or (row.n .. "人"))
+        b.number:SetText(cap and (row.n .. "/" .. cap) or R.L("PLAYER_COUNT"):format(row.n))
         b.composition:SetCounts(showTeam and showsTeam(row.activity) and row.roles, muted)
     end
     if muted and row.leader and row.leader ~= "" then
@@ -475,22 +477,22 @@ local function paint(b, row, showTeam, descriptionX)
     local canWhisper = not current and not row.delisted and row.leader ~= nil and row.leader ~= ""
     if current then
         b.action:SetIconShown(false)
-        b.action:SetLabel("当前队伍")
+        b.action:SetLabel(R.L("CURRENT_GROUP"))
         b.action:SetState("pinned")
         b.action:SetControlEnabled(false)
     elseif not canWhisper then
         b.action:SetIconShown(false)
-        b.action:SetLabel("密语")
+        b.action:SetLabel(R.L("WHISPER"))
         b.action:SetState("disabled")
         b.action:SetControlEnabled(false)
     elseif sent then
         b.action:SetIconShown(true)
-        b.action:SetLabel("密语")
+        b.action:SetLabel(R.L("WHISPER"))
         b.action:SetState("contacted")
         b.action:SetControlEnabled(true)
     else
         b.action:SetIconShown(false)
-        b.action:SetLabel("密语")
+        b.action:SetLabel(R.L("WHISPER"))
         b.action:SetState("default")
         b.action:SetControlEnabled(true)
     end
@@ -518,7 +520,7 @@ local function createLauncher(db)
     logo:ClearAllPoints()
     logo:SetPoint("CENTER", b, "LEFT", 16, 0)
     local title = DS.createText(b, {
-        x=32, y=0, w=62, h=32, align="CENTER", size=14, text="集结号",
+        x=32, y=0, w=62, h=32, align="CENTER", size=14, text=R.L("RALLYCALL"),
     })
 
     -- Fractions of the available travel keep all four edges reachable after resizing.
@@ -583,6 +585,11 @@ end
 -- Keep only the shell and launchers alive until the first open.
 function R.buildPanel()
 R.buildPanel=nil
+english = R.locale ~= "zhCN"
+if english then
+    memberColumns[4].offset, memberColumns[4].width = -42, 42
+end
+ROLES.TANK, ROLES.HEALER, ROLES.DAMAGER = R.L("TANK"), R.L("HEALER"), R.L("DPS")
 frame:SetFrameStrata("HIGH")
 frame:SetSize(PANEL_W, PANEL_H)
 frame:SetClampedToScreen(true)
@@ -638,11 +645,11 @@ DS.createLogo(emblem, 18)
 DS.createText(bar, {
     x = 38,
     y = 0,
-    w = 54,
+    w = english and 64 or 54,
     h = TITLE_H,
     style = "title",
     color = "textPrimary",
-    text = "集结号",
+    text = R.L("RALLYCALL"),
 })
 
 local TITLE_ICON_SIZE = 14
@@ -655,20 +662,21 @@ local function switchTab(solo)
     R.draw(true)
 end
 local groupsTab = DS.createButton(bar, {
-    x=104, y=3, w=94, h=TITLE_H-6, variant="ghost", underline=true,
+    x=english and 112 or 104, y=3, w=english and 108 or 94, h=TITLE_H-6, variant="ghost", underline=true,
     icon="usersThree", iconSize=14, iconGap=3,
-    label="查找队伍", onClick=function() switchTab(false) end,
+    label=R.L("FIND_GROUPS"), onClick=function() switchTab(false) end,
 })
 groupsTab:SetState("active")
 local playersTab=DS.createButton(bar,{
-    x=204,y=3,w=94,h=TITLE_H-6,variant="ghost",underline=true,
+    x=english and 226 or 204,y=3,w=english and 108 or 94,h=TITLE_H-6,variant="ghost",underline=true,
     icon="user", iconSize=14, iconGap=3,
-    label="查找玩家",onClick=function() switchTab(true) end,
+    label=R.L("FIND_PLAYERS"),onClick=function() switchTab(true) end,
 })
+local recruitW = english and 118 or 100
 R.recruitButton = DS.createButton(bar, {
-    x=settingsX-2*DS.space.lg-100, y=TITLE_CONTROL_Y, w=100, h=DS.size.controlSm,
+    x=settingsX-2*DS.space.lg-recruitW, y=TITLE_CONTROL_Y, w=recruitW, h=DS.size.controlSm,
     variant="primary", icon="plus", iconSize=14, iconGap=5,
-    label="创建队伍", onClick=function() R.openRecruit() end,
+    label=R.L("CREATE_GROUP"), onClick=function() R.openRecruit() end,
 })
 
 -- Keep the same icon slot when the plus changes to a listing indicator.
@@ -687,7 +695,7 @@ function R.recruitButton:SetRecruitState(listed, canManage, submitting)
     if self.listed==listed and self.canManage==canManage and self.submitting==submitting then return end
     self.listed,self.canManage,self.submitting=listed,canManage,submitting
     local enabled = not submitting and listed ~= nil and (canManage or listed == true)
-    self:SetLabel(submitting and "提交中…" or listed and (canManage and "管理招募" or "查看招募") or "创建队伍")
+    self:SetLabel(submitting and R.L("SUBMITTING").."…" or listed and (canManage and R.L("MANAGE_LISTING") or R.L("VIEW_LISTING")) or R.L("CREATE_GROUP"))
     self:SetVariant(listed and not canManage and "secondary" or "primary")
     self:SetIconShown(not submitting)
     recruitIcon.mask:SetShown(not listed)
@@ -703,24 +711,25 @@ local query = DS.createSurface(body, {
     x=0, y=TITLE_H, w=BODY_W, h=QUERY_H, bg="bgToolbar",
 })
 DS.addDivider(query, "HORIZONTAL", {color="borderSubtle"})
-local refreshW = 100 -- room for 搜索中 29秒 without moving adjacent controls
+local refreshW = english and 112 or 100 -- room for localized search status
 local refreshX = BODY_W - DS.space.lg - refreshW
-local selectX, selectW = 14, 244
+local selectX, selectW = 14, english and 266 or 244
 local selector = DS.createSelectTrigger(query, {
     x = selectX, y = (TITLE_H - DS.size.controlMd) / 2, w = selectW, h = DS.size.controlMd,
-    placeholder = "选择活动",
+    placeholder = R.L("CHOOSE_ACTIVITY"),
     onClick = function() R.menu() end,
     onClear = function() R.select(nil) end,
 })
+if english then selector.caption:SetWordWrap(true) end
 local entrance = DS.createButton(selector, {
     w=52, h=21, variant="secondary", textStyle="control",
-    label="入口", icon="pin", iconSize=13, iconGap=3,
+    label=R.L("ENTRANCE"), icon="pin", iconSize=13, iconGap=3,
     onEnter=function(self)
         local p = R.dungeonEntrance(R.selected)
         if not p then return end
         tip:Begin(self, {anchor="RIGHT", minWidth=152})
-        tip:AddTitle("点击在地图上标记入口", "accentBright")
-        tip:AddLine(string.format("%s  %.1f, %.1f", p[4], p[2], p[3]), "textSecondary")
+        tip:AddTitle(R.L("CLICK_TO_MARK_THE_ENTRANCE_ON_THE_MAP"), "accentBright")
+        tip:AddLine(string.format("%s  %.1f, %.1f", R.L("ZONE_" .. p[1], R.L("UNKNOWN")), p[2], p[3]), "textSecondary")
         tip:Finish()
     end,
     onLeave=function(self) tip:HideFor(self) end,
@@ -732,7 +741,7 @@ local entrance = DS.createButton(selector, {
             self.lastError = nil
             frame:Hide() -- The HIGH browser would otherwise cover the world map.
         else
-            self.lastError = reason == "open" and "入口已标记，无法打开世界地图" or "暂时无法标记副本入口"
+            self.lastError = reason == "open" and R.L("ENTRANCE_MARKED_THE_WORLD_MAP_CANNOT_OPEN") or R.L("UNABLE_TO_MARK_THE_DUNGEON_ENTRANCE")
             R.message = self.lastError
             R.status()
         end
@@ -767,7 +776,7 @@ local refreshBtn = DS.createButton(query, {
     h = DS.size.controlSm,
     variant = "secondary",
     textStyle = "control",
-    label = "刷新",
+    label = R.L("REFRESH"),
     icon = "refresh",
     iconSize = 14,
     iconGap = 4,
@@ -801,7 +810,7 @@ local function addRoleGroup(x, role, label)
     icon:SetSize(18, 18)
     icon:SetPoint("LEFT", controls, "LEFT", x, 0)
     roleGroups[role] = DS.createSlidingSegments(controls, {
-        x=x+24, y=TITLE_CONTROL_Y, width=56, h=DS.size.controlSm, labels={"不限", "无"..label, "有"..label},
+        x=x+24, y=TITLE_CONTROL_Y, width=56, widths=english and {38,62,68} or nil, h=DS.size.controlSm, labels={R.L("ANY"), R.L("ROLE_FILTER_NO"):format(label), R.L("ROLE_FILTER_HAS"):format(label)},
         onSelect=function(index)
             local choice = roleChoices[index]
             if filters[role] == choice then filters[role] = nil
@@ -810,8 +819,8 @@ local function addRoleGroup(x, role, label)
         end,
     })
 end
-addRoleGroup(12, "TANK", "坦克")
-addRoleGroup(224, "HEALER", "治疗")
+addRoleGroup(12, "TANK", R.L("TANK"))
+addRoleGroup(224, "HEALER", R.L("HEALER"))
 local classes,roles={},{}
 function R.resetPlayerFilters()
     for k in pairs(classes) do classes[k]=nil end
@@ -822,7 +831,7 @@ local function clearFilters()
     R.draw(true)
 end
 local resetFilters = DS.createButton(controls, {
-    x=430, y=TITLE_CONTROL_Y, w=64, h=DS.size.controlSm, label="重置", icon="close", variant="ghost", onClick=clearFilters,
+    x=430, y=TITLE_CONTROL_Y, w=64, h=DS.size.controlSm, label=R.L("RESET"), icon="close", variant="ghost", onClick=clearFilters,
 })
 local playerBar=DS.createSurface(query,{x=selectX+selectW,y=0,w=refreshX-selectX-selectW,h=QUERY_H})
 local classTrigger,classMenu,updateChoices
@@ -841,7 +850,7 @@ local function buildPlayerFilters()
         DS.addDivider(playerBar,"VERTICAL",{x=x,insetTop=11,insetBottom=11,color="borderControl"})
     end
     classTrigger=DS.createSelectTrigger(playerBar,{
-        x=classX,y=TITLE_CONTROL_Y,w=170,h=DS.size.controlSm,placeholder="全部职业",
+        x=classX,y=TITLE_CONTROL_Y,w=170,h=DS.size.controlSm,placeholder=R.L("ALL_CLASSES"),
         onClick=function()
             if classMenu:IsOpen() then classMenu:SetOpen(false); return end
             R.dismiss()
@@ -857,12 +866,12 @@ local function buildPlayerFilters()
     classMenu=DS.createPopover(body,{
         trigger=classTrigger,x=selectX+selectW+classX+170-324,y=TITLE_H+QUERY_H-2,w=324,h=150,
     })
-    DS.createText(classMenu,{x=11,y=5,w=120,h=24,style="caption",text="职业多选",color="accentBright"})
-    local clear=DS.createButton(classMenu,{x=240,y=5,w=76,h=24,label="清空职业",variant="ghost",onClick=clearClasses})
-    local reset=DS.createButton(playerBar,{x=472,y=TITLE_CONTROL_Y,w=60,h=24,label="重置",
+    DS.createText(classMenu,{x=11,y=5,w=120,h=24,style="caption",text=R.L("SELECT_CLASSES"),color="accentBright"})
+    local clear=DS.createButton(classMenu,{x=240,y=5,w=76,h=24,label=R.L("CLEAR_CLASSES"),variant="ghost",onClick=clearClasses})
+    local reset=DS.createButton(playerBar,{x=472,y=TITLE_CONTROL_Y,w=60,h=24,label=R.L("RESET"),
         icon="close",variant="ghost",onClick=clearFilters})
 
-    local iconLeft, iconSize, labelGap = 5, 18, 6
+    local iconLeft, iconSize, labelGap = 5, 18, english and 2 or 6
     local function choice(parent,key,group,x,y,w,h)
         local button=DS.createButton(parent,{
             x=x,y=y,w=w,h=h,variant="secondary",fontSize=11,
@@ -920,13 +929,18 @@ local function buildPlayerFilters()
             if classes[key] then picked[#picked+1]=key end
         end
         local n=#picked
+        local showNames=n<=2
         local names={}
         for i,icon in ipairs(portraits) do
-            local key=n<=2 and picked[i] or nil
+            local key=showNames and picked[i] or nil
             playerIcon(icon,key)
             if key then names[i]=classLabel(key) end
         end
-        classTrigger:SetValue(n>2 and ("已选 "..n.." 个职业") or table.concat(names,"、"),n<=2 and n*19 or 0)
+        local caption = showNames and table.concat(names,R.L("LIST_SEPARATOR")) or R.L("SELECTED_CLASSES_COUNT"):format(n)
+        classTrigger:SetValue(caption, showNames and n*19 or 0)
+        if n==2 and english and classTrigger.caption:GetUnboundedStringWidth()>classTrigger.caption:GetWidth() then
+            classTrigger:SetValue(R.L("SELECTED_CLASSES_COUNT"):format(n), n*19)
+        end
         clear:SetShown(n>0)
         local active=n>0 or next(roles)~=nil
         reset:SetShown(active)
@@ -948,13 +962,13 @@ local function heading(col, text, align)
     return DS.createText(head, { x = col.x, y = 0, w = col.w, h = HEAD_H, style = "caption",
         color = "textFaint", align = align, text = text })
 end
-local activityHeader=heading(COLS.activity, "活动")
-local sortLabels = {latest="最新发布优先", desc="人数从多到少", asc="人数从少到多"}
-local footerSort = {latest="最新发布优先", desc="人数多优先", asc="人数少优先"}
+local activityHeader=heading(COLS.activity, R.L("ACTIVITY"))
+local sortLabels = {latest=R.L("SORT_LATEST"), desc=R.L("SORT_DESC"), asc=R.L("SORT_ASC")}
+local footerSort = {latest=R.L("SORT_LATEST"), desc=R.L("FOOTER_SORT_DESC"), asc=R.L("FOOTER_SORT_ASC")}
 local function showSortHint(button)
     tip:Begin(button, { minWidth = 200 })
-    tip:AddTitle("当前排序  " .. sortLabels[R.sortMode])
-    tip:AddLine("点击切换为" .. sortLabels[R.nextSort[R.sortMode]], "textSecondary")
+    tip:AddTitle(R.L("CURRENT_SORT_VALUE"):format(R.L("CURRENT_SORT"), sortLabels[R.sortMode]))
+    tip:AddLine(R.L("SWITCH_SORT"):format(sortLabels[R.nextSort[R.sortMode]]), "textSecondary")
     tip:Finish()
 end
 local sortBtn = DS.createButton(head, {
@@ -968,7 +982,7 @@ local sortBtn = DS.createButton(head, {
     padLeft = 6,
     padRight = 6,
     underline = true,
-    label = "人数",
+    label = R.L("SIZE"),
     onEnter = showSortHint,
     onLeave = function(self) tip:HideFor(self) end,
     onClick = function(self)
@@ -984,13 +998,13 @@ sortBtn.up = DS.createIcon(sortBtn, "chevron", {
 sortBtn.down = DS.createIcon(sortBtn, "chevron", {
     size = 7, thickness = 1, point = "LEFT", ox = 32, oy = -3, direction = "down", color = "textSecondary",
 })
-local leaderHeader=heading(COLS.leader, "队长")
-local teamHeader = heading(COLS.composition, "团队")
-local noteHeader = heading(COLS.note, "说明")
-local actionHeader=heading(COLS.action, "联系", "CENTER")
+local leaderHeader=heading(COLS.leader, R.L("LEADER"))
+local teamHeader = heading(COLS.composition, R.L("ROLES"))
+local noteHeader = heading(COLS.note, R.L("NOTE"))
+local actionHeader=heading(COLS.action, R.L("CONTACT"), "CENTER")
 local playerHeaders={
-    heading(PLAYER.activity,"活动"),heading(PLAYER.leader,"玩家"),heading(PLAYER.number,"等级","CENTER"),
-    heading(PLAYER.composition,"职责"),heading(PLAYER.note,"说明"),heading(PLAYER.action,"操作","CENTER"),
+    heading(PLAYER.activity,R.L("ACTIVITY")),heading(PLAYER.leader,R.L("PLAYER")),heading(PLAYER.number,R.L("LEVEL"),"CENTER"),
+    heading(PLAYER.composition,R.L("ROLES_2")),heading(PLAYER.note,R.L("NOTE")),heading(PLAYER.action,R.L("ACTION"),"CENTER"),
 }
 
 -- Listing Viewport & Empty State
@@ -1019,7 +1033,7 @@ local loadingLabel = DS.createText(body, {
     x = 0, y = LIST_Y + math.floor(LIST_H / 2) + 6, w = LIST_W, h = 22,
     style = "body", color = "textSecondary", align = "CENTER",
 })
-loadingLabel:SetText("正在搜索…")
+loadingLabel:SetText(R.L("SEARCHING_DOTS"))
 loadingIcon:Hide()
 loadingLabel:Hide()
 
@@ -1105,11 +1119,11 @@ local function createWelcome()
     end
     local title=DS.createText(cluster,{x=0,y=50,w=BODY_W,h=26,size=17,align="CENTER",color="textPrimary"})
     local start=DS.createButton(cluster,{x=center-63,y=94,w=126,h=30,variant="primary",
-        label="选择活动",padRight=14,onClick=function() R.menu() end})
-    DS.createIcon(start,"chevron",{point="RIGHT",ox=-21,size=10,color="accentBright"})
+        label=R.L("CHOOSE_ACTIVITY"),padRight=14,onClick=function() R.menu() end})
+    DS.createIcon(start,"chevron",{point="RIGHT",ox=english and -11 or -21,size=10,color="accentBright"})
     local recent=DS.createSurface(cluster,{w=BODY_W,h=26})
     local label=DS.createText(recent,{x=0,y=0,w=52,h=26,size=11,color="textMuted"})
-    label:SetText("最近查看")
+    label:SetText(R.L("RECENTLY_VIEWED"))
     local shortcuts={}
     for i=1,3 do
         local button=DS.createButton(recent,{w=160,h=26,fontSize=11,onClick=function(self)
@@ -1119,7 +1133,7 @@ local function createWelcome()
     end
     local rendered
     function box:Refresh()
-        title:SetText(players and "寻找同行的玩家" or "寻找同行的队伍")
+        title:SetText(players and R.L("FINDING_PLAYERS") or R.L("FINDING_GROUPS"))
         local items=R.recentActivities()
         if items==rendered then return end
         rendered=items
@@ -1150,7 +1164,7 @@ end
 
 local clearEmpty = DS.createButton(emptyState, {
     x=math.floor((LIST_W-134)/2), y=math.floor(LIST_H/2)+32, w=134,
-    label="清空职责筛选", onClick=clearFilters,
+    label=R.L("CLEAR_ROLE_FILTERS"), onClick=clearFilters,
 })
 local filteredOut = false
 local function updateEmptyState(count)
@@ -1172,14 +1186,14 @@ local function updateEmptyState(count)
     end
     if welcome then welcome:Hide() end
     clearEmpty:SetShown(filteredOut)
-    clearEmpty:SetLabel(players and "清空玩家筛选" or "清空职责筛选")
+    clearEmpty:SetLabel(players and R.L("CLEAR_PLAYER_FILTERS") or R.L("CLEAR_ROLE_FILTERS"))
     if filteredOut and players then
-        emptyState:SetMessage("没有符合条件的玩家","试试放宽职业或职责条件")
+        emptyState:SetMessage(R.L("NO_MATCHING_PLAYERS"),R.L("TRY_WIDER_CLASSES_ROLES"))
         emptyState:Show()
         return
     end
     if filteredOut then
-        emptyState:SetMessage("没有符合条件的队伍", "试试放宽坦克或治疗条件")
+        emptyState:SetMessage(R.L("NO_MATCHING_GROUPS"),R.L("TRY_WIDER_CLASSES_ROLES"))
         emptyState:Show()
         return
     end
@@ -1188,11 +1202,11 @@ local function updateEmptyState(count)
         return
     end
     if R.searchStart and not R.updated then
-        emptyState:SetMessage(players and "正在搜索玩家…" or "正在搜索队伍…", R.selected.name)
+        emptyState:SetMessage(players and R.L("FINDING_PLAYERS") or R.L("FINDING_GROUPS"), R.selected.name)
     elseif not R.updated then
-        emptyState:SetMessage(R.message and R.message ~= "" and R.message or "等待搜索结果", "点击右上角「刷新」重新获取列表")
+        emptyState:SetMessage(R.message and R.message ~= "" and R.message or R.L("WAITING_FOR_RESULTS"), R.L("REFRESH_TO_RETRY"))
     else
-        emptyState:SetMessage(players and "当前活动暂无玩家" or "当前活动暂无队伍", "可点击右上角刷新，或在设置中开启自动刷新")
+        emptyState:SetMessage(players and R.L("NO_PLAYERS_FOR_ACTIVITY") or R.L("NO_GROUPS_FOR_ACTIVITY"), R.L("REFRESH_OR_AUTO"))
     end
     emptyState:Show()
 end
@@ -1322,33 +1336,54 @@ local function draw(reset)
     end
     R.syncAuto()
 
-    local summary = "总共 " .. #display .. " 条"
+    local summary = R.L("TOTAL_COUNT"):format(#display)
     if applied and not players then
-        summary = "显示 " .. stats.matched .. " / " .. stats.total .. " 条"
-        if #display > stats.matched then summary = summary .. "（另置顶 1）" end
-        if stats.unknown > 0 then summary = summary .. " · " .. stats.unknown .. " 条职责未知" end
+        summary = R.L("SHOWING_COUNT"):format(stats.matched, stats.total)
+        if #display > stats.matched then summary = summary .. R.L("PINNED_ONE") end
+        if stats.unknown > 0 then summary = summary .. " · " .. R.L("UNKNOWN_ROLES_COUNT"):format(stats.unknown) end
     end
     if players then
         if applied then
-            summary="显示 "..stats.matched.." / "..stats.total.." 位玩家"..(#display>stats.matched and "（另置顶 1）" or "")
+            summary=R.L("SHOWING_PLAYERS_COUNT"):format(stats.matched,stats.total)..(#display>stats.matched and R.L("PINNED_ONE") or "")
         else
-            summary="总共 "..#display.." 位玩家"
+            summary=R.L("TOTAL_PLAYERS_COUNT"):format(#display)
         end
     end
-    footerLeft:SetText(R.manualLoading and "" or R.selected and summary or "未选择活动")
-    footerRight:SetText(players and "最新挂牌优先" or footerSort[R.sortMode])
+    footerLeft:SetText(R.manualLoading and "" or R.selected and summary or R.L("UNSELECTED_ACTIVITY"))
+    footerRight:SetText(players and R.L("SORT_LATEST") or footerSort[R.sortMode])
 end
 R.draw = draw
 
+local function containsLocalized(msg, keys)
+    for _, key in ipairs(keys) do
+        local text = R.L(key)
+        if text and text ~= "" then
+            -- Formatted messages contain placeholders such as %d. Match the
+            -- stable prefix as well so status classification works in every
+            -- locale after formatting.
+            local prefix = text:match("^(.-)%%")
+            if (msg:find(text, 1, true) or (prefix and prefix ~= "" and msg:find(prefix, 1, true))) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function classifyStatus(msg)
     if not msg or msg == "" then return "info" end
-    if msg:find("失败", 1, true) or msg:find("超时", 1, true) or msg:find("受限", 1, true)
-        or msg:find("不可用", 1, true) or msg:find("无法", 1, true)
-        or msg:find("不匹配", 1, true) or msg:find("未成功", 1, true) then
+    if containsLocalized(msg, {
+        "SEARCH_FAILED", "SEARCH_FAILED_REFRESH_MANUALLY", "SEARCH_TIMEOUT",
+        "SEARCH_RESTRICTED", "NATIVE_WHISPER_UNAVAILABLE",
+        "UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER", "RESULTS_UNAVAILABLE_OR_MISMATCHED_TRY_AGAIN",
+        "COULD_NOT_CONFIRM_SUCCESS_CHECK_THE_CURRENT_LISTING",
+    }) then
         return "danger"
     end
-    if msg:find("已过期", 1, true) or msg:find("已失效", 1, true)
-        or msg:find("暂缺", 1, true) or msg:find("战斗中", 1, true) or msg:find("请先选择", 1, true) then
+    if containsLocalized(msg, {
+        "LISTING_EXPIRED_PUBLISH_AGAIN", "THE_GROUP_IS_FULL_LISTING_ENDED",
+        "MISSING", "SEARCH_PAUSED_IN_COMBAT", "CHOOSE_AN_ACTIVITY_FIRST",
+    }) then
         return "warning"
     end
     return "info"
@@ -1356,10 +1391,10 @@ end
 
 function R.status()
     local searching = R.searchStart ~= nil
-    local label = "刷新"
+    local label = R.L("REFRESH")
     if searching then
         local sec = math.max(0, math.floor(GetTime() - R.searchStart))
-        label = sec > 0 and ("搜索中 " .. sec .. "秒") or "搜索中"
+        label = sec > 0 and R.L("SEARCHING_SECONDS"):format(sec) or R.L("SEARCHING")
     end
     if refreshBtn.caption:GetText() ~= label then refreshBtn:SetLabel(label) end
     refreshBtn:SetState(searching and "busy" or "default", not R.selected)
@@ -1369,7 +1404,7 @@ end
 
 -- Dungeon Dropdown Popover
 local MENU_ROW_H = 28
-local MENU_W, MENU_MAX_H, CATEGORY_W = 412, 12 * MENU_ROW_H, 134
+local MENU_W, MENU_MAX_H, CATEGORY_W = english and 462 or 412, 12 * MENU_ROW_H, 134
 local menu = DS.createPopover(body, {
     trigger = selector,
     x = selectX,
@@ -1394,7 +1429,7 @@ function R.invalidateCatalog()
     catalogAt=nil
 end
 local noActivities = DS.createText(menu, {
-    x=CATEGORY_W, y=38, w=260, h=24, align="CENTER", color="textMuted", text="暂无可选活动",
+    x=CATEGORY_W, y=38, w=260, h=24, align="CENTER", color="textMuted", text=R.L("NO_ACTIVITIES_AVAILABLE"),
 })
 local ITEM_W = MENU_W - CATEGORY_W - 8
 local LEVEL_W = DS.size.levelRange
@@ -1447,11 +1482,11 @@ function details:ShowRaid(btn)
     self.count:SetText(btn.progress:GetText())
     DS.setTextColor(self.count, progressColor(lock))
     local id = lock.killed>0 and lock.id and lock.id>0 and lock.id
-    self.idLabel:SetText(id and ("副本 ID　%.0f"):format(id) or "")
+    self.idLabel:SetText(id and R.L("INSTANCE_ID_VALUE"):format(R.L("DUNGEON_ID"), id) or "")
     self.idLabel:SetShown(not not id)
     local header = id and 56 or 36
     self.rule:SetPoint("TOPLEFT", 12, -header)
-    local bosses = R.raidBosses(lock) or {{name="首领明细暂不可用"}}
+    local bosses = R.raidBosses(lock) or {{name=R.L("BOSS_DETAILS_UNAVAILABLE")}}
     local height = math.min(#bosses*22, 384-header-15)
     self:SetHeight(header+15+height)
     local body = self.body
@@ -1465,8 +1500,8 @@ function details:ShowRaid(btn)
         if not line then
             line = DS.createSurface(body.child, {x=0,y=(i-1)*22,w=232,h=22})
             line.dot = DS.createSurface(line, {x=0,y=9,w=4,h=4,bg="raidAvailable"})
-            line.name = DS.createText(line, {x=10,y=0,w=176,h=22})
-            line.status = DS.createText(line, {x=190,y=0,w=42,h=22,style="caption",align="RIGHT"})
+            line.name = DS.createText(line, {x=10,y=0,w=english and 166 or 176,h=22,style=english and "caption" or "control"})
+            line.status = DS.createText(line, {x=english and 180 or 190,y=0,w=english and 52 or 42,h=22,style="caption",align="RIGHT"})
             self.rows[i] = line
         end
         local dead = boss.dead
@@ -1475,7 +1510,7 @@ function details:ShowRaid(btn)
         line.dot:SetAlpha(dead and 0.65 or 1)
         line.name:SetText(boss.name)
         DS.setTextColor(line.name, dead==false and "textPrimary" or "textMuted")
-        line.status:SetText(dead==nil and "未知" or dead and "已击杀" or "可击杀")
+        line.status:SetText(dead==nil and R.L("UNKNOWN") or dead and R.L("DEFEATED") or R.L("AVAILABLE_TO_KILL"))
         DS.setTextColor(line.status, color)
         line:Show()
     end
@@ -1489,14 +1524,15 @@ local function addWeeklyBadge(btn)
     local gold, ink = {0.21,0.165,0.09,1}, {0.96,0.84,0.55,1}
     local green, mint = {0.125,0.18,0.145,1}, {0.67,0.84,0.64,1}
     local doneEdge, doneBright = {0.31,0.43,0.31,1}, {0.52,0.68,0.49,1}
-    local badge = DS.createSurface(btn, {w=32,h=16,bg=gold,border=edge})
+    local badgeW = english and 44 or 32
+    local badge = DS.createSurface(btn, {w=badgeW,h=16,bg=gold,border=edge})
     badge:SetPoint("RIGHT",btn.levelLabel,"LEFT",-2,0)
-    badge.label = DS.createText(badge, {w=32,h=16,style="micro",align="CENTER",
-        text="周常",color=ink})
+    badge.label = DS.createText(badge, {w=badgeW,h=16,style="micro",align="CENTER",
+        text=R.L("WEEKLY"),color=ink})
     badge.label:SetPoint("RIGHT",badge,"RIGHT",0,0)
     badge.check = DS.createIcon(badge,"check",{size=11,point="LEFT",ox=4,color=mint})
     function badge:SetComplete(done)
-        self:SetWidth(done and 46 or 32)
+        self:SetWidth(badgeW + (done and 14 or 0))
         self.check:SetShown(done)
         DS.setTextColor(self.label,done and mint or ink)
         DS.setFill(self.bg,done and green or gold)
@@ -1574,6 +1610,7 @@ local function acquireItem(idx)
                 R.select(self.activity)
             end,
         })
+        if english then menuItems[idx].caption:SetWordWrap(true) end
         menuItems[idx].menuIndex = idx
         menuItems[idx].progress = DS.createText(menuItems[idx], {w=38,h=MENU_ROW_H,align="RIGHT"})
         menuItems[idx].levelLabel = DS.createText(menuItems[idx], {
@@ -1708,7 +1745,7 @@ DS.addDivider(menu, "VERTICAL", {x=CATEGORY_W-1, color="borderSubtle"})
 for index, category in ipairs(R.categories) do
     categoryButtons[category.id] = DS.createButton(menu, {
         x=4, y=4+(index-1)*MENU_ROW_H, w=CATEGORY_W-8, h=MENU_ROW_H, variant="menuItem",
-        align="LEFT", padLeft=12, accentBar=true, label=category.name,
+        align="LEFT", padLeft=12, accentBar=true, label=R.L(category.key),
         onClick=function() showCategory(category.id) end,
     })
 end
@@ -1742,7 +1779,7 @@ function R.menu()
         if ok and #items>0 then catalogAt=now end
     end
     if not ok or #items == 0 then
-        R.message = "活动目录暂不可用"
+        R.message = R.L("ACTIVITY_CATALOG_UNAVAILABLE")
         R.status()
         return
     end
@@ -1821,7 +1858,7 @@ function R.layoutPanel(force)
     layoutFooter()
     layoutSelector(true)
     if scaleTitle then
-        scaleTitle:SetText(percent<requested and ("窗口缩放（实际 "..percent.."%）") or "窗口缩放")
+        scaleTitle:SetText(percent<requested and (R.L("WINDOW_SCALE_ACTUAL"):format(percent)) or R.L("WINDOW_SCALE"))
     end
 end
 
@@ -1847,19 +1884,19 @@ local function buildSettings()
     end
     local header=DS.createSurface(drawer,{x=1,y=1,w=310,h=38,bg="bgTitlebar"})
     DS.addDivider(header,"HORIZONTAL",{color="borderSubtle"})
-    label(header,15,0,220,38,"设置","title","accentBright")
+    label(header,15,0,220,38,R.L("SETTINGS"),"title","accentBright")
     DS.createButton(header, {
         x=271, y=7, w=24, h=24, variant="ghost", icon="xRegular", iconSize=14, iconOnly=true,
         onClick=function() animateSettings(false) end,
     })
-    toggle(16, 56, "小地图按钮", "showMinimap", true, function(show)
+    toggle(16, 56, R.L("MINIMAP_BUTTON"), "showMinimap", true, function(show)
         -- Minimap collectors hook explicit Show/Hide calls.
         if show then mini:Show() else mini:Hide() end
     end)
-    toggle(160, 56, "悬浮按钮", "showLauncher", true, function(show) launcher:SetShown(show) end)
-    toggle(16, 102, "锁定位置", "locked", false)
+    toggle(160, 56, R.L("LAUNCHER_BUTTON"), "showLauncher", true, function(show) launcher:SetShown(show) end)
+    toggle(16, 102, R.L("LOCK_POSITION"), "locked", false)
     DS.createButton(drawer, {
-        x=160,y=102,w=136,h=38,variant="ghost",label="重置界面位置",
+        x=160,y=102,w=136,h=38,variant="ghost",label=R.L("RESET_INTERFACE_POSITION"),
         icon="refresh",iconSize=14,iconGap=5,fallbackTextW=72,
         onClick=function()
             db.x, db.y, db.angle = nil, nil, 2.5
@@ -1869,9 +1906,9 @@ local function buildSettings()
         end,
     })
 
-    label(drawer,16,154,106,26,"自动刷新")
+    label(drawer,16,154,106,26,R.L("AUTO_REFRESH"))
     local intervals=DS.createSlidingSegments(drawer,{
-        x=136,y=154,width=52,h=26,labels={"关闭","30 秒","60 秒"},neutralFirst=false,
+        x=136,y=154,width=52,h=26,labels={R.L("OFF"),R.L("SECONDS_30"),R.L("SECONDS_60")},neutralFirst=false,
         onSelect=function(index) R.setAutoRefresh((index-1)*30) end,
     })
     function R.syncAuto()
@@ -1879,8 +1916,8 @@ local function buildSettings()
     end
     R.syncAuto()
 
-    label(drawer,16,204,60,20,"窗口外观","control","accent")
-    DS.addDivider(drawer,"HORIZONTAL",{y=214,insetLeft=78,insetRight=16,color="borderFrame"})
+    label(drawer,16,204,english and 90 or 60,20,R.L("WINDOW_APPEARANCE"),"control","accent")
+    DS.addDivider(drawer,"HORIZONTAL",{y=214,insetLeft=english and 110 or 78,insetRight=16,color="borderFrame"})
     local function slider(y, title, key, low, high, default, apply)
         local titleLabel=label(drawer,16,y,200,24,title)
         if key=="scale" then scaleTitle=titleLabel end
@@ -1908,7 +1945,7 @@ local function buildSettings()
             x=222,y=y,w=24,h=24,variant="ghost",icon="refresh",iconSize=14,iconOnly=true,
             onEnter=function(b)
                 tip:Begin(b,{minWidth=128})
-                tip:AddTitle("恢复默认值  "..default.."%")
+                tip:AddTitle(R.L("RESTORE_DEFAULT_VALUE"):format(R.L("RESTORE_DEFAULT"), default))
                 tip:Finish()
             end,
             onLeave=function(b) tip:HideFor(b) end,
@@ -1927,10 +1964,10 @@ local function buildSettings()
         control:SetScript("OnValueChanged", update)
         return control
     end
-    slider(240, "窗口缩放", "scale", 75, 125, 100, function()
+    slider(240, R.L("WINDOW_SCALE"), "scale", 75, 125, 100, function()
         R.layoutPanel(true)
     end)
-    local transparency = slider(312, "背景透明度", "transparency", 0, 80, 2, function(value)
+    local transparency = slider(312, R.L("BACKGROUND_OPACITY"), "transparency", 0, 80, 2, function(value)
         local r, g, b = DS.rgba("bgFrame")
         body.bg:SetColorTexture(r, g, b, 1-value)
     end)
@@ -1964,21 +2001,21 @@ local function buildSettings()
     if art.SetGradient and CreateColor then
         art:SetGradient("VERTICAL",CreateColor(1,1,1,1),CreateColor(1,1,1,0))
     end
-    label(scene,15,10,280,22,"输入 "..DS.colorize("/rally","accentBright").." 打开或关闭集结号","control","textSecondary")
+    label(scene,15,10,280,22,R.L("COMMAND_HINT"):format(DS.colorize("/rally","accentBright")),"control","textSecondary")
     local footer=DS.createSurface(drawer,{w=310,h=48,bg="bgFooter"})
     footer:SetPoint("BOTTOMLEFT",drawer,"BOTTOMLEFT",1,1)
     footer:SetClipsChildren(true)
     DS.addDivider(footer,"HORIZONTAL",{edge="TOP",color="borderFrame"})
     local details=DS.createSurface(footer,{x=15,y=44,w=280,h=114})
-    label(details,0,0,280,18,"人齐了，出发！  ·  SoaringLabs","caption","accent")
+    label(details,0,0,280,18,R.L("TAGLINE").."  ·  SoaringLabs","caption","accent")
     local function info(y,key,value)
         label(details,0,y,45,20,key,"caption","textMuted")
         label(details,48,y,232,20,value,"control","textSecondary")
     end
-    info(22,"命令","/rally  打开或关闭集结号")
-    info(44,"快捷键","游戏设置 → 按键绑定 → 集结号")
-    info(66,"开源","github.com/SoaringLabs/RallyCall")
-    info(88,"反馈","在 GitHub Issues 提交问题")
+    info(22,R.L("COMMAND"),R.L("COMMAND_VALUE"):format("/rally"))
+    info(44,R.L("HOTKEY"),R.L("KEYBINDING_PATH"))
+    info(66,R.L("OPEN_SOURCE"),"github.com/SoaringLabs/RallyCall")
+    info(88,R.L("FEEDBACK"),R.L("GITHUB_ISSUES_FEEDBACK"))
     local about
     local progress,goal=0,0
     local function render(value)
@@ -1996,7 +2033,7 @@ local function buildSettings()
     end
     local function toggleAbout()
         goal=1-goal
-        about:SetLabel(goal==1 and "收起" or "关于与帮助")
+        about:SetLabel(goal==1 and R.L("COLLAPSE") or R.L("ABOUT_HELP"))
         local start,elapsed=progress,0
         local duration=(goal==1 and DS.motion.segment or DS.motion.menu)*math.abs(goal-start)
         if duration==0 then settle();return end
@@ -2009,11 +2046,11 @@ local function buildSettings()
     end
     about=DS.createButton(footer,{
         x=1,y=1,w=308,h=46,variant="ghost",align="RIGHT",padRight=34,
-        label="关于与帮助",onClick=toggleAbout,
+        label=R.L("ABOUT_HELP"),onClick=toggleAbout,
     })
     DS.createLogo(DS.createSurface(about,{x=14,y=10,w=26,h=26}),26)
-    label(about,49,0,46,46,"集结号")
-    label(about,96,0,98,46,version,"caption","textMuted")
+    label(about,49,0,english and 60 or 46,46,R.L("RALLYCALL"))
+    label(about,english and 112 or 96,0,english and 76 or 98,46,version,"caption","textMuted")
     about.arrow=DS.createIcon(about,"chevron",{point="RIGHT",ox=-14,size=12,direction="up"})
     drawer:HookScript("OnHide",settle)
     render(0)
@@ -2093,8 +2130,8 @@ function R.initPanel()
     mini:SetScript("OnEnter", function()
         mini:SetHovered(true)
         tip:Begin(mini, { anchor = "LEFT", minWidth = 176, maxWidth = 228 })
-        tip:AddTitle("集结号 · RallyCall", "accentBright")
-        tip:AddLine("点击找队伍，拖动调整位置", "textSecondary", { style = "caption", wrap = true, padTop = 2 })
+        tip:AddTitle(R.locale=="zhCN" and R.L("RALLYCALL") .. " · RallyCall" or R.L("RALLYCALL"), "accentBright")
+        tip:AddLine(R.L("MINI_BUTTON_HELP"), "textSecondary", { style = "caption", wrap = true, padTop = 2 })
         tip:Finish()
     end)
     mini:SetScript("OnLeave", function()

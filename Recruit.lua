@@ -3,7 +3,7 @@ local _,R=...
 local DS,api,clean=R.DS,C_LFGList,R.clean
 local limit=Constants and Constants.LFGConstsExposed and Constants.LFGConstsExposed.GROUP_FINDER_MAX_ACTIVITY_CAPACITY or 16
 local roles={"TANK","HEALER","DAMAGER"}
-local labels={"坦克","治疗","输出"}
+local labels={"TANK","HEALER","DPS"}
 local ui,form,draft,pending,lease,confirm
 local paint,submit,selectCategory,validate
 local function grouped() return IsInGroup(LE_PARTY_CATEGORY_HOME) end
@@ -66,7 +66,7 @@ local function acquire(edit)
     if not c or frame:IsVisible() then return false end
     -- Do not discard an unfinished draft in Blizzard's own window.
     if frame.dirty and (edit or clean(c.EditBox:GetText())~="") then
-        return false,"请先在官方组队窗口处理未发布的说明"
+        return false,R.L("HANDLE_THE_UNPUBLISHED_NOTE_IN_THE_BLIZZARD_GROUP_FINDER_FIRST")
     end
     if not ui.watched then
         frame:HookScript("OnShow",function() if lease then R.closeRecruit() end end)
@@ -185,23 +185,29 @@ local function build()
         variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=dismiss})
     local nav=DS.createSurface(f,{x=1,y=39,w=710,h=38,bg="bgToolbar"})
     DS.addDivider(nav,"HORIZONTAL",{color="borderSubtle"})
+    local tabW = R.locale=="zhCN" and 100 or 130
     for i,cat in ipairs(R.categories) do
-        ui.cats[i]=DS.createButton(nav,{x=12+(i-1)*106,y=3,w=100,h=32,
-            variant="ghost",underline=true,label=cat.name,textStyle="body",
+        ui.cats[i]=DS.createButton(nav,{x=12+(i-1)*(tabW+6),y=3,w=tabW,h=32,
+            variant="ghost",underline=true,label=R.L(cat.key),textStyle="body",
             onClick=function() if form.cat~=cat.id then selectCategory(cat.id) end end})
     end
-    text(f,14,88,68,24,"选择活动")
+    text(f,14,88,68,24,R.L("ACTIVITY_HEADING"))
     ui.count=DS.createText(f,{x=82,y=88,w=230,h=24,style="meta"})
-    ui.clear=button(f,350,88,52,24,"清空",function() form.ids={};paint() end,"ghost")
+    ui.clear=button(f,350,88,52,24,R.L("CLEAR"),function() form.ids={};paint() end,"ghost")
     ui.list=DS.createScrollArea(f,{x=14,y=120,w=388,h=212,step=36})
     DS.createSurface(f,{x=411,y=77,w=1,h=268,bg="borderFrame"})
     ui.roleTitle=text(f,424,88,274,24,"")
     for i,key in ipairs(roles) do
-        local b=button(f,424+(i-1)*94,120,86,32,labels[i],function()
+        local b=button(f,424+(i-1)*94,120,86,32,R.L(labels[i]),function()
             if form.group then form.roles={[key]=true}
             else form.roles[key]=not form.roles[key] end
             paint()
         end)
+        if R.locale~="zhCN" then
+            b.caption:ClearAllPoints()
+            b.caption:SetPoint("LEFT",b,"LEFT",27,0)
+            b.caption:SetWidth(41)
+        end
         local icon=b:CreateTexture(nil,"ARTWORK")
         icon:SetAtlas(DS.media.roleAtlas[key],false)
         icon:SetSize(18,18)
@@ -209,12 +215,12 @@ local function build()
         b.tick=DS.createIcon(b,"check",{point="RIGHT",size=12,ox=-6,color="accentBright"})
         ui.roles[i]=b
     end
-    ui.noteTitle=text(f,424,169,274,24,"招募说明")
+    ui.noteTitle=text(f,424,169,274,24,R.L("RECRUITMENT_NOTE"))
     ui.input=DS.createSurface(f,{x=424,y=201,w=274,h=131,bg="bgInput",border="borderControl"})
     ui.note=text(ui.input,7,4,260,123,"","textPrimary")
     local footer=DS.createSurface(f,{x=1,y=345,w=710,h=46,bg="bgFooter"})
     DS.createSurface(footer,{x=0,y=0,w=710,h=1,bg="borderSubtle"})
-    ui.remove=button(footer,13,11,98,DS.size.controlSm,"取消招募",function()
+    ui.remove=button(footer,13,11,98,DS.size.controlSm,R.L("CANCEL_LISTING"),function()
         if confirm and GetTime()<confirm then submit(true);return end
         confirm=GetTime()+3
         local deadline=confirm
@@ -224,23 +230,23 @@ local function build()
         end)
     end)
     ui.status=text(footer,119,5,378,36,"","textSecondary")
-    button(footer,509,11,80,DS.size.controlSm,"关闭",dismiss)
-    ui.save=button(footer,597,11,100,DS.size.controlSm,"发布招募",function() submit(false) end,"primary")
+    button(footer,509,11,80,DS.size.controlSm,R.L("CLOSE"),dismiss)
+    ui.save=button(footer,597,11,100,DS.size.controlSm,R.L("PUBLISH_LISTING"),function() submit(false) end,"primary")
 end
 
 -- Update only the footer while typing in Blizzard's native comment field.
 validate=function(d)
     local reason
-    if d.readonly then reason="仅队长可以管理招募"
-    elseif #d.selection==0 then reason="请至少选择一项活动"
-    elseif d.full then reason="部分活动人数已满"
-    elseif #d.selection>limit then reason="超出活动上限"
+    if d.readonly then reason=R.L("ONLY_THE_LEADER_CAN_MANAGE_THIS_LISTING")
+    elseif #d.selection==0 then reason=R.L("SELECT_AT_LEAST_ONE_ACTIVITY")
+    elseif d.full then reason=R.L("SOME_ACTIVITIES_ARE_FULL")
+    elseif #d.selection>limit then reason=R.L("ACTIVITY_LIMIT_EXCEEDED")
     elseif d.auto then
         if not d.auth then
-            reason="该分类需要账号验证"
+            reason=R.L("THIS_CATEGORY_REQUIRES_ACCOUNT_VERIFICATION")
         else
             local note=clean(lease.comment.EditBox:GetText())
-            if not note or not note:find("%S") then reason="请填写招募说明" end
+            if not note or not note:find("%S") then reason=R.L("ADD_A_RECRUITMENT_NOTE") end
         end
     end
     d.valid=not reason and not pending
@@ -260,13 +266,13 @@ paint=function()
             if a.max and a.max<=n then d.full=true end
         end
     end
-    local caption=d.readonly and "查看招募" or d.edit and "管理招募" or "创建队伍"
-    ui.title:SetText(caption..(d.group and ("    队伍人数 "..n) or ""))
+    local caption=d.readonly and R.L("VIEW_LISTING") or d.edit and R.L("MANAGE_LISTING") or R.L("CREATE_GROUP")
+    ui.title:SetText(caption..(d.group and ("    "..R.L("GROUP_SIZE_VALUE"):format(n)) or ""))
     for i,c in ipairs(R.categories) do
         ui.cats[i]:SetState(c.id==d.cat and "active" or "default")
         ui.cats[i]:SetControlEnabled(writable)
     end
-    ui.count:SetText("已选 "..#d.selection.." / "..#d.items)
+    ui.count:SetText(R.L("SELECTED_COUNT"):format(#d.selection,#d.items))
     local canChoose=writable and not d.auto
     ui.clear:SetShown(canChoose and #d.selection>0)
     ui.list:SetContentHeight(math.max(0,math.ceil(#d.items/2)*36-4))
@@ -280,7 +286,7 @@ paint=function()
                     local id=form.items[i].id
                     if form.ids[id] then form.ids[id]=nil
                     elseif #form.selection<limit then form.ids[id]=true
-                    else say("最多选择 "..limit.." 项活动");return end
+                    else say(R.L("SELECT_UP_TO_ACTIVITIES"):format(limit));return end
                     paint()
                 end})
             b.caption:SetWordWrap(true)
@@ -302,7 +308,7 @@ paint=function()
             b:SetControlEnabled(canChoose)
         end
     end
-    ui.roleTitle:SetText(d.group and "我的职责 · 单选" or "我的职责 · 可多选")
+    ui.roleTitle:SetText(d.group and R.L("MY_ROLE_ONE") or R.L("MY_ROLES_MULTIPLE"))
     for i,k in ipairs(roles) do
         local b=ui.roles[i]
         b.tick:SetShown(d.roles[k]==true)
@@ -312,14 +318,14 @@ paint=function()
     if lease then
         local box=lease.comment.EditBox
         box:SetEnabled(writable and d.auth)
-        box.Instructions:SetText(not d.auth and "填写说明需要账号验证" or d.auto and "请填写招募说明" or "填写招募说明（选填）")
+        box.Instructions:SetText(not d.auth and R.L("ACCOUNT_VERIFICATION_IS_REQUIRED_TO_ADD_A_NOTE") or d.auto and R.L("ADD_A_RECRUITMENT_NOTE") or R.L("ADD_A_RECRUITMENT_NOTE_OPTIONAL"))
     end
     ui.note:SetShown(d.readonly)
     ui.remove:SetShown(d.edit and not d.readonly)
     ui.remove:SetControlEnabled(writable)
-    ui.remove:SetLabel(confirm and DS.colorize("确认取消","danger") or "取消招募")
+    ui.remove:SetLabel(confirm and DS.colorize(R.L("CONFIRM_CANCEL"),"danger") or R.L("CANCEL_LISTING"))
     ui.save:SetShown(not d.readonly)
-    ui.save:SetLabel(pending and "提交中" or d.edit and "更新招募" or "发布招募")
+    ui.save:SetLabel(pending and R.L("SUBMITTING") or d.edit and R.L("UPDATE_LISTING") or R.L("PUBLISH_LISTING"))
     validate(d)
 end
 
@@ -348,17 +354,17 @@ end
 function R.openRecruit()
     local edit=active()
     if form or pending or edit==nil or (not edit and not allowed()) then return end
-    if InCombatLockdown() then say("战斗中无法打开招募");return end
+    if InCombatLockdown() then say(R.L("CANNOT_OPEN_LISTING_IN_COMBAT"));return end
     local current=edit and call(api.GetActiveEntryInfo)
     local ids=current and clean(current.activityIDs)
-    if edit and (not ids or not clean(ids[1])) then say("暂时无法读取挂牌");return end
+    if edit and (not ids or not clean(ids[1])) then say(R.L("UNABLE_TO_READ_LISTING"));return end
     R.dismiss()
     if not ui then build() end
     local start=ui.shade:IsShown() and ui.shade:GetAlpha() or 0
     if ui.shade:IsShown() then R.closeRecruit() end
     local d=not edit and draft or {ids={},roles={}}
     local catalog=call(R.catalog)
-    if not catalog then ui.shade:Hide();say("活动目录暂不可用");return end
+    if not catalog then ui.shade:Hide();say(R.L("ACTIVITY_CATALOG_UNAVAILABLE"));return end
     d.failure=nil
     d.catalog=catalog
     d.edit,d.readonly=edit,not allowed()
@@ -369,11 +375,11 @@ function R.openRecruit()
         for _,id in ipairs(ids) do
             local a=known[clean(id)]
             if not a or (d.cat and a.category~=d.cat) then
-                ui.shade:Hide();say("请在官方面板管理此挂牌");return
+                ui.shade:Hide();say(R.L("MANAGE_THIS_LISTING_IN_THE_BLIZZARD_PANEL"));return
             end
             d.cat,d.ids[id]=a.category,true
         end
-        ui.note:SetText(R.displayComment(current.comment) or "说明暂不可读")
+        ui.note:SetText(R.displayComment(current.comment) or R.L("NOTE_UNAVAILABLE"))
         local r=C_LFGListRoles and call(C_LFGListRoles.GetRoles)
         if r then d.roles={TANK=r.tank,HEALER=r.healer,DAMAGER=r.dps} end
     elseif not draft and R.selected then
@@ -389,7 +395,7 @@ function R.openRecruit()
     if not d.readonly then
         local ok,ready,reason=pcall(acquire,edit)
         if not ok or not ready then
-            R.closeRecruit();say(reason or "原生说明框不可用，请关闭官方组队窗口后重试");return
+            R.closeRecruit();say(reason or R.L("NATIVE_NOTE_FIELD_UNAVAILABLE_CLOSE_THE_BLIZZARD_GROUP_FINDER_AND_TRY_AGAIN"));return
         end
     end
     if not edit then draft=d end
@@ -415,7 +421,7 @@ local function finish(request,ok)
     pending=nil
     entry()
     if not ok then
-        local reason=request.failure or "未确认操作成功，请核对当前挂牌"
+        local reason=request.failure or R.L("COULD_NOT_CONFIRM_SUCCESS_CHECK_THE_CURRENT_LISTING")
         if form then form.failure=reason;paint() end
         say(reason)
         return
@@ -423,8 +429,8 @@ local function finish(request,ok)
     if not request.edit then draft=nil end
     dismiss()
     savedMessage=nil
-    if request.remove then say("已取消招募");return end
-    savedMessage=request.roleFailed and "招募已保存，职责未更新" or "招募已保存"
+    if request.remove then say(R.L("LISTING_CANCELLED"));return end
+    savedMessage=request.roleFailed and R.L("LISTING_SAVED_BUT_ROLES_WERE_NOT_UPDATED") or R.L("LISTING_SAVED")
     say(savedMessage)
 end
 
@@ -433,7 +439,7 @@ submit=function(remove)
     if not d or pending or d.readonly or not allowed() or active()~=d.edit or grouped()~=d.group
         or InCombatLockdown() then return end
     local current=d.edit and call(api.GetActiveEntryInfo)
-    if d.edit and (not current or not sameActivities(d.original,clean(current.activityIDs))) then say("挂牌已变化，请重新打开");return end
+    if d.edit and (not current or not sameActivities(d.original,clean(current.activityIDs))) then say(R.L("LISTING_CHANGED_OPEN_IT_AGAIN"));return end
     d.failure=nil
     local data
     if not remove then
@@ -452,7 +458,7 @@ submit=function(remove)
     else ok,result=pcall(d.edit and api.UpdateListing or api.CreateListing,data) end
     if request.signal==false or not ok or clean(result)==false or (not remove and clean(result)~=true) then
         if not d.edit and not request.failure then
-            request.failure=not ok and "创建接口调用出错，请检查游戏报错" or "游戏未接受创建请求，请检查系统提示"
+            request.failure=not ok and R.L("CREATE_CALL_FAILED_CHECK_THE_GAME_ERROR") or R.L("THE_GAME_REJECTED_THE_CREATE_REQUEST_CHECK_THE_SYSTEM_PROMPT")
         end
         request.submitting=false
         finish(request,false);return
@@ -487,7 +493,7 @@ function R.recruitEvent(event)
     if event=="PLAYER_REGEN_DISABLED" then R.closeRecruit();return end
     if event=="LFG_LIST_ENTRY_EXPIRED_TIMEOUT" or event=="LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS" then
         if active()~=false or (pending and not pending.edit) then return end
-        local reason=event=="LFG_LIST_ENTRY_EXPIRED_TIMEOUT" and "招募已过期，请重新发布" or "队伍人数超出上限，招募已失效"
+        local reason=event=="LFG_LIST_ENTRY_EXPIRED_TIMEOUT" and R.L("LISTING_EXPIRED_PUBLISH_AGAIN") or R.L("THE_GROUP_IS_FULL_LISTING_ENDED")
         savedMessage=nil
         if pending then
             pending.failure=reason
@@ -500,7 +506,7 @@ function R.recruitEvent(event)
     end
     if event=="LFG_LIST_ENTRY_CREATION_FAILED" then
         if pending then
-            if not pending.edit then pending.failure="游戏返回创建失败，请检查系统提示" end
+            if not pending.edit then pending.failure=R.L("THE_GAME_REPORTED_A_CREATE_FAILURE_CHECK_THE_SYSTEM_PROMPT") end
             finish(pending,false)
         end
         return
@@ -511,7 +517,7 @@ function R.recruitEvent(event)
     if event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" then
         -- The client can report removal before it sends the expiry reason.
         if savedMessage and active()==false then
-            if R.message==savedMessage then say("招募已结束") end
+            if R.message==savedMessage then say(R.L("LISTING_ENDED")) end
             savedMessage=nil
         end
         if pending then

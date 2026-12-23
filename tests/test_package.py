@@ -1,5 +1,6 @@
 """Run with python3 tests/test_package.py. Never modify the developer's dist/."""
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,7 @@ class PackageTests(unittest.TestCase):
         for path in ROOT.iterdir():
             if path.is_file() and not path.name.startswith("."):
                 shutil.copy(path, self.root)
-        for name in ("scripts", "tools/RallyCallLab"):
+        for name in ("scripts", "Locales", "tools/dev", "tools/RallyCallLab"):
             shutil.copytree(ROOT / name, self.root / name,
                             ignore=shutil.ignore_patterns("*.ttf", "reports", "__pycache__"))
         self.build()
@@ -40,13 +41,50 @@ class PackageTests(unittest.TestCase):
         else:
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_dev_is_separate(self):
+        subprocess.run([sys.executable, "scripts/package.py", "--dev"], cwd=self.root,
+                       check=True, capture_output=True)
+        dev, = (self.root / "dist/dev").glob("*-dev.zip")
+        validate(dev, dev=True)
+        with self.assertRaises(ValueError):
+            validate(dev)
+        self.assertEqual(self.original, self.package.read_bytes())
+        with zipfile.ZipFile(dev) as archive:
+            self.assertIn(b"-dev", archive.read("RallyCall/RallyCall.toc"))
+            self.assertIn(b"apiPreview", archive.read("RallyCall/LocalePreview.lua"))
+
+    def test_release_rejects_dev_settings(self):
+        with (self.root / "Main.lua").open("a") as lua:
+            lua.write("\nlocal override = RallyCallDB.devLocale\n")
+        self.build(reject=True)
+
     def test_runtime_only(self):
         with zipfile.ZipFile(self.package) as archive:
-            self.assertTrue(all(n.startswith("RallyCall/") and n.count("/") == 1
+            self.assertTrue(all(n.startswith("RallyCall/") and (n.count("/") == 1 or n.startswith("RallyCall/Locales/"))
                                 for n in archive.namelist()))
             self.assertEqual({n for n in archive.namelist() if n.endswith(".lua")},
                              {"RallyCall/" + n + ".lua" for n in
-                              ("DesignSystem", "Model", "Client", "Panel", "Recruit", "Main")})
+                              ("Locale", "Locales/enUS", "Locales/zhCN", "DesignSystem", "Model", "Client", "Panel", "Recruit", "Main")})
+
+    def test_localization(self):
+        with zipfile.ZipFile(self.package) as archive:
+            tables = {}
+            for name in archive.namelist():
+                if not name.endswith(".lua"):
+                    continue
+                source = archive.read(name).decode()
+                if "/Locales/" not in name:
+                    self.assertNotRegex(source, r"[\u3400-\u9fff、，。]", name)
+                    continue
+                entries = re.findall(r'^\s*(\w+)\s*=\s*"(.*)",', source, re.M)
+                self.assertEqual(len(entries), len(dict(entries)), name)
+                tables[Path(name).stem] = dict(entries)
+            en, zh = tables["enUS"], tables["zhCN"]
+            self.assertEqual(en.keys(), zh.keys())
+            for key, value in en.items():
+                self.assertNotRegex(value, r"[\u3400-\u9fff、，。]", key)
+                fmt = r"%[.0-9]*[sdf%]"
+                self.assertEqual(re.findall(fmt, value), re.findall(fmt, zh[key]), key)
 
     def test_main_window_binding(self):
         with zipfile.ZipFile(self.package) as archive:

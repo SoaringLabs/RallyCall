@@ -1,6 +1,6 @@
 local addon,R=...
-BINDING_HEADER_RALLYCALL="集结号"
-BINDING_NAME_RALLYCALL_TOGGLE="显示/隐藏主界面"
+BINDING_HEADER_RALLYCALL=R.L("RALLYCALL")
+BINDING_NAME_RALLYCALL_TOGGLE=R.L("MAIN_WINDOW_TOGGLE_BINDING")
 R.rows={}
 local contacted={}
 local pending,dirty,late
@@ -53,9 +53,12 @@ function R.invite(row,expectedAction)
     if not enabled or action~=expectedAction then return end
     local _,seconds=R.inviteState(row)
     if seconds>0 then return end
-    if not R.currentPlayer(row) then message("挂牌已变化，请刷新"); return end
+    if not R.currentPlayer(row) then message(R.L("LISTING_CHANGED_REFRESH_AND_TRY_AGAIN")); return end
     -- The native party API routes ordinary members' invites to the leader.
-    if not pcall(C_PartyInfo.InviteUnit,row.leader) then message("无法发起"..action); return end
+    if not pcall(C_PartyInfo.InviteUnit,row.leader) then
+        message(R.L(action == "suggest" and "SUGGEST_FAILED" or "INVITE_FAILED"))
+        return
+    end
     R.remember(invited,row.key,{leader=row.leader,action=action})
     cooldown[row.leader]=GetTime()+5
     R.repaint(row.key)
@@ -63,12 +66,12 @@ end
 
 function R.tell(row)
     if row.pinned or row.gone or row.delisted or not row.leader then return end
-    if row.n==1 and not R.currentPlayer(row) then message("挂牌已变化，请刷新"); return end
-    if not ChatFrameUtil or not ChatFrameUtil.SendTell then message("原生密语暂不可用"); return end
+    if row.n==1 and not R.currentPlayer(row) then message(R.L("LISTING_CHANGED_REFRESH_AND_TRY_AGAIN")); return end
+    if not ChatFrameUtil or not ChatFrameUtil.SendTell then message(R.L("NATIVE_WHISPER_UNAVAILABLE")); return end
     R.dismiss()
     whisperTarget={key=row.key,leader=row.leader}
     local ok=pcall(ChatFrameUtil.SendTell,row.leader)
-    if not ok then whisperTarget=nil; message("无法打开密语，请稍后重试") end
+    if not ok then whisperTarget=nil; message(R.L("UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER")) end
 end
 local function sent(name)
     name=R.clean(name)
@@ -176,7 +179,7 @@ local function deferAmbiguous(req, failed)
         if pending~=req or req.epoch~=epoch then return end
         if not frame:IsShown() or paused() then
             req.deferred=nil
-            req.ready,req.failure=true,failed and "搜索失败" or nil
+            req.ready,req.failure=true,failed and R.L("SEARCH_FAILED") or nil
             return
         end
         pending,R.searchStart,R.manualLoading,late=nil,nil,nil,req
@@ -184,7 +187,7 @@ local function deferAmbiguous(req, failed)
             clearResults()
             R.updated=GetTime()
         end
-        message(failed and "搜索失败，请稍后手动刷新" or "")
+        message(failed and R.L("SEARCH_FAILED_REFRESH_MANUALLY") or "")
         R.draw()
     end)
 end
@@ -210,7 +213,7 @@ local function finish(errorText, fromEvent)
                 local reset=late.manual
                 late=nil
                 R.draw(reset)
-                message(missing>0 and ("暂缺 "..missing.." 条") or "")
+                message(missing>0 and R.L("MISSING_COUNT"):format(missing) or "")
                 if missing>0 then dirty=GetTime()+0.5 end
             end
         end
@@ -237,28 +240,28 @@ local function finish(errorText, fromEvent)
     if errorText then
         R.auto=false
         R.nextRefresh=nil
-        message(errorText.."，请稍后手动刷新")
+        message(R.L("ERROR_REFRESH_HINT"):format(errorText, R.L("REFRESH_MANUALLY")))
         R.draw()
         return
     end
     if success then
         R.draw(req.manual)
         if R.nextRefresh and GetTime()+1>=R.nextRefresh then schedule() end
-        message(detail>0 and ("暂缺 "..detail.." 条") or "")
+        message(detail>0 and R.L("MISSING_COUNT"):format(detail) or "")
         if detail>0 then dirty=GetTime()+0.5 end
     else
         R.auto=false
         R.nextRefresh=nil
-        message("结果不匹配或暂不可读，请重试")
+        message(R.L("RESULTS_UNAVAILABLE_OR_MISMATCHED_TRY_AGAIN"))
         R.draw()
     end
 end
 
 function R.request(mode)
     if not frame:IsShown() then return end
-    if not R.selected then message("请先选择活动"); return end
+    if not R.selected then message(R.L("CHOOSE_AN_ACTIVITY_FIRST")); return end
     if pending then return end
-    if paused() then resume=true;schedule();message("战斗中暂停搜索");return end
+    if paused() then resume=true;schedule();message(R.L("SEARCH_PAUSED_IN_COMBAT"));return end
     local a=R.selected
     local req={epoch=epoch, overlap=late~=nil, manual=(mode or "manual")=="manual"}
     pending,dirty,late,changed=req,nil,nil,nil
@@ -272,11 +275,11 @@ function R.request(mode)
     schedule()
     local ok,result=pcall(C_LFGList.Search,a.category,0,0,nil,false,nil,{a.id})
     if pending~=req then return end
-    if not ok or R.clean(result)==false then finish("搜索受限");return end
+    if not ok or R.clean(result)==false then finish(R.L("SEARCH_RESTRICTED"));return end
     C_Timer.After(SEARCH_TIMEOUT,function()
         if late==req then late=nil end
         if pending==req then
-            finish("搜索超时（"..SEARCH_TIMEOUT.." 秒）")
+            finish(R.L("SEARCH_TIMEOUT"):format(SEARCH_TIMEOUT))
         end
     end)
 end
@@ -382,12 +385,15 @@ events:SetScript("OnEvent",function(_,event,first,second)
     if event=="PLAYER_LOGIN" then
         RallyCallDB=RallyCallDB or {}
         R.db=RallyCallDB
+        R.initLocale()
+        BINDING_HEADER_RALLYCALL=R.L("RALLYCALL")
+        BINDING_NAME_RALLYCALL_TOGGLE=R.L("MAIN_WINDOW_TOGGLE_BINDING")
         if R.db.delay~=60 then R.db.delay=30 end
         R.auto=R.db.auto==true
         R.sortMode=R.nextSort[R.db.sortMode] and R.db.sortMode or "latest"
         R.db.angle=R.db.angle or 2.5
         R.initPanel()
-        print(R.DS.colorize("集结号","accent").."  输入 /rally 打开找队伍面板")
+        print(R.DS.colorize(R.L("RALLYCALL"),"accent").."  "..R.L("TYPE_RALLY_COMMAND"))
     elseif not R.db then return
     elseif event=="PLAYER_REGEN_DISABLED" then
         combat=true
@@ -401,7 +407,7 @@ events:SetScript("OnEvent",function(_,event,first,second)
         end
     elseif event=="CHAT_MSG_WHISPER_INFORM" then sent(second)
     elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then finish(nil,true)
-    elseif event=="LFG_LIST_SEARCH_FAILED" then finish("搜索失败",true)
+    elseif event=="LFG_LIST_SEARCH_FAILED" then finish(R.L("SEARCH_FAILED"),true)
     elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" or event=="LFG_LIST_UPDATE_SEARCH_RESULTS" then
         if R.updated and not pending and frame:IsShown() then
             if paused() then dirty=dirty or GetTime();return end
@@ -494,8 +500,8 @@ frame:SetScript("OnUpdate",function(_,dt)
         dirty,changed=nil,nil
         local ok,missing=snapshot(false,nil,changes)
         if ok then redrawPending=nil end
-        if ok and R.message:find("^暂缺") then
-            message(missing>0 and ("暂缺 "..missing.." 条") or "")
+        if ok and R.message:find(R.L("MISSING"), 1, true) then
+            message(missing>0 and R.L("MISSING_COUNT"):format(missing) or "")
         end
     end
     if next(cooldown) then

@@ -9,9 +9,9 @@
 集结号（RallyCall）是《魔兽世界：无限》的组队插件，使用游戏原生招募数据。<br>
 想进队，看配置、读说明，直接密语队长。队里缺人，按职业和职责找玩家，也可以自己发布招募。
 
-[**下载 v0.1.2**](https://github.com/SoaringLabs/RallyCall/releases/download/v0.1.2/RallyCall-0.1.2.zip) · [安装](#安装) · [查找队伍](#查找队伍) · [查找玩家](#查找玩家) · [创建队伍](#创建队伍)
+[**下载 v0.1.3**](https://github.com/SoaringLabs/RallyCall/releases/download/v0.1.3/RallyCall-0.1.3.zip) · [安装](#安装) · [查找队伍](#查找队伍) · [查找玩家](#查找玩家) · [创建队伍](#创建队伍)
 
-<sub>国服无限服 · Interface 16001 · [版本说明](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.2)</sub>
+<sub>国服无限服 · Interface 16001 · [版本说明](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.3)</sub>
 
 </div>
 
@@ -90,7 +90,24 @@
 
 使用 Lua 5.1 运行 `lua5.1 tests/run.lua` 验证功能，运行 `lua5.1 tests/run.lua . perf` 检查控件复用、成员读取、战斗及休眠行为。后者使用模拟时钟和客户端接口，实际耗时与内存需在游戏中测量。
 
-[独立测试探针 RallyCallLab](tools/RallyCallLab/README.md) 仅用于开发验证。运行 `python3 tests/test_package.py` 检查打包隔离，再用 `python3 scripts/package.py` 生成供平台分发的 `dist/RallyCall-*.zip`。新增正式 Lua 模块时，同步更新 TOC、打包脚本和打包测试中的模块清单。
+运行 `python3 tests/test_package.py` 检查打包隔离。两种构建都不包含[独立测试探针 RallyCallLab](tools/RallyCallLab/README.md)。
+
+| 构建 | 命令 | 输出 |
+| --- | --- | --- |
+| 正式版 | `python3 scripts/package.py` | `dist/RallyCall-<版本>.zip` |
+| 开发版 | `python3 scripts/package.py --dev` | `dist/dev/RallyCall-<版本>-dev.zip` |
+
+对外分发只用正式版。它跟随客户端语言，优先显示游戏提供的活动名，缺失时使用内置翻译。两个版本共用插件目录和设置，同一时间只安装一个。正式版忽略已有的开发设置。
+
+开发版在登录时读取语言测试设置。以下命令分别开启英文模拟预览、恢复跟随客户端，每次只执行一行。预览只替换插件展示的已知名称，游戏 API 和玩家原文保持不变。
+
+```lua
+/run RallyCallDB.devLocale="enUS"; RallyCallDB.apiPreview="enUS"; ReloadUI()
+/run RallyCallDB.devLocale=nil; RallyCallDB.apiPreview=nil; ReloadUI()
+```
+
+解压后用 `lua5.1 tests/run.lua <插件目录> release` 验证正式版忽略开发设置，或用 `lua5.1 tests/run.lua <插件目录> preview` 验证开发版。新增正式 Lua 模块时，同步更新 TOC、打包脚本和打包测试中的模块清单。
+
 
 ---
 

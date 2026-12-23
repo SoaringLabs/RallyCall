@@ -22,8 +22,8 @@ local function number(v)
 end
 -- Camelot LFGVanilla_Constants, in selector order.
 R.categories={
-    {id=2,name="地下城"}, {id=114,name="团队副本"},
-    {id=116,name="任务和地图"}, {id=118,name="战场"}, {id=120,name="自定义"},
+    {id=2,key="DUNGEONS"}, {id=114,key="RAIDS"},
+    {id=116,key="QUESTS_AND_ZONES"}, {id=118,key="BATTLEGROUNDS"}, {id=120,key="CUSTOM"},
 }
 local supported={}
 for _,cat in ipairs(R.categories) do supported[cat.id]=true end
@@ -34,7 +34,7 @@ local function activity(id)
     if not supported[cat] then return end
     local name=text(a.fullName)
     if name=="" then name=text(a.shortName) end
-    return R.activity(id,name,cat,number(a.minLevelSuggestion) or number(a.minLevel),number(a.maxNumPlayers)),a
+    return R.activity(id,R.activityName(id,name),cat,number(a.minLevelSuggestion) or number(a.minLevel),number(a.maxNumPlayers)),a
 end
 local function contains(ids,id)
     for _,v in ipairs(ids or {}) do if clean(v)==id then return true end end
@@ -48,7 +48,7 @@ local function mapGroup(groups, id, info)
     if not groups[key] then
         local ok, name, order = pcall(api.GetActivityGroupInfo, key)
         if not ok or text(name)=="" then return end
-        groups[key] = {id=key, name=text(name), order=number(order) or 0}
+        groups[key] = {id=key, name=R.activityGroupName(key, text(name)), order=number(order) or 0}
     end
     return groups[key]
 end
@@ -115,42 +115,43 @@ function R.catalog(groupMaps,wanted)
     return rows
 end
 
--- Forever LFG activity ID -> outdoor uiMapID, x%, y%, zone (DungeonsForever 2.2.70).
+-- Forever LFG activity ID -> outdoor uiMapID, x%, y% (DungeonsForever 2.2.70).
 local entrances = {
-    [796] = {1413, 46.0, 36.4, "贫瘠之地"}, -- 哀嚎洞穴
-    [797] = {1422, 68.9, 72.8, "西瘟疫之地"}, -- 通灵学院
-    [798] = {1454, 51.5, 49.7, "奥格瑞玛"}, -- 怒焰裂谷
-    [799] = {1436, 42.5, 71.7, "西部荒野"}, -- 死亡矿井
-    [800] = {1421, 44.8, 67.8, "银松森林"}, -- 影牙城堡
-    [801] = {1440, 14.1, 13.1, "灰谷"}, -- 黑暗深渊
-    [803] = {1426, 24.4, 39.8, "丹莫罗"}, -- 诺莫瑞根
-    [804] = {1413, 41.8, 89.4, "贫瘠之地"}, -- 剃刀沼泽
-    [805] = {1420, 85.2, 32.1, "提瑞斯法林地"}, -- 血色修道院 - 墓地
-    [806] = {1413, 49.1, 93.4, "贫瘠之地"}, -- 剃刀高地
-    [807] = {1418, 44.6, 12.1, "荒芜之地"}, -- 奥达曼
-    [808] = {1446, 38.7, 20.0, "塔纳利斯"}, -- 祖尔法拉克
-    [809] = {1443, 29.1, 62.5, "凄凉之地"}, -- 玛拉顿
-    [810] = {1435, 69.5, 52.5, "悲伤沼泽"}, -- 沉没的神庙
-    [811] = {1427, 45.6, 89.4, "灼热峡谷"}, -- 黑石深渊
-    [812] = {1428, 33.0, 25.2, "燃烧平原"}, -- 黑石塔下层
-    [813] = {1444, 64.8, 30.2, "菲拉斯"}, -- 厄运之槌（东）
-    [814] = {1444, 60.3, 30.2, "菲拉斯"}, -- 厄运之槌（西）
-    [815] = {1444, 62.5, 24.9, "菲拉斯"}, -- 厄运之槌（北）
-    [816] = {1423, 27.1, 10.7, "东瘟疫之地"}, -- 斯坦索姆（主门）
-    [827] = {1420, 85.2, 32.1, "提瑞斯法林地"}, -- 血色修道院 - 军械库
-    [828] = {1420, 85.2, 32.1, "提瑞斯法林地"}, -- 血色修道院 - 大教堂
-    [829] = {1420, 85.2, 32.1, "提瑞斯法林地"}, -- 血色修道院 - 图书馆
-    [837] = {1428, 33.0, 25.2, "燃烧平原"}, -- 黑石塔上层
-    [1603] = {1423, 43.5, 19.4, "东瘟疫之地"}, -- 斯坦索姆（仆从入口）
-    [1978] = {1449, 48.1, 6.1, "安戈洛环形山"}, -- 塑造者之台
-    [1979] = {1447, 38.6, 33.2, "艾萨拉"}, -- 黑喉要塞
-    [1980] = {1445, 75.3, 14.1, "尘泥沼泽"}, -- 奥卡兹监狱
-    [1981] = {1437, 47.8, 56.3, "湿地"}, -- 挖掘场：湿地
-    [1982] = {1420, 65.0, 70.0, "提瑞斯法林地"}, -- 洛丹伦废墟
-    [1983] = {1416, 8.0, 61.2, "奥特兰克山脉"}, -- 达拉然城
-    [1984] = {1455, 28.2, 47.7, "铁炉堡"}, -- 领主大厅
-    [1985] = {1434, 21.5, 27.7, "荆棘谷"}, -- 沉没之城
-    [1986] = {2548, 37.5, 37.9, "河林"}, -- 克罗多克要塞
+    [796] = {1413, 46.0, 36.4},
+    [797] = {1422, 68.9, 72.8},
+    [798] = {1454, 51.5, 49.7},
+    [799] = {1436, 42.5, 71.7},
+    [800] = {1421, 44.8, 67.8},
+    [801] = {1440, 14.1, 13.1},
+    [802] = {1453, 50.4, 66.2}, -- Forever Stormwind portal, not the street entrance
+    [803] = {1426, 24.4, 39.8},
+    [804] = {1413, 41.8, 89.4},
+    [805] = {1420, 85.2, 32.1},
+    [806] = {1413, 49.1, 93.4},
+    [807] = {1418, 44.6, 12.1},
+    [808] = {1446, 38.7, 20.0},
+    [809] = {1443, 29.1, 62.5},
+    [810] = {1435, 69.5, 52.5},
+    [811] = {1427, 45.6, 89.4},
+    [812] = {1428, 33.0, 25.2},
+    [813] = {1444, 64.8, 30.2},
+    [814] = {1444, 60.3, 30.2},
+    [815] = {1444, 62.5, 24.9},
+    [816] = {1423, 27.1, 10.7},
+    [827] = {1420, 85.2, 32.1},
+    [828] = {1420, 85.2, 32.1},
+    [829] = {1420, 85.2, 32.1},
+    [837] = {1428, 33.0, 25.2},
+    [1603] = {1423, 43.5, 19.4},
+    [1978] = {1449, 48.1, 6.1},
+    [1979] = {1447, 38.6, 33.2},
+    [1980] = {1445, 75.3, 14.1},
+    [1981] = {1437, 47.8, 56.3},
+    [1982] = {1420, 65.0, 70.0},
+    [1983] = {1416, 8.0, 61.2},
+    [1984] = {1455, 28.2, 47.7},
+    [1985] = {1434, 21.5, 27.7},
+    [1986] = {2548, 37.5, 37.9},
 }
 
 function R.dungeonEntrance(a)
@@ -234,45 +235,55 @@ end
 -- difficulties present in GroupFinderActivity. Live saves take precedence.
 local raidEncounters = {
     [249] = { difficulties={[9]=true, [186]=true},
-        {id=1084, name="奥妮克希亚"},
+        {id=1084},
     },
     [2981] = { difficulties={[242]=true},
-        {id=3337, name="班达拉尔，巅峰守卫"},
-        {id=3338, name="老暮暗潜伏者"},
-        {id=3339, name="迷时军团"},
-        {id=3340, name="希尔维斯翠丝与风暴怨灵"},
-        {id=3341, name="月蚀女祭司"},
-        {id=3342, name="阿拉罗的复苏"},
-        {id=3343, name="追踪者静风"},
-        {id=3344, name="腐朽古树"},
-        {id=3345, name="深渊者加拉里斯"},
-        {id=3346, name="鬼影缠身的卡斯里斯"},
-        {id=3347, name="荆棘议会"},
-        {id=3348, name="缚梦者尼苏斯"},
-        {id=3349, name="荒野之王"},
+        {id=3337},
+        {id=3338},
+        {id=3339},
+        {id=3340},
+        {id=3341},
+        {id=3342},
+        {id=3343},
+        {id=3344},
+        {id=3345},
+        {id=3346},
+        {id=3347},
+        {id=3348},
+        {id=3349},
     },
     [3052] = { difficulties={[243]=true},
-        {id=3491, name="寒嚎"},
-        {id=3483, name="悲伤之井"},
-        {id=3484, name="阿梅斯拉克斯"},
-        {id=3489, name="恐网者卡利斯"},
-        {id=3486, name="长者纠爪"},
-        {id=3485, name="萨亚德的折磨"},
-        {id=3487, name="德利纳尔·歌木"},
-        {id=3490, name="索尼娅·暗影之谷"},
-        {id=3488, name="翁布里诺斯"},
+        {id=3491},
+        {id=3483},
+        {id=3484},
+        {id=3489},
+        {id=3486},
+        {id=3485},
+        {id=3487},
+        {id=3490},
+        {id=3488, hidden=true}, -- Umbrinoth is absent from the standard 8-boss save.
     },
 }
 
-local function encounters(map, difficulty)
+-- Keep the full DB2 roster for saves that explicitly report all encounters.
+for _,list in pairs(raidEncounters) do
+    local standard = {}
+    for _,boss in ipairs(list) do
+        if not boss.hidden then standard[#standard+1] = boss end
+    end
+    list.standard = standard
+end
+
+local function encounters(map, difficulty, total)
     local list = raidEncounters[map]
-    if list and list.difficulties[difficulty] then return list end
+    if not list or not list.difficulties[difficulty] then return end
+    if not total or total == #list.standard then return list.standard end
+    if total == #list then return list end
 end
 
 -- Read a complete set from one source. Saved order can differ from DB2 order.
 function R.raidBosses(lock)
-    local list = encounters(lock.map, lock.difficulty)
-    if list and #list ~= lock.total then list = nil end
+    local list = encounters(lock.map, lock.difficulty, lock.total)
     local function collect(live)
         local bosses, count = {}, 0
         for i=1,lock.total do
@@ -280,9 +291,9 @@ function R.raidBosses(lock)
             if live then
                 local ok, label, _, done = pcall(GetSavedInstanceEncounterInfo, lock.index, i)
                 if not ok or text(label)=="" then return end
-                name, dead = text(label), clean(done)
+                name, dead = R.nativeName(text(label)), clean(done)
             else
-                name = list[i].name
+                name = R.L("BOSS_" .. list[i].id, R.L("UNKNOWN"))
                 if lock.killed>0 and lock.killed<lock.total then
                     dead = read(C_RaidLocks and C_RaidLocks.IsEncounterComplete, lock.map, list[i].id, lock.difficulty)
                 end
@@ -543,7 +554,7 @@ function R.inviteAction(row)
         and row.n==1 and row.leader and row.leader~=""
         and C_PartyInfo and C_PartyInfo.InviteUnit
         and not (suggest and C_PartyInfo.IsPartyFull and C_PartyInfo.IsPartyFull())
-    return suggest and "提议邀请" or "邀请", enabled
+    return suggest and "suggest" or "invite", enabled
 end
 
 -- Search IDs can be reused between mouse-down and click.
