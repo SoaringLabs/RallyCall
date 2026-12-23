@@ -4,7 +4,7 @@
 
 ![RallyCall for WoW Forever. A party of four needs a healer for Scholomance.](docs/brand/cover-en.png)
 
-**[Download v0.1.3](https://github.com/SoaringLabs/RallyCall/releases/download/v0.1.3/RallyCall-0.1.3.zip)** · [Installation](#installation) · [Release notes](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.3)
+**[Download v0.1.3](https://github.com/SoaringLabs/RallyCall/releases/download/v0.1.3/RallyCall-0.1.3.zip)** · [Website](https://wow-rallycall.soaring-labs.com/) · [Installation](#installation) · [Release notes](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.3)
 
 </div>
 
