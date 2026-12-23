@@ -72,3 +72,28 @@ from the repository root. After deployment, visit the production site with
 `?utm_source=rallycall_qa`, switch languages and click a channel. Verify the
 pageview and click share a session in Activity, then confirm Web Analytics counts
 the session. Exclude that campaign source when measuring organic traffic.
+
+## Release sync and availability
+
+[channels.json](channels.json) records the published GitHub version separately
+from NewBeeBox and the two pending channels. Keep the latter independent until
+each listing is verified. The public page never calls the GitHub API.
+
+Publishing a stable release runs **Prepare landing release** against the latest
+stable GitHub release. It checks the expected uploaded ZIP and prepares a
+`landing/release-vX.Y.Z` branch. Open the compare link in the Actions summary,
+review and merge the PR to deploy via Vercel. The repository requires a PR and
+does not allow Actions to create one. If assets arrived late, rerun manually
+on main. To generate the same diff locally with authenticated GitHub CLI, run
+`node landing/scripts/release.mjs` at the repository root. No downgrade is automatic.
+
+**Landing CI** checks builds, tests and the compiled entry on PRs. **Landing
+availability** probes production after successful Production deployments,
+on demand and at minutes 17 and 47 each hour. Run `node landing/scripts/monitor.mjs`
+locally for the same checks. Failures appear in Actions after three attempts.
+Notifications depend on GitHub notification settings. The NewBeeBox probe
+checks HTTP availability only. Verify the actual listing in its client.
+
+Keep the Google verification meta tag in the server-rendered head. Submit
+`https://wow-rallycall.soaring-labs.com/sitemap.xml` for the exact URL prefix
+in Search Console. Verification, submission and indexing are separate states.

@@ -14,15 +14,15 @@ export function Install({ v }: PageProps) {
         </div>
 
         <div class="channels-grid">
-                <article class="channel-card available">
+          <article class="channel-card available">
             <div class="channel-head">
               <span class="channel-icon" aria-hidden="true">GH</span>
               <span class="badge-pill badge-available"><span class="status-dot"></span><span>{v.badgeAvailable}</span></span>
             </div>
             <h3>GitHub</h3>
             <p>{v.chGhDesc}</p>
-            <div class="channel-slot">SoaringLabs/RallyCall · v0.1.3</div>
-            <a data-channel="github" data-destination="github_release" class="channel-btn live" href="https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.3" target="_blank" rel="noreferrer">
+            <div class="channel-slot">SoaringLabs/RallyCall · {v.tag}</div>
+            <a data-channel="github" data-destination="github_release" class="channel-btn live" href={v.releaseUrl} target="_blank" rel="noreferrer">
               <span>{v.chGhBtn}</span>
             </a>
           </article>
@@ -35,29 +35,29 @@ export function Install({ v }: PageProps) {
             <h3>{v.chBoxName}</h3>
             <p>{v.chBoxDesc}</p>
             <div class="channel-slot">{v.chBoxMeta}</div>
-            <a data-channel="newbeebox" data-destination="newbeebox" class="channel-btn live" href="https://www.wclbox.com/games/1/PluginItem/47738?version=9" target="_blank" rel="noreferrer">
+            <a data-channel="newbeebox" data-destination="newbeebox" class="channel-btn live" href={v.channels.newbeebox.url} target="_blank" rel="noreferrer">
               <span>{v.chBoxBtn}</span>
             </a>
           </article>
 
-                <article class="channel-card mock">
+          <article class="channel-card mock">
             <div class="channel-head">
               <span class="channel-icon" aria-hidden="true">CF</span>
-              <span class="badge-pill badge-mock">{v.badgeCf}</span>
+              <span class="badge-pill badge-mock">{v.statusLabels[v.channels.curseforge.status]}</span>
             </div>
             <h3>CurseForge</h3>
             <p>{v.chCfDesc}</p>
-            <a data-channel="curseforge" data-destination="github_release" class="channel-btn placeholder" href="https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.3" target="_blank" rel="noreferrer">{v.cfFallback}</a>
+            <a data-channel="curseforge" data-destination="github_release" class="channel-btn placeholder" href={v.releaseUrl} target="_blank" rel="noreferrer">{v.cfFallback}</a>
           </article>
 
-                <article class="channel-card mock">
+          <article class="channel-card mock">
             <div class="channel-head">
               <span class="channel-icon" aria-hidden="true">WU</span>
-              <span class="badge-pill badge-mock">{v.badgeWu}</span>
+              <span class="badge-pill badge-mock">{v.statusLabels[v.channels.wowup.status]}</span>
             </div>
             <h3>WowUp</h3>
             <p>{v.chWuDesc}</p>
-            <a data-channel="wowup" data-destination="wowup_guide" class="channel-btn placeholder" href="https://wowup.io/guide/get-addons/overview" target="_blank" rel="noreferrer">{v.wuGuide}</a>
+            <a data-channel="wowup" data-destination="wowup_guide" class="channel-btn placeholder" href={v.channels.wowup.guide} target="_blank" rel="noreferrer">{v.wuGuide}</a>
           </article>
         </div>
 

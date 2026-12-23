@@ -1,0 +1,27 @@
+name: Landing CI
+on:
+  pull_request:
+    paths:
+      - 'landing/**'
+      - 'tests/landing*'
+      - '.github/workflows/landing-*.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx --yes pnpm@12.14.0 --dir landing install --frozen-lockfile
+      - run: npm --prefix landing run build
+      - run: npm --prefix landing test
+      - name: Load compiled Vercel entry
+        working-directory: landing
+        run: node --input-type=module -e "import app from './index.js'; if (!(await app.request('/zh-cn')).ok) process.exit(1)"

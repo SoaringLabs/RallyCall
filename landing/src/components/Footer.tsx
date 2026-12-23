@@ -18,7 +18,7 @@ export function Footer({ v }: PageProps) {
           </div>
           <p class="footer-desc">{v.footDesc}</p>
           <div class="footer-meta-badges">
-            <span class="footer-badge">v0.1.3</span>
+            <span class="footer-badge">{v.tag}</span>
             <span class="footer-badge">MIT License</span>
             <span class="footer-badge">{v.footNoTrack}</span>
           </div>

@@ -30,7 +30,8 @@ to correct the wording. Commit the source JSON with the release changes.
 - Match the JSON version to the release tag, the tagged `RallyCall.toc`, and the tested
   `RallyCall-X.Y.Z.zip`. For a new release, update the download and release links in both READMEs.
 - Use the generated title and body for the GitHub Release. Attach the tested release ZIP.
-  For a new release, also check the [landing page](../../landing/README.md) version, ZIP name,
+  For a new stable release, open the compare link from **Prepare landing release** in Actions.
+  Follow the [landing sync guide](../../landing/README.md#release-sync-and-availability) and check the version, ZIP name,
   and links in both languages. Update each channel only after verifying its own status.
   When editing historical notes, keep the original tag, assets, and publication status.
 - Read the published release back and compare both languages, title, tag, and asset name.
