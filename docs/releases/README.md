@@ -42,3 +42,22 @@ to correct the wording. Commit the source JSON with the release changes.
    The longer feature title belongs on GitHub. Put the bilingual changes in **Changelog**.
 3. After saving, check the Files list for the exact version label, filename, game version and review status.
    Record public availability separately from submission for review.
+
+### WowUp via GitHub
+
+Generate the [WowUp metadata](https://wowup.io/guide/wowup/hub) from the tested
+release ZIP. For example, from the repository root run
+
+```sh
+python3 scripts/package.py --wowup dist/v0.1.3/RallyCall-0.1.3.zip
+```
+
+Use the actual path for each version. Keep one release per output folder. The command
+validates the package and writes `release.json` beside it without rebuilding the ZIP.
+Attach both files to the same GitHub Release. Check that the published manifest names
+the exact ZIP, lists the `forever` flavor and matches the packaged TOC interface number.
+
+Verify [Install from URL](https://wowup.io/guide/get-addons/overview) with WoW Forever
+selected and the repository URL `https://github.com/SoaringLabs/RallyCall`. A direct ZIP
+link is a one-time install. Check [Hub search](https://wowup.io/addons) separately before
+advertising search availability.

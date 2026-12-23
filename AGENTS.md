@@ -11,3 +11,7 @@ Generating notes does not publish a release.
 For CurseForge project 1896246, use the generated `curseforge-display-name.txt` for the
 file Display Name (only `vX.Y.Z`). Keep feature descriptions in the bilingual changelog.
 Verify the saved display name, ZIP filename, and moderation status in Files.
+
+For WowUp, follow the release guide to generate `release.json` from the tested ZIP with
+`python3 scripts/package.py --wowup <ZIP>`. Include it alongside the ZIP on GitHub.
+Verify repository URL installation and WowUp Hub search separately.

@@ -1,5 +1,7 @@
 """Build only the addon runtime. Validate the ZIP before publishing it."""
 import argparse
+import json
+import re
 from pathlib import Path
 import tempfile
 import xml.etree.ElementTree as ET
@@ -43,10 +45,41 @@ def validate(path, *, dev=False):
                     raise ValueError(f"Unexpected test probe reference in {name}")
 
 
+def write_wowup_metadata(path):
+    """Describe a validated Forever ZIP without rebuilding or modifying it."""
+    validate(path)
+    with zipfile.ZipFile(path) as archive:
+        toc = archive.read("RallyCall/RallyCall.toc").decode("utf-8-sig")
+    fields = dict(re.findall(r"^## (\w+):[ \t]*(.+)$", toc, re.MULTILINE))
+    version = fields["Version"].strip()
+    interface = fields["Interface"].strip()
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or path.name != f"RallyCall-{version}.zip":
+        raise ValueError("Expected a release ZIP matching the TOC version")
+    if fields.get("AllowLoadGameType", "").strip() != "camelot" or not re.fullmatch(r"16\d{3}", interface):
+        raise ValueError("Expected a WoW Forever TOC")
+    release = {
+        "name": f"RallyCall v{version}",
+        "version": f"v{version}",
+        "filename": path.name,
+        "nolib": False,
+        "metadata": [{"flavor": "forever", "interface": int(interface)}],
+    }
+    out = path.with_name("release.json")
+    out.write_text(json.dumps({"releases": [release]}, indent=2) + "\n", encoding="utf-8")
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dev", action="store_true", help="Include the language preview in dist/dev/")
-    dev = parser.parse_args().dev
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dev", action="store_true", help="Include the language preview in dist/dev/")
+    mode.add_argument("--wowup", type=Path, metavar="ZIP",
+                      help="Write release.json alongside a tested release ZIP without rebuilding")
+    args = parser.parse_args()
+    if args.wowup:
+        print(write_wowup_metadata(args.wowup))
+        return
+    dev = args.dev
     lines = (ROOT / "RallyCall.toc").read_text(encoding="utf-8-sig").splitlines()
     version = next(line.split(": ", 1)[1] for line in lines if line.startswith("## Version: "))
     entries = tuple(line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#"))

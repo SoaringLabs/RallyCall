@@ -1,6 +1,7 @@
 """Run with python3 tests/test_package.py. Never modify the developer's dist/."""
 from pathlib import Path
 import re
+import json
 import shutil
 import subprocess
 import sys
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 sys.path.insert(0, str(ROOT))
-from scripts.package import validate
+from scripts.package import validate, write_wowup_metadata
 
 
 class PackageTests(unittest.TestCase):
@@ -41,11 +42,30 @@ class PackageTests(unittest.TestCase):
         else:
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_wowup_metadata(self):
+        manifest = write_wowup_metadata(self.package)
+        self.assertEqual(manifest, self.package.with_name("release.json"))
+        self.assertEqual(self.package.read_bytes(), self.original)
+        entry, = json.loads(manifest.read_text())["releases"]
+        self.assertEqual(entry["filename"], self.package.name)
+        self.assertEqual(entry["version"], self.package.stem.replace("RallyCall-", "v"))
+        self.assertFalse(entry["nolib"])
+        interface = re.search(r"## Interface: (\d+)", (self.root / "RallyCall.toc").read_text())[1]
+        self.assertEqual(entry["metadata"], [{"flavor": "forever", "interface": int(interface)}])
+
+    def test_wowup_rejects_mismatched_name(self):
+        wrong = self.package.rename(self.package.with_name("RallyCall-wrong.zip"))
+        with self.assertRaises(ValueError):
+            write_wowup_metadata(wrong)
+        self.assertFalse(wrong.with_name("release.json").exists())
+
     def test_dev_is_separate(self):
         subprocess.run([sys.executable, "scripts/package.py", "--dev"], cwd=self.root,
                        check=True, capture_output=True)
         dev, = (self.root / "dist/dev").glob("*-dev.zip")
         validate(dev, dev=True)
+        with self.assertRaises(ValueError):
+            write_wowup_metadata(dev)
         with self.assertRaises(ValueError):
             validate(dev)
         self.assertEqual(self.original, self.package.read_bytes())
