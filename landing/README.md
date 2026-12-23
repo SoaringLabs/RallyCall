@@ -20,3 +20,24 @@ Keep asset URLs relative so the page also works under a project subpath.
 - The favicon is a copy of [the brand SVG](../docs/brand/RallyCall.svg).
   The party illustration and empty-state horn are local PNGs.
   See the [Phosphor Icons license](assets/Phosphor-LICENSE.txt) for the UI icons.
+
+## PostHog
+
+Only the production origin loads the SDK. The project token is public. Never put a
+personal API key here. Localhost, Vercel previews, Do Not Track and Global Privacy
+Control skip the SDK. Anonymous IDs use session storage, so a new tab can count as
+another visitor. Autocapture and recording are disabled. Keep demo input out of events.
+
+Use [Web Analytics](https://us.posthog.com/project/839411/web) for traffic and referrers. In Product Analytics, build a funnel
+from `$pageview` to `install_channel_clicked` and break down by `channel`.
+The optional `install_cta_clicked` step measures navigation to the install section.
+Visitors can also scroll there directly. A channel click is neither a download nor
+an installation. Update `data-destination` when a fallback or guide becomes a listing.
+
+Other events are `language_changed` (language before the change and `to_language`),
+`demo_tab_clicked` (feature), `faq_opened` (zero-based question index) and
+`command_copy_clicked` (intent only). Run `node --test tests/landing-analytics.test.cjs`
+from the repository root. After deployment, visit the production site with
+`?utm_source=rallycall_qa`, switch languages and click a channel. Verify the
+pageview and click share a session in Activity, then confirm Web Analytics counts
+the session. Exclude that campaign source when measuring organic traffic.
