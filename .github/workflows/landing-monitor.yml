@@ -3,23 +3,30 @@ on:
   schedule:
     - cron: '17,47 * * * *'
   workflow_dispatch:
-  deployment_status:
+  status:
 permissions:
   contents: read
 jobs:
   probe:
     if: >-
-      github.event_name != 'deployment_status' ||
-      (github.event.deployment_status.state == 'success' &&
-       github.event.deployment.environment == 'Production')
+      github.event_name != 'status' ||
+      (github.event.context == 'Vercel' && github.event.state == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: node landing/scripts/monitor.mjs
+      - name: Check production after a main deployment or scheduled/manual run
+        env:
+          DEPLOYED_SHA: ${{ github.event.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == status && "$DEPLOYED_SHA" != "$(git rev-parse HEAD)" ]]; then
+            echo "Skipping preview or superseded deployment"
+            exit 0
+          fi
+          node landing/scripts/monitor.mjs
