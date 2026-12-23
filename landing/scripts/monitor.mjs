@@ -46,7 +46,8 @@ const checks = [
 for (const [path, lang] of [['', 'en'], ['zh-cn', 'zh-CN']]) {
   checks.push(check(path, /^text\/html/, b => {
     for (const part of ['<html lang="' + lang + '">', 'rel="canonical" href="' + origin + path + '"',
-      'href="' + listing + '"', 'href="' + channels.newbeebox.url + '"', zip, 'id="install"']) {
+      'href="' + listing + '"', 'href="' + channels.newbeebox.url + '"',
+      'href="' + channels.curseforge.url + '"', zip, 'id="install"']) {
       assert.ok(b.includes(part), 'Missing ' + part);
     }
   }), check('assets/cover-' + lang + '.png', /^image\/png/, b => assert.equal(b.toString('ascii', 1, 4), 'PNG')));

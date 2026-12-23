@@ -19,8 +19,8 @@ test('only a stable release with its exact uploaded ZIP can advance GitHub', asy
 
 test('both locales use the published GitHub version and independent channel states', async () => {
   const { default: app } = await import('../landing/src/routes.ts');
-  for (const version of [channels.github, channels.newbeebox.version]) assert.match(version, /^\d+\.\d+\.\d+$/);
-  assert.equal(channels.curseforge.status, 'review');
+  for (const version of [channels.github, channels.newbeebox.version, channels.curseforge.version]) assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(channels.curseforge.url, 'https://www.curseforge.com/wow/addons/rallycall-group-finder-for-wow-forever');
   assert.equal(channels.wowup.status, 'testing');
   for (const path of ['/', '/zh-cn']) {
     const html = await (await app.request(path)).text();
@@ -28,8 +28,12 @@ test('both locales use the published GitHub version and independent channel stat
     assert.ok(html.includes('name="google-site-verification"'));
     assert.ok(html.includes('href="' + channels.newbeebox.url + '"'));
     assert.ok(html.includes(' · v' + channels.newbeebox.version + '</div>'));
+    const card = html.split('<article class="channel-card available">').find(part => part.includes('<h3>CurseForge</h3>'))?.split('</article>')[0];
+    assert.ok(card?.includes('href="' + channels.curseforge.url + '"'));
+    assert.ok(card.includes(' · v' + channels.curseforge.version + '</div>'));
+    assert.ok(card.includes(path === '/' ? 'Open CurseForge' : '前往 CurseForge'));
     assert.equal(html.split('RallyCall-' + channels.github + '.zip').length - 1, 2);
-    assert.equal(html.split('href="https://github.com/SoaringLabs/RallyCall/releases/tag/v' + channels.github + '"').length - 1, 2);
+    assert.equal(html.split('href="https://github.com/SoaringLabs/RallyCall/releases/tag/v' + channels.github + '"').length - 1, 1);
     assert.ok(html.includes('class="footer-badge">v' + channels.github + '</span>'));
     assert.ok(html.match(/id="foot-right">([^<]+)<\/span>/)[1].endsWith('v' + channels.github));
   }

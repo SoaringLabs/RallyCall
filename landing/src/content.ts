@@ -24,7 +24,7 @@ export function content(page: Page) {
     chatTarget: t.stageWhisperPrefix('Aldric'), bodyClass: 'lang-' + key,
     lang, locale, url, image, otherLocale: pages[key === 'en' ? 1 : 0].locale,
     tag, channels,
-    statusLabels: { review: t.review, testing: t.testing } as Record<string, string>,
+    statusLabels: { testing: t.testing } as Record<string, string>,
     releaseUrl: 'https://github.com/SoaringLabs/RallyCall/releases/tag/' + tag,
     ctaPrimary: t.ctaPrimary.replace('{tag}', tag),
     footRight: t.footRight.replace('{tag}', tag),
