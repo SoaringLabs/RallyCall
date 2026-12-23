@@ -8,9 +8,11 @@ the same changes, compatibility information, and a direct link to the versioned 
 
 1. Review the changes since the previous release. Copy [v0.1.3.json](v0.1.3.json) to
    `docs/releases/vX.Y.Z.json` and replace the example content. Set `version` without the leading `v`.
-2. Write each pair in English first, then Simplified Chinese. Use `title` to name the features
-   players will notice. In `changes`, lead with the most useful change. Give each change a pair
-   of lines describing what players can do or what was fixed. Use the actual button names from that version.
+2. Set `title` to a single English feature summary. The template adds the product name and version.
+   Group `changes` by `new` (New / 新增), `improved` (Improved / 改进), and `fixed` (Fixed / 修复).
+   Omit unused categories. Each entry is an English and Simplified Chinese pair, in that order.
+   Start new features with a short bold label and use the actual button names from that version.
+   The two languages are separated by a horizontal rule. Use only category headings, never language headings.
 3. Update `support` for this release. Distinguish UI language support from regions tested in game.
    Include upgrade steps or known limitations when they affect players.
 4. Run the generator from the repository root, replacing the example version as needed.

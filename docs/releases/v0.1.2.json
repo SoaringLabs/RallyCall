@@ -1,13 +1,38 @@
 {
   "version": "0.1.2",
-  "title": ["Dungeon entrances, weekly progress and suggested invites", "副本入口、周常进度与提议邀请"],
-  "changes": [
-    ["Select a dungeon and click **入口** to see its entrance on the world map.", "选好地下城后，点击「入口」就能打开世界地图，查看副本入口的位置。"],
-    ["The gold weekly marker turns green and gains a check mark when you get the quest item.", "拿到对应任务物品后，金色「周常」变为绿色「✓ 周常」，方便看出还缺哪个本。"],
-    ["Party members can now suggest players for the leader to invite.", "普通队员也能在「查找玩家」里向队长提议邀请，等队长确认。"],
-    ["Both group and player lists now show 13 rows, with role counts aligned for comparison.", "查找队伍和查找玩家每屏可看 13 行，职责人数对齐，更方便比较。"],
-    ["Assign a key to show or hide RallyCall in the game’s key bindings under **集结号**.", "在「设置 → 游戏 → 快捷键 → 集结号」里可绑定按键，一键显示或隐藏主界面。"],
-    ["Reopen within two minutes to keep your place. After two minutes, you’ll return to the home screen and can choose an activity before searching.", "关窗后两分钟内保留浏览位置，满两分钟再打开回到首页，选好活动后再搜索。"]
-  ],
-  "support": ["For WoW Forever in China. This version has a Simplified Chinese UI.", "适用于《魔兽世界：无限》国服，本版插件界面为简体中文。"]
+  "title": "Dungeon entrances, weekly progress and suggested invites",
+  "changes": {
+    "new": [
+      [
+        "**Dungeon entrances.** Select a dungeon and click **入口** to see its entrance on the world map.",
+        "**副本入口。** 选好地下城后，点击「入口」就能打开世界地图，查看副本入口的位置。"
+      ],
+      [
+        "**Weekly progress.** The gold weekly marker turns green and gains a check mark when you get the quest item.",
+        "**周常进度。** 拿到对应任务物品后，金色「周常」变为绿色「✓ 周常」，方便看出还缺哪个本。"
+      ],
+      [
+        "**Suggested invites.** Party members can now suggest players for the leader to invite.",
+        "**提议邀请。** 普通队员也能在「查找玩家」里向队长提议邀请，等队长确认。"
+      ],
+      [
+        "**Key binding.** Assign a key to show or hide RallyCall in the game’s key bindings under **集结号**.",
+        "**快捷键。** 在「设置 → 游戏 → 快捷键 → 集结号」里可绑定按键，一键显示或隐藏主界面。"
+      ]
+    ],
+    "improved": [
+      [
+        "Both group and player lists now show 13 rows, with role counts aligned for comparison.",
+        "查找队伍和查找玩家每屏可看 13 行，职责人数对齐，更方便比较。"
+      ],
+      [
+        "Reopen within two minutes to keep your place. After two minutes, you’ll return to the home screen and can choose an activity before searching.",
+        "关窗后两分钟内保留浏览位置，满两分钟再打开回到首页，选好活动后再搜索。"
+      ]
+    ]
+  },
+  "support": [
+    "For WoW Forever in China. This version has a Simplified Chinese UI.",
+    "适用于《魔兽世界：无限》国服，本版插件界面为简体中文。"
+  ]
 }

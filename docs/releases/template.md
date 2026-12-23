@@ -1,6 +1,4 @@
-RallyCall v${version} — ${title_en} / ${title_zh}
-
-## English
+RallyCall v${version} — ${title}
 
 ${changes_en}
 
@@ -9,8 +7,6 @@ ${support_en}
 **Installation** · Download [RallyCall-${version}.zip](https://github.com/SoaringLabs/RallyCall/releases/download/v${version}/RallyCall-${version}.zip), extract the `RallyCall` folder into `_forever_/Interface/AddOns/`, restart WoW, and type `/rally`.
 
 ---
-
-## 简体中文
 
 ${changes_zh}
 

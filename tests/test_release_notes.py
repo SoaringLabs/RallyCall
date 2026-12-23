@@ -16,20 +16,32 @@ class ReleaseNotesTests(unittest.TestCase):
     def test_bilingual_release(self):
         self.notes["version"] = "1.2.3"
         title, body = render(self.notes)
-        self.assertEqual(title, "RallyCall v1.2.3 — " + " / ".join(self.notes["title"]))
-        self.assertTrue(body.startswith("## English\n"))
-        sections = body.split("## 简体中文\n")
+        self.assertEqual(title, "RallyCall v1.2.3 — " + self.notes["title"])
+        self.assertNotIn("## English", body)
+        self.assertNotIn("## 简体中文", body)
+        sections = body.split("\n---\n")
         self.assertEqual(len(sections), 2)
         for i, section in enumerate(sections):
+            headings = [["New", "Improved", "Fixed"], ["新增", "改进", "修复"]]
+            self.assertEqual([line[4:] for line in section.splitlines() if line.startswith("### ")],
+                             headings[i])
             self.assertIn(self.notes["support"][i], section)
             self.assertIn("/download/v1.2.3/RallyCall-1.2.3.zip", section)
             self.assertEqual([line[2:] for line in section.splitlines() if line.startswith("- ")],
-                             [row[i] for row in self.notes["changes"]])
+                             [row[i] for group in self.notes["changes"].values() for row in group])
+
+    def test_one_category(self):
+        self.notes["changes"] = {"fixed": [["Resolved.", "已修复。"]]}
+        _, body = render(self.notes)
+        self.assertEqual(body.count("### "), 2)
+        self.assertTrue(body.startswith("### Fixed"))
+        self.assertIn("### 修复", body)
 
     def test_reject_incomplete_release(self):
         for key, value in [("version", "../other"), ("title", ["English only"]),
                            ("support", ["WoW", " "]), ("changes", []),
-                           ("changes", [["One", ""]])]:
+                           ("title", "Fix / 修复"), ("changes", {"new": []}),
+                           ("changes", {"other": []}), ("changes", {"fixed": [["One", ""]]})]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 render({**self.notes, key: value})
 
