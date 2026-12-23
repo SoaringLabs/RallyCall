@@ -1,4 +1,4 @@
-# GitHub Release notes
+# Release notes
 
 Read [the template](template.md) before preparing a release. Its first line is the GitHub title.
 The rest is the body, with English first and Simplified Chinese second. Both sections include
@@ -21,7 +21,7 @@ the same changes, compatibility information, and a direct link to the versioned 
 python3 scripts/release_notes.py docs/releases/v0.1.3.json
 ```
 
-The generator reads `template.md` on every run. It writes `github-title.txt` and `github-body.md`
+The generator reads `template.md` on every run. It writes `github-title.txt`, `github-body.md`, and `curseforge-display-name.txt`
 to `dist/vX.Y.Z/`. Review the rendered Markdown in both languages. Edit the JSON and regenerate
 to correct the wording. Commit the source JSON with the release changes.
 
@@ -33,4 +33,12 @@ to correct the wording. Commit the source JSON with the release changes.
   When editing historical notes, keep the original tag, assets, and publication status.
 - Read the published release back and compare both languages, title, tag, and asset name.
   Check that the download links point to that release. Verify the latest stable release separately.
-  Other distribution channels have their own publishing steps.
+
+### CurseForge
+
+1. Open [RallyCall Files](https://authors.curseforge.com/#/projects/1896246/files) and match the version to the tested ZIP.
+2. Set the file **Display Name** to the single line from `curseforge-display-name.txt`, for example
+   `v0.1.3`. Keep the project name and the ZIP filename (`RallyCall-0.1.3.zip`) unchanged.
+   The longer feature title belongs on GitHub. Put the bilingual changes in **Changelog**.
+3. After saving, check the Files list for the exact version label, filename, game version and review status.
+   Record public availability separately from submission for review.

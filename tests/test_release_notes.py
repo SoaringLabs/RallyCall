@@ -2,11 +2,12 @@
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.release_notes import render
+from scripts.release_notes import render, write_notes
 
 
 class ReleaseNotesTests(unittest.TestCase):
@@ -29,6 +30,14 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn("/download/v1.2.3/RallyCall-1.2.3.zip", section)
             self.assertEqual([line[2:] for line in section.splitlines() if line.startswith("- ")],
                              [row[i] for group in self.notes["changes"].values() for row in group])
+
+    def test_channel_names(self):
+        self.notes["version"] = "1.12.3"
+        with tempfile.TemporaryDirectory() as tmp:
+            _, out = write_notes(self.notes, Path(tmp))
+            self.assertEqual((out / "curseforge-display-name.txt").read_text(), "v1.12.3\n")
+            self.assertEqual((out / "github-title.txt").read_text(encoding="utf-8"),
+                             "RallyCall v1.12.3 — " + self.notes["title"] + "\n")
 
     def test_one_category(self):
         self.notes["changes"] = {"fixed": [["Resolved.", "已修复。"]]}

@@ -1,4 +1,4 @@
-"""Render a GitHub release title and bilingual Markdown body without publishing."""
+"""Generate GitHub release notes and the CurseForge file display name without publishing."""
 import argparse
 import json
 from pathlib import Path
@@ -50,14 +50,21 @@ def render(notes):
     return title, body
 
 
+def write_notes(data, directory):
+    title, body = render(data)
+    tag = "v" + data["version"]
+    out = directory / tag
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "github-title.txt").write_text(title + "\n", encoding="utf-8")
+    (out / "github-body.md").write_text(body, encoding="utf-8")
+    (out / "curseforge-display-name.txt").write_text(tag + "\n", encoding="utf-8")
+    return title, out
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("notes", type=Path)
     args = parser.parse_args()
     data = json.loads(args.notes.read_text(encoding="utf-8"))
-    title, body = render(data)
-    out = ROOT / "dist" / ("v" + data["version"])
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "github-title.txt").write_text(title + "\n", encoding="utf-8")
-    (out / "github-body.md").write_text(body, encoding="utf-8")
-    print(title, out / "github-body.md", sep="\n")
+    title, out = write_notes(data, ROOT / "dist")
+    print(title, out / "github-body.md", out / "curseforge-display-name.txt", sep="\n")
