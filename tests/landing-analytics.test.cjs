@@ -4,7 +4,12 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
-const read = name => readFileSync(join(__dirname, '../landing', name), 'utf8');
+const read = name => readFileSync(join(__dirname, '../landing/public', name), 'utf8');
+let html;
+test.before(async () => {
+  const { default: app } = await import('../landing/src/routes.ts');
+  html = await (await app.request('/')).text();
+});
 const origin = 'https://wow-rallycall.soaring-labs.com';
 
 function page(url = origin, navigator = {}, projectToken = 'phc_test') {
@@ -60,7 +65,7 @@ test('early clicks follow a single pageview and preserve the language at click t
 test('channel cards distinguish fallbacks and guides from direct listings', () => {
   const { document, events, click } = page();
   document.sdk.onload();
-  for (const [, channel, destination] of read('index.html').matchAll(/data-channel="([^"]+)" data-destination="([^"]+)"/g)) {
+  for (const [, channel, destination] of html.matchAll(/data-channel="([^"]+)" data-destination="([^"]+)"/g)) {
     click({ channel, destination });
   }
   assert.deepEqual(events.slice(1).map(([name, data]) => {
@@ -73,7 +78,7 @@ test('channel cards distinguish fallbacks and guides from direct listings', () =
 });
 
 test('production HTML loads analytics once with a configured project', () => {
-  const scripts = read('index.html').match(/<script[^>]+src="analytics[.]js"[^>]*>/g) || [];
+  const scripts = html.match(/<script[^>]+src="\/analytics[.]js"[^>]*>/g) || [];
   assert.equal(scripts.length, 1);
   const token = scripts[0].match(/data-project-token="([^"]*)"/)?.[1];
   assert.ok(/^phc_[a-zA-Z0-9]{20,}$/.test(token), 'Missing production PostHog project token');

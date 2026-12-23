@@ -12,3 +12,5 @@ WTF/
 /tools/RallyCallLab/reports/
 /tools/RallyCallLab/RallyCallLab.lua
 __pycache__/
+
+/landing/node_modules/

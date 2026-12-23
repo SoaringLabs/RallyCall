@@ -1,0 +1,20 @@
+{
+  "name": "rallycall-landing",
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/src/server.js",
+    "test": "tsx --test ../tests/landing*.test.cjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.13",
+    "hono": "5.0.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "tsx": "^4.23.16",
+    "typescript": "5.9.3"
+  },
+  "type": "module"
+}
