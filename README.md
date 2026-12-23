@@ -1,114 +1,60 @@
 <div align="center">
 
-<img src="docs/brand/RallyCall.png" width="88" height="88" alt="集结号">
+**English** · [简体中文](README.zh-CN.md)
 
-# Forever · 无限服集结号
+![RallyCall for WoW Forever. A party of four needs a healer for Scholomance.](docs/brand/cover-en.png)
 
-**人齐了，出发！**
-
-集结号（RallyCall）是《魔兽世界：无限》的组队插件，使用游戏原生招募数据。<br>
-想进队，看配置、读说明，直接密语队长。队里缺人，按职业和职责找玩家，也可以自己发布招募。
-
-[**下载 v0.1.3**](https://github.com/SoaringLabs/RallyCall/releases/download/v0.1.3/RallyCall-0.1.3.zip) · [安装](#安装) · [查找队伍](#查找队伍) · [查找玩家](#查找玩家) · [创建队伍](#创建队伍)
-
-<sub>国服无限服 · Interface 16001 · [版本说明](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.3)</sub>
+**[Download v0.1.3](https://github.com/SoaringLabs/RallyCall/releases/download/v0.1.3/RallyCall-0.1.3.zip)** · [Installation](#installation) · [Release notes](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.3)
 
 </div>
 
-<p align="center">
-  <img src="docs/brand/preview.png" width="940" alt="查找队伍页展示通灵学院的队伍人数、队长、坦克治疗输出人数、招募说明和密语按钮">
-  <br>
-  <sub>v0.1.0 查找队伍界面示意 · 模拟数据</sub>
-</p>
+# RallyCall for WoW Forever
 
-## 安装
+Playing a healer tonight? Pick **Scholomance** and filter for **No Healer**. Check who's already in the party, read the leader's note, and hit **Whisper** to ask for the last spot.
 
-1. 从[发布页](https://github.com/SoaringLabs/RallyCall/releases/latest)下载附件中以 `RallyCall-` 开头的插件 ZIP。请跳过 GitHub 自动生成的 Source code 压缩包。
-2. 解压后，把整个 `RallyCall` 文件夹放进游戏目录的 `_forever_/Interface/AddOns/`。确认文件路径为 `AddOns/RallyCall/RallyCall.toc`，避免多套一层文件夹。
-3. 首次安装后重启游戏。进入角色，输入 `/rally` 或点击小地图上的集结号图标。
+RallyCall uses the listings in WoW Forever’s built-in Group Finder. You can find a group, invite solo players, or post your own run. **Other players don’t need RallyCall.**
 
-打开「选择活动」，从地下城、团队副本、任务和地图、战场、自定义中选一项。查找队伍和查找玩家共用当前活动，切换页签无需重选。
+## Installation
+
+1. Download the `RallyCall-*.zip` asset from the [latest release](https://github.com/SoaringLabs/RallyCall/releases/latest). Skip the source code archives.
+2. Extract the `RallyCall` folder into `_forever_/Interface/AddOns/`. Check that the file is at `AddOns/RallyCall/RallyCall.toc`.
+3. Restart WoW, log in, and type `/rally` or click the minimap icon.
+
+## Find your next run
+
+Open **Choose Activity** and pick a dungeon, raid, quest zone, battleground, or custom activity. Switch between **Find Groups** and **Find Players** without losing your selection.
+
+### Looking for a group?
+
+Click **Size** to put the fullest parties first. Hover over a dungeon group to see each member’s class, level, and role. For raids, you’ll see a breakdown by class. Players choose their own roles, so check the note before you whisper.
+
+**Whisper** opens chat. The check mark appears once you send a message. Click a row to dim a group you’ve ruled out. It stays dim when the list refreshes.
+
+### Need one more?
+
+In **Find Players**, select **Priest** and **Druid**, then **Healer** to see solo players from either class who’ve offered to heal. Click **Invite** if you can invite directly, or **Suggest** to ask your leader. A check mark means you’ve tried to invite them. Watch chat for the result.
+
+### Starting your own group?
+
+Close the built-in Group Finder and click **Create Group**. Pick up to 16 activities in one category, choose your role, and add a note like “Full clear, doing quests.” Click **List Group**. You can edit the listing as spots fill.
+
+If you close the window before posting, RallyCall temporarily saves your activities and roles. You’ll need to retype the note.
 
 <details>
-<summary>查看首页和「最近查看」入口</summary>
+<summary>Weekly quests, raid progress, and shortcuts</summary>
 
-<p align="center">
-  <img src="docs/brand/welcome.png" width="940" alt="集结号首页，中央是选择活动按钮，下方是三个最近查看的活动">
-  <br>
-  <sub>v0.1.0 首页示意 · 示例活动</sub>
-</p>
-
-重载界面或重新登录后，点击「最近查看」中的活动即可重新搜索。两个页签共用最近三项记录，只显示当前角色可选的活动。
+- **Dungeons** — Look for the weekly quest marker. A green check means you have the quest item. Where available, click **Map** to mark the entrance.
+- **Raids** — Check your character’s progress for the current lockout. Hover for individual boss kills and the instance ID when available.
+- **Recent activities** — Reopen one of your last three searches after logging back in.
+- **Settings** — Use the gear icon to change scale, background transparency, or minimap visibility. Auto Refresh is off by default. Choose 30 or 60 seconds to refresh while the window is open. Searches pause in combat.
+- **Key binding** — Bind **Toggle RallyCall** in WoW’s key bindings under **RallyCall**.
 
 </details>
 
-## 查找队伍
+## Languages and compatibility
 
-列表显示多人队伍。比如你想用治疗进通灵学院，可以把治疗筛选切到「无治疗」，再点一次「人数」，优先看快满的队伍。
+RallyCall is built for **World of Warcraft: Forever**. It follows your game language, with English and Simplified Chinese included. Other locales use English for the addon UI. Activity names come from the game when available. Player notes stay in their original language.
 
-| 想做什么 | 怎么操作 |
-| --- | --- |
-| 看队伍配置 | 「团队」从左到右显示坦克、治疗、输出人数。悬停地下城队伍可逐人查看职责、职业和等级，团本则按职业汇总。 |
-| 切换排序 | 点击「人数」，依次切换人数多优先、人数少优先、最新发布优先。 |
-| 看其他活动 | 活动名旁的 `+2` 表示这支队伍还选了两项活动。悬停查看全部活动。 |
-| 联系队长 | 点击「密语」打开游戏私聊，实际发出消息后才会打勾。队长无需安装集结号。 |
-| 跳过一支队伍 | 单击该行将它点暗，再点一次恢复。刷新后仍保留标记。 |
-| 识别下架队伍 | 下架的队伍会在原位变灰，密语入口变为「已下架」。下次手动或自动刷新成功后移除。 |
+The English UI has been previewed on the Chinese client. Live play on US and EU realms hasn’t been verified. If something looks off, [report an issue](https://github.com/SoaringLabs/RallyCall/issues) with your region, game language, and addon version.
 
-> 职责由玩家自行勾选。队伍具体缺什么人，以队长的招募说明为准。
-
-## 查找玩家
-
-这里显示单人挂牌，自己的挂牌会置顶。点击「全部职业」可连续选择多个职业，再用坦克、治疗、输出缩小范围。
-
-例如，同时选中牧师和德鲁伊，再选「治疗」，就能看到愿意治疗的牧师或德鲁伊。职业和职责旁的人数会随另一组筛选更新，不计入自己。
-
-- 「清空职业」保留职责。「重置」清空两组条件。切换活动也会清空玩家筛选。
-- 单人、队长和团队助理可点「邀请」，普通队员可点「提议邀请」请队长确认。两种操作对同一玩家共用 5 秒冷却，勾选仅表示已尝试，入队结果以游戏提示为准。「密语」单独记录。
-
-## 创建队伍
-
-1. 关闭游戏原生组队窗口，再点击右上角「创建队伍」。
-2. 在同一分类下最多选择 16 项活动。勾选自己的职责，单人可多选，组队后单选。
-3. 填写招募说明，点击「发布招募」。自定义活动必须填写说明。新建招募的游戏风格默认为「认真娱乐」。
-
-发布后，队长可以点「管理招募」修改活动和说明。取消时，在 3 秒内再次点击「确认取消」。普通队员可以通过「查看招募」查看当前挂牌。
-
-招募说明使用游戏原生输入框。关闭未发布的窗口会临时保留活动和职责，**不会保存说明**。如果游戏提示招募已过期，请重新发布。
-
-## 活动与设置
-
-- **地下城周常**　接到藏宝海湾周常后，相关地下城会标出金色「周常」。背包里有对应任务物品时，标签变为绿色「✓ 周常」，该行不再高亮。无法读取物品数量时保留金色标签。
-- **团本进度**　打开「团队副本」查看当前角色的首领击杀数。灰色表示本期零击杀或进度已过期，金色表示部分击杀，淡绿色表示全通。悬停可查看各首领状态和可读取的副本 ID。
-- **等级与地图**　地下城显示建议等级，战场显示等级段。「任务和地图」按大陆分组，点击组名即可展开或收起。
-- **自动刷新**　点击右上角齿轮，选择「关闭」「30 秒」或「60 秒」。默认关闭，窗口关闭期间暂停。排序和自动刷新偏好由同账号角色共享。
-- **关闭窗口**　两分钟内重新打开会保留列表和滚动位置。满两分钟后释放旧结果和交互标记，再次打开回到首页，即使开启自动刷新也会等你选择活动或点击「最近查看」后才搜索。战斗中暂停搜索，脱战后恢复。
-- **窗口外观**　可调节缩放和背景透明度、锁定窗口位置或隐藏小地图按钮。「重置界面位置」会同时复位主窗口和小地图按钮。
-- **快捷键**　在「设置 → 游戏 → 快捷键 → 集结号」中为「显示/隐藏主界面」绑定按键。默认未绑定。
-
-## 开发与打包
-
-使用 Lua 5.1 运行 `lua5.1 tests/run.lua` 验证功能，运行 `lua5.1 tests/run.lua . perf` 检查控件复用、成员读取、战斗及休眠行为。后者使用模拟时钟和客户端接口，实际耗时与内存需在游戏中测量。
-
-运行 `python3 tests/test_package.py` 检查打包隔离。两种构建都不包含[独立测试探针 RallyCallLab](tools/RallyCallLab/README.md)。
-
-| 构建 | 命令 | 输出 |
-| --- | --- | --- |
-| 正式版 | `python3 scripts/package.py` | `dist/RallyCall-<版本>.zip` |
-| 开发版 | `python3 scripts/package.py --dev` | `dist/dev/RallyCall-<版本>-dev.zip` |
-
-对外分发只用正式版。它跟随客户端语言，优先显示游戏提供的活动名，缺失时使用内置翻译。两个版本共用插件目录和设置，同一时间只安装一个。正式版忽略已有的开发设置。
-
-开发版在登录时读取语言测试设置。以下命令分别开启英文模拟预览、恢复跟随客户端，每次只执行一行。预览只替换插件展示的已知名称，游戏 API 和玩家原文保持不变。
-
-```lua
-/run RallyCallDB.devLocale="enUS"; RallyCallDB.apiPreview="enUS"; ReloadUI()
-/run RallyCallDB.devLocale=nil; RallyCallDB.apiPreview=nil; ReloadUI()
-```
-
-解压后用 `lua5.1 tests/run.lua <插件目录> release` 验证正式版忽略开发设置，或用 `lua5.1 tests/run.lua <插件目录> preview` 验证开发版。新增正式 Lua 模块时，同步更新 TOC、打包脚本和打包测试中的模块清单。
-
-
----
-
-[反馈问题](https://github.com/SoaringLabs/RallyCall/issues) · [产品文档](docs/PRD.md) · [品牌素材](docs/brand/README.md) · [SoaringLabs](https://github.com/SoaringLabs) · [MIT 许可证](LICENSE)
+[Development](docs/DEVELOPMENT.md) · [Brand assets](docs/brand/README.md) · [SoaringLabs](https://github.com/SoaringLabs) · [MIT license](LICENSE)
