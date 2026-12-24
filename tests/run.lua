@@ -99,7 +99,7 @@ function methods:HookScript(k,hook)
 end
 for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStrata
     SetOrientation SetMinMaxValues SetValueStep SetObeyStepOnDrag SetThumbTexture SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
-    SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag
+    SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag RegisterForClicks
     SetAutoFocus SetMaxLetters ClearFocus SetNormalTexture SetHighlightTexture SetScrollChild
     RegisterEvent UnregisterEvent AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
     methods[word]=function() end
@@ -228,6 +228,20 @@ local function checkArtwork()
         assert(w.text~="×","draw close and clear icons independently of the font")
     end
 end
+-- Fallback must not mask a missing translation or a mismatched format string.
+for locale,strings in pairs(R.LOCALE) do
+    for key,value in pairs(strings) do
+        if key:find("BLOCK",1,true) then
+            local other=assert(R.LOCALE[locale=="zhCN" and "enUS" or "zhCN"][key],key)
+            local function placeholders(text)
+                local out={}
+                for spec in text:gmatch("%%[sd]") do out[#out+1]=spec end
+                return table.concat(out)
+            end
+            assert(value~="" and placeholders(value)==placeholders(other),key)
+        end
+    end
+end
 local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
 local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
@@ -256,6 +270,11 @@ if arg[2]=="preview" then
     for _,widget in ipairs(frames) do
         if widget._kind=="gearSix" then widget.parent:OnClick(); break end
     end
+    for _,widget in ipairs(frames) do
+        if widget.caption and widget.caption.text=="Blocked" then widget:OnClick(); break end
+    end
+    assert(hasText("No blocked leaders"))
+    R.dismiss()
     assert(hasText("Reset Positions") and hasText("Appearance") and hasText("Off"))
     assert(hasText("30s") and hasText("60s") and hasText("Background Transparency"))
     assert(hasText("Type " .. R.DS.colorize("/rally","accentBright") .. " to toggle RallyCall"))
@@ -264,6 +283,49 @@ if arg[2]=="preview" then
     assert(hasText("Searching 19s"))
     fire(done)
     assert(hasText("Map") and not hasText("Entrance"))
+    do
+        local function button(label)
+            for _,w in ipairs(frames) do
+                if w.caption and w.caption.text==label then return w end
+            end
+            error("Missing English button: "..label)
+        end
+        local owner=button("Whisper").parent
+        local original=owner.row.leader
+        owner.row.leader="Alpha River"
+        owner:OnMouseDown("RightButton")
+        owner:OnClick("RightButton")
+        assert(hasText("Manage blocked leaders"))
+        button("Block leader"):OnClick()
+        assert(hasText("All groups for this activity are blocked") and hasText("Click Blocked in the footer"))
+        assert(R.db.blockedLeaders["Alpha River"] and hasText("Blocked Alpha River · Undo"))
+        for i=1,10 do R.db.blockedLeaders["Beta River"..i]=true end
+        button("Blocked"):OnClick()
+        local m=R.blockedModal
+        assert(m.title.text=="Blocked leaders" and m.countPill.label.text=="11")
+        assert(m.searchBox.placeholder.text=="Filter leader name…")
+        m.searchBox.edit:SetText("  bETA rIVER9  ")
+        assert(#m.shown==1 and m.shown[1]=="Beta River9")
+        assert(m.colHead.leaderLabel.text=="Leader (1 / 11)")
+        local remove=m.rows[1].unblockBtn
+        assert(remove.caption.text=="Unblock")
+        remove:OnMouseDown("LeftButton")
+        remove:OnClick()
+        assert(hasText("No matching blocked leaders") and #m.shown==0)
+        m.searchBox.clearBtn:OnClick()
+        assert(#m.shown==10 and m.searchBox:GetValue()=="")
+        assert(m.footer.clear.caption.text=="Unblock all (10)")
+        assert(m.footer.hint.point[2]+m.footer.hint.w<m.footer.clear.point[2])
+        m.footer.clear:OnClick()
+        assert(m.footer.hint.text=="Unblocked 10 in total")
+        button("Undo unblock all"):OnClick()
+        assert(#m.shown==10 and R.db.blockedLeaders["Alpha River"])
+        R.dismiss()
+        R.db.blockedLeaders={}
+        R.draw()
+        owner.row.leader=original
+        print("PASS English block menu, literal search, single and bulk removal, undo")
+    end
     for _,widget in ipairs(frames) do
         if widget.text=="Find Players" then widget.parent:OnClick(); break end
     end
@@ -753,16 +815,32 @@ local order=findWidget(function(w) return w.text=="人数多优先" end)
 do
     local version=findWidget(function(w) return w.text=="vtest-version" end)
     assert(version.parent==summary.parent and version.point[2]+version.w==924)
-    assert(order.point[2]+order.w+24==version.point[2] and version.fontSize<order.fontSize)
+    assert(version.fontSize<order.fontSize)
+    local function checkFooterGaps()
+        local button=R.blockedEntry
+        local countEnd=button.point[2]+button.w+button.countLabel.point[4]
+        local sortEnd=order.point[2]+order.w
+        local versionEnd=version.point[2]+version.w
+        local gap=2*R.DS.space.lg+1
+        assert(sortEnd-math.ceil(order:GetUnboundedStringWidth())-countEnd==gap)
+        assert(versionEnd-math.ceil(version:GetUnboundedStringWidth())-sortEnd==gap)
+    end
+    checkFooterGaps()
+    order.naturalWidth=46.5
     local before=version.w
     version.naturalWidth=before+12.25
     displayHeight=720
     R.panel:OnEvent("DISPLAY_SIZE_CHANGED")
     advance(.25)
     assert(version.w>=version.naturalWidth and version.point[2]+version.w==924,"stale version width")
-    assert(order.point[2]+order.w+24==version.point[2],"sort label overlaps version")
+    checkFooterGaps()
+    order.naturalWidth=nil
     local badge=findWidget(function(w) return w.parent==summary.parent and w.label and w.SetStatus end)
-    assert(badge.point[2]+badge.w+10==order.point[2] and badge.label.w==badge.w-24)
+    local blocked=findWidget(function(w)
+        return w.parent==summary.parent and w.caption and w.caption.text:find("屏蔽名单",1,true)
+    end)
+    assert(badge.point[2]+badge.w<=blocked.point[2] and badge.label.w==badge.w-24)
+    assert(blocked.point[2]+blocked.w<=order.point[2])
     version.naturalWidth=nil
     displayHeight=2160
     advance(.25)
@@ -1010,6 +1088,208 @@ do
     assert(t.point[2]==2 and h.point[2]==2 and not t.OnUpdate and not h.OnUpdate)
     assert(not reset:IsShown() and summary.text=="总共 1 条" and #requests==before)
     print("PASS compact role controls, unobstructed hover, local redraw, empty reset, pinned exception and raid suspension")
+end
+do
+    local team,before=owner.row,#requests
+    local original=team.leader
+    for _,candidate in ipairs({
+        {n=1,leader="独行 玩家"}, {n=5,leader="|Kt123|k"}, {n=5,leader=""},
+        {n=5,leader="自己 队伍",own=true}, {n=5,leader="已下架 队伍",delisted=true},
+        {n=5,leader="自己 队伍",pinned=true},
+    }) do assert(not R.canBlockLeader(candidate)) end
+    team.leader="大橘 黑石山"
+    local function rightClick()
+        owner:OnMouseDown("RightButton")
+        owner:OnClick("RightButton")
+    end
+    local oldCursor=GetCursorPosition
+    local x,y=930,-90
+    GetCursorPosition=function() return x,y end
+    rightClick()
+    animate(.25)
+    local confirm=findWidget(function(w) return w.caption and w.caption.text=="屏蔽队长" end)
+    local popup=confirm.parent
+    assert(popup:IsShown() and popup.title.text==team.leader)
+    assert(confirm._variant=="menuItemDanger" and popup:GetFrameLevel()>action:GetFrameLevel())
+    assert(popup.point[4]+popup.w<=920 and -popup.point[5]+popup.h<=590)
+    assert(popup.manageItem.meta.text=="" and popup.manageItem._variant=="menuItem")
+    popup.over=true
+    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    assert(popup:IsShown())
+    popup.over=false
+    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    animate(.25)
+    assert(not popup:IsShown() and not next(R.db.blockedLeaders))
+    x,y=15,490
+    rightClick()
+    animate(.25)
+    assert(popup:IsShown() and popup.point[4]>=6 and -popup.point[5]>=6)
+    popup:OnKeyDown("ESCAPE")
+    assert(not popup:IsShown())
+    R.db.blockedLeaders["测试 名单"]=true
+    rightClick()
+    assert(popup.manageItem.meta.text=="1")
+    local muted=popup.manageItem.meta.textColor
+    popup.manageItem:OnEnter()
+    assert(popup.manageItem.meta.textColor~=muted)
+    popup.manageItem:OnClick()
+    assert(popup.manageItem.meta.textColor==muted)
+    animate(.25)
+    local dialog=findWidget(function(w) return w.w==468 and w:IsShown() end)
+    local footer=findWidget(function(w)
+        return w.parent==summary.parent and w.caption and w.caption.text:find("屏蔽名单",1,true)
+    end)
+    assert(not popup:IsShown() and dialog.h<432 and hasText("测试 名单"))
+    local smallHeight=dialog.h
+    R.dismiss()
+    assert(not R.blockedModal:IsOpen())
+    R.db.blockedLeaders["测试 名单"]=nil
+    for i=1,10 do R.db.blockedLeaders[("测试 %02d"):format(i)]=true end
+    footer:OnClick()
+    animate(.25)
+    assert(dialog:IsShown() and dialog.h>smallHeight)
+    local modal=R.blockedModal
+    assert(modal.subbar:IsShown() and modal.scroll.track:IsShown() and modal.scroll.view.h==8*36)
+    modal.scroll.view:OnMouseWheel(-2)
+    assert(modal.scroll:GetScroll()==72 and #modal.rows<=9)
+    local search=modal.searchBox.edit
+    local oldCombat=InCombatLockdown
+    InCombatLockdown=function() return true end
+    search:OnEscapePressed()
+    assert(not modal:IsOpen())
+    footer:OnClick()
+    assert(modal:IsOpen() and not modal.shade.OnKeyDown)
+    search:OnEscapePressed()
+    assert(not modal:IsOpen())
+    InCombatLockdown=oldCombat
+    footer:OnClick()
+    search:SetText("%[")
+    assert(modal.emptyState:IsShown() and #modal.shown==0 and R.db.blockedLeaders["测试 10"])
+    assert(modal.emptyState.subtitle.maxLines==2 and modal.emptyState.subtitle.h>=32)
+    modal.searchBox.clearBtn:OnEnter()
+    assert(modal.searchBox._clearHover)
+    modal.searchBox.clearBtn:OnClick()
+    assert(not modal.searchBox._clearHover)
+    search:SetText("试 01")
+    local remove=modal.rows[1].unblockBtn
+    remove:OnMouseDown("LeftButton")
+    search:SetText("试 10")
+    assert(not remove.pressedName)
+    remove:OnClick()
+    assert(R.db.blockedLeaders["测试 01"] and R.db.blockedLeaders["测试 10"])
+    assert(#modal.shown==1 and remove.nameKey=="测试 10")
+    local bulk=modal.footer
+    assert(bulk.clear:IsShown() and bulk.clear.caption.text=="全部解除（10 位）")
+    local function checkBulkLayout(button)
+        assert(button.caption.align=="CENTER" and button.caption.w==button.w)
+        assert(button.w==math.ceil(button.caption:GetUnboundedStringWidth())+20)
+        assert(button.point[2]+button.w==remove.point[2]+remove.w)
+        assert(bulk.hint.point[2]+bulk.hint.w<button.point[2])
+    end
+    checkBulkLayout(bulk.clear)
+    bulk.clear:OnClick()
+    assert(not next(R.db.blockedLeaders) and footer.countLabel.text=="(0)")
+    assert(bulk.undo:IsShown() and not bulk.clear:IsShown() and search:GetText()=="")
+    checkBulkLayout(bulk.undo)
+    local expire=timers[#timers]
+    assert(expire.at==now+8)
+    modal.closeBtn:OnClick()
+    R.db.blockedLeaders["新增 队长"]=true
+    footer:OnClick()
+    bulk.undo:OnClick()
+    assert(#modal.shown==11 and R.db.blockedLeaders["新增 队长"])
+    search:SetText("新增")
+    remove:OnMouseDown("LeftButton")
+    remove:OnClick()
+    search:SetText("")
+    assert(#modal.shown==10 and not bulk.undo:IsShown() and bulk.clear:IsShown())
+    expire.fn()
+    assert(#modal.shown==10)
+    search:SetText("试 10")
+    local function unblockFirst()
+        remove:OnMouseDown("LeftButton")
+        remove:OnClick()
+    end
+    unblockFirst()
+    assert(not R.db.blockedLeaders["测试 10"] and search:GetText()=="")
+    assert(not modal.subbar:IsShown() and #modal.shown==9)
+    for i=1,8 do unblockFirst() end
+    assert(bulk.clear.caption.text=="全部解除（1 位）")
+    checkBulkLayout(bulk.clear)
+    bulk.clear:OnClick()
+    timers[#timers].fn()
+    assert(not bulk.undo:IsShown() and not bulk.clear:IsShown())
+    assert(bulk.hint.w==bulk.w-28)
+    bulk.undo:OnClick()
+    assert(not next(R.db.blockedLeaders) and hasText("暂无屏蔽的队长"))
+    assert(footer.countLabel.text=="(0)" and modal.emptyState:IsShown())
+    modal.shade:OnKeyDown("ESCAPE")
+    assert(not modal:IsOpen())
+    footer:OnClick()
+    modal.shade:OnMouseDown()
+    assert(not R.blockedModal:IsOpen() and #requests==before)
+    print("PASS shared blocked leaders modal, adaptive height, literal search, ten-to-nine transition and empty state")
+    rightClick()
+    assert(popup.manageItem.meta.text=="")
+    GetCursorPosition=oldCursor
+    team.leader="大橘 暴风城"
+    confirm:OnClick()
+    animate(.25)
+    assert(not next(R.db.blockedLeaders))
+    owner:OnMouseDown("RightButton")
+    team.leader="大橘 黑石山"
+    owner:OnClick("RightButton")
+    assert(not confirm.parent:IsShown())
+    rightClick()
+    confirm:OnClick()
+    assert(RallyCallDB.blockedLeaders[team.leader] and not owner.row and summary.text=="总共 0 条")
+    local other=row(team.key,team.n,5,1)
+    other.created,other.roles,other.class,other.leader=team.created,team.roles,team.class,"大橘 暴风城"
+    assert(not R.patchRows({other},{team}) and not R.patchRows({team},{other}))
+    other.key="other"
+    local again=row("relisted",3,5,2)
+    again.leader=team.leader
+    local visible,stats=R.visible({team,other,again},nil,"latest",nil,true)
+    assert(#visible==1 and visible[1]==other and stats.total==1)
+    again.delisted=true
+    assert(#R.visible({again},nil,"latest",nil,true)==0)
+    assert(R.visible({},again,"latest",nil,true)[1]==again)
+    again.own=true
+    assert(R.visible({again},nil,"latest",nil,true)[1]==again)
+    local solo=row("solo",1,5,1)
+    solo.leader,solo.roles,solo.class=team.leader,{},"MAGE"
+    assert(R.players({solo},nil,{}, {})[1]==solo)
+    local undo=findWidget(function(w) return w.caption and w.caption.text=="已屏蔽 大橘 黑石山 · 撤销" end)
+    assert(undo:IsShown())
+    undo:OnClick()
+    assert(not next(R.db.blockedLeaders) and owner.row==team and not undo:IsShown() and #requests==before)
+    local function blockAs(name)
+        team.leader=name
+        rightClick()
+        confirm:OnClick()
+        local timer=timers[#timers]
+        assert(timer.at==now+8 and undo:IsShown())
+        return timer
+    end
+    local longName=string.rep("风",12).." "..string.rep("月",12)
+    blockAs(longName)
+    assert(undo.caption.text:find("… · 撤销",1,true))
+    assert(undo.caption:GetUnboundedStringWidth()<=undo.caption.w and undo.nameKey==longName)
+    assert(hasText("当前活动的队伍均已被屏蔽") and hasText("点击底栏「屏蔽名单」"))
+    undo:OnClick()
+    assert(not next(R.db.blockedLeaders) and owner.row==team)
+    local firstTimer=blockAs("首次 队长")
+    R.db.blockedLeaders[team.leader]=nil
+    R.draw()
+    local secondTimer=blockAs("再次 队长")
+    firstTimer.fn()
+    assert(undo:IsShown() and undo.nameKey==team.leader)
+    secondTimer.fn()
+    assert(not undo:IsShown() and summary:IsShown())
+    R.db.blockedLeaders[team.leader]=nil
+    team.leader=original
+    R.draw()
+    print("PASS full leader identity, stale clicks, relisting, leader changes, pinned and solo exceptions, undo")
 end
 local edge=0
 for _,cell in ipairs({owner.activity,owner.number,owner.leader,owner.composition,owner.note,action}) do

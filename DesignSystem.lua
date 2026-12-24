@@ -74,6 +74,8 @@ DS.color = {
 
     warning       = parseColor("d8a062", 1.00),
     danger        = parseColor("d1776e", 1.00),
+    dangerBright  = parseColor("e4958d", 1.00),
+    dangerSoft    = parseColor("d1776e", 0.12),
 
     -- Row states
     rowDelisted = parseColor("161616", 1),
@@ -180,6 +182,13 @@ function DS.classHex(classFilename)
     local c = classFilename and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFilename]
     if c and c.colorStr then return c.colorStr:sub(-6) end
     return DS.hex("textPrimary")
+end
+
+function DS.classRGB(classFilename)
+    local hex = DS.classHex(classFilename)
+    return tonumber(hex:sub(1, 2), 16) / 255,
+        tonumber(hex:sub(3, 4), 16) / 255,
+        tonumber(hex:sub(5, 6), 16) / 255
 end
 
 function DS.setFill(tex, token)
@@ -536,6 +545,13 @@ function DS.createIcon(parent, kind, opts)
         end
         local d = r / math.sqrt(2)
         addLineSegment(holder, lines, layer, 1.2, -d, -d, d, d)
+    elseif kind == "list" then
+        local t = opts.thickness or 1.3
+        local ys = { s * 0.30, 0, -s * 0.30 }
+        for _, y in ipairs(ys) do
+            addLineSegment(holder, lines, layer, t, -s * 0.38, y, -s * 0.24, y)
+            addLineSegment(holder, lines, layer, t, -s * 0.08, y, s * 0.38, y)
+        end
     elseif kind == "pin" then
         local r, cy = s * .32, s * .13
         local x, y = 0, -s * .45
@@ -671,6 +687,18 @@ local BUTTON_STYLES = {
         activeHover = { bg = "accentSoft",  border = "transparent", text = "textPrimary" },
         disabled    = { bg = "transparent", border = "transparent", text = "textFaint" },
     },
+    menuItemDanger = {
+        default  = { bg = "transparent", border = "transparent", text = "danger",       icon = "danger" },
+        hover    = { bg = "dangerSoft",  border = "transparent", text = "dangerBright", icon = "dangerBright" },
+        disabled = { bg = "transparent", border = "transparent", text = "textFaint",    icon = "textFaint" },
+    },
+    footerEntry = {
+        default     = { bg = "transparent",     border = "transparent",        text = "textMuted",    icon = "textMuted" },
+        hover       = { bg = "bgControl",       border = "borderControlHover", text = "textPrimary",  icon = "textPrimary" },
+        active      = { bg = "bgControlActive", border = "accentBorder",       text = "accentBright", icon = "accentBright" },
+        activeHover = { bg = "accentSoft",      border = "borderFocus",        text = "textPrimary",  icon = "textPrimary" },
+        disabled    = { bg = "transparent",     border = "transparent",        text = "textDisabled", icon = "textDisabled" },
+    },
 }
 
 function DS.createButton(parent, opts)
@@ -699,6 +727,8 @@ function DS.createButton(parent, opts)
 
     local padL = opts.padLeft or 0
     local padR = opts.padRight or 0
+    b._padL = padL
+    b._padR = padR
     b.caption = DS.createText(b, {
         x = padL,
         y = 0,
@@ -724,7 +754,12 @@ function DS.createButton(parent, opts)
     end
 
     local function layoutContent()
-        if not b.icon then return end
+        local w = b:GetWidth() or btnW
+        local leftPad, rightPad = b._padL, b._padR
+        if not b.icon then
+            b.caption:SetSize(math.max(1, w - leftPad - rightPad), btnH)
+            return
+        end
         if b._iconOnly then
             b.icon:ClearAllPoints()
             b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
@@ -734,36 +769,36 @@ function DS.createButton(parent, opts)
         if not b._iconShown then
             b.icon:Hide()
             b.caption:ClearAllPoints()
-            b.caption:SetPoint("TOPLEFT", b, "TOPLEFT", padL, 0)
-            b.caption:SetSize(math.max(1, btnW - padL - padR), btnH)
+            b.caption:SetPoint("TOPLEFT", b, "TOPLEFT", leftPad, 0)
+            b.caption:SetSize(math.max(1, w - leftPad - rightPad), btnH)
             b.caption:SetJustifyH(b._align)
             return
         end
         b.icon:Show()
         if b._align == "LEFT" then
-            local iconX = padL > 0 and padL or 8
+            local iconX = leftPad > 0 and leftPad or 8
             local textX = iconX + b._iconSize + b._iconGap
             b.icon:ClearAllPoints()
             b.icon:SetPoint("LEFT", b, "LEFT", iconX, 0)
             b.caption:ClearAllPoints()
             b.caption:SetPoint("LEFT", b, "LEFT", textX, 0)
-            b.caption:SetSize(math.max(1, btnW - textX - padR), btnH)
+            b.caption:SetSize(math.max(1, w - textX - rightPad), btnH)
             b.caption:SetJustifyH("LEFT")
         else
-            b.caption:SetWidth(btnW)
+            b.caption:SetWidth(w)
             local textW = b.caption:GetStringWidth() or 0
             if textW <= 0 then
                 textW = opts.fallbackTextW or 24
             end
-            textW = math.min(textW, math.max(1, btnW - b._iconSize - b._iconGap - 8))
+            textW = math.min(textW, math.max(1, w - b._iconSize - b._iconGap - 8))
             local totalW = b._iconSize + b._iconGap + textW
-            local startX = math.max(5, math.floor((btnW - totalW) / 2 + 0.5))
+            local startX = math.max(5, math.floor((w - totalW) / 2 + 0.5))
             local textX = startX + b._iconSize + b._iconGap
             b.icon:ClearAllPoints()
             b.icon:SetPoint("LEFT", b, "LEFT", startX, 0)
             b.caption:ClearAllPoints()
             b.caption:SetPoint("LEFT", b, "LEFT", textX, 0)
-            b.caption:SetSize(math.max(1, btnW - textX - 4), btnH)
+            b.caption:SetSize(math.max(1, w - textX - 4), btnH)
             b.caption:SetJustifyH("LEFT")
         end
     end
@@ -823,6 +858,13 @@ function DS.createButton(parent, opts)
 
     function b:SetLabel(text)
         self.caption:SetText(text or "")
+        -- Text-only controls may reserve space for a separate level label.
+        if self.icon then layoutContent() end
+    end
+
+    function b:SetButtonWidth(width, rightPad)
+        if rightPad ~= nil then self._padR = rightPad end
+        self:SetWidth(width)
         layoutContent()
     end
 
@@ -1429,44 +1471,451 @@ function DS.createPopover(parent, opts)
     return pop
 end
 
+-- Compact elevated context menu (dynamic sizing, edge-flipping, menu motion, ESC close)
+function DS.createContextMenu(parent, opts)
+    opts = opts or {}
+    local minW = opts.minW or 176
+    local maxW = opts.maxW or 264
+    local padX = opts.padX or 12
+    local padTop = opts.padTop or 8
+    local padBottom = opts.padBottom or 4
+    local rowH = opts.rowH or 28
+    local edge = opts.edge or 6
+
+    local menu = DS.createSurface(parent, {
+        w = minW,
+        h = 40,
+        bg = "bgDropdown",
+        border = "borderDropdown",
+    })
+    DS.raiseOverlay(menu)
+    menu:SetClampedToScreen(true)
+    menu:EnableMouse(true)
+    menu:EnableMouseWheel(true)
+    menu:Hide()
+
+    local topAccent = menu:CreateTexture(nil, "ARTWORK")
+    topAccent:SetPoint("TOPLEFT", 1, -1)
+    topAccent:SetPoint("TOPRIGHT", -1, -1)
+    topAccent:SetHeight(1)
+    DS.setFill(topAccent, "accentBorder")
+
+    menu.title = DS.createText(menu, {
+        x = padX,
+        y = padTop,
+        w = minW - 2 * padX,
+        h = 18,
+        style = "body",
+        color = "textPrimary",
+        align = "LEFT",
+        valign = "TOP",
+        wrap = true,
+        maxLines = 2,
+        spacing = 2,
+    })
+    if menu.title.SetNonSpaceWrap then menu.title:SetNonSpaceWrap(true) end
+
+    local divider = DS.addDivider(menu, "HORIZONTAL", {
+        insetLeft = 8,
+        insetRight = 8,
+        color = "borderSubtle",
+    })
+
+    local items = {}
+    menu.items = items
+
+    function menu:AddItem(spec)
+        local btn
+        btn = DS.createButton(menu, {
+            x = 1,
+            y = 0,
+            w = minW - 2,
+            h = rowH,
+            variant = spec.variant or "menuItem",
+            textStyle = "control",
+            align = "LEFT",
+            padLeft = padX - 1,
+            padRight = spec.hasMeta and 38 or (padX - 1),
+            icon = spec.icon,
+            iconSize = spec.iconSize or 12,
+            iconGap = spec.iconGap or 7,
+            label = spec.label or "",
+            onClick = spec.onClick,
+        })
+        if spec.hasMeta then
+            btn.meta = DS.createText(btn, {
+                w = 34,
+                h = rowH,
+                style = "caption",
+                align = "RIGHT",
+                color = "textMuted",
+            })
+            btn.meta:SetPoint("RIGHT", btn, "RIGHT", -(padX - 1), 0)
+            local baseApply = btn.ApplyStyle
+            function btn:ApplyStyle()
+                baseApply(self)
+                DS.setTextColor(self.meta, (self._hovered and self._enabled and not self._suppressHover)
+                    and "textSecondary" or "textMuted")
+            end
+            btn:ApplyStyle()
+        end
+        btn:Show()
+        items[#items + 1] = btn
+        return btn
+    end
+
+    local function measureWidth(fs)
+        return (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+    end
+
+    local function onKey(self, key)
+        if InCombatLockdown() then return end
+        self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+        if key == "ESCAPE" then self:Hide() end
+    end
+
+    menu:SetScript("OnHide", function(self)
+        DS.fade(self, 1)
+        self:SetScript("OnKeyDown", nil)
+        for _, item in ipairs(items) do
+            if item._hovered then
+                item._hovered = false
+                item:ApplyStyle()
+            elseif item.meta then
+                DS.setTextColor(item.meta, "textMuted")
+            end
+        end
+        if self._onHide then self._onHide(self) end
+    end)
+
+    function menu:Open(spec)
+        spec = spec or {}
+        self.title:SetWidth(0)
+        self.title:SetHeight(0)
+        self.title:SetText(spec.title or "")
+        if spec.titleRGB then
+            self.title:SetTextColor(spec.titleRGB[1], spec.titleRGB[2], spec.titleRGB[3])
+        else
+            DS.setTextColor(self.title, spec.titleColor or "accentBright")
+        end
+
+        local neededW = math.ceil(measureWidth(self.title)) + 2 * padX + 2
+        for _, item in ipairs(items) do
+            if item:IsShown() ~= false then
+                local labelW = math.ceil(measureWidth(item.caption))
+                local textX = (padX - 1) + (item.icon and (item._iconSize + item._iconGap) or 0)
+                local metaText = item.meta and item.meta:GetText()
+                local metaW = metaText and metaText ~= "" and math.ceil(measureWidth(item.meta)) or 0
+                local rightPad = metaW > 0 and (metaW + padX + 8) or (padX - 1)
+                item._nextPadR = rightPad
+                neededW = math.max(neededW, 2 + textX + labelW + rightPad + 4)
+            end
+        end
+
+        local w = math.max(minW, math.min(maxW, math.ceil(neededW)))
+        local contentW = w - 2 * padX
+        self.title:ClearAllPoints()
+        self.title:SetPoint("TOPLEFT", self, "TOPLEFT", padX, -padTop)
+        self.title:SetWidth(contentW)
+        self.title:SetHeight(0)
+        local titleH = math.max(18, math.min(38, math.ceil(self.title:GetStringHeight() or 0)))
+        self.title:SetHeight(titleH)
+
+        local divY = padTop + titleH + 6
+        divider:ClearAllPoints()
+        divider:SetPoint("TOPLEFT", self, "TOPLEFT", 8, -divY)
+        divider:SetPoint("TOPRIGHT", self, "TOPRIGHT", -8, -divY)
+
+        local y = divY + 1 + 4
+        for _, item in ipairs(items) do
+            if item:IsShown() ~= false then
+                item:ClearAllPoints()
+                item:SetPoint("TOPLEFT", self, "TOPLEFT", 1, -y)
+                item:SetButtonWidth(w - 2, item._nextPadR)
+                y = y + rowH
+            end
+        end
+
+        local h = y + padBottom
+        self:SetSize(w, h)
+
+        local parentW = parent:GetWidth() or 940
+        local parentH = parent:GetHeight() or 560
+        local x, anchorY = spec.fallbackX or edge, spec.fallbackY or edge
+        local usedCursor = false
+        if spec.atCursor ~= false and GetCursorPosition then
+            local scale = parent:GetEffectiveScale()
+            local left, top = parent:GetLeft(), parent:GetTop()
+            if scale and scale > 0 and left and top then
+                local cx, cy = GetCursorPosition()
+                if cx and cy then
+                    local lx = cx / scale - left
+                    local ly = top - cy / scale
+                    if lx >= 0 and lx <= parentW and ly >= 0 and ly <= parentH then
+                        x, anchorY = lx, ly
+                        usedCursor = true
+                    end
+                end
+            end
+        end
+
+        local gap = usedCursor and 2 or 0
+        local posX = x + gap
+        if posX + w > parentW - edge then
+            posX = x - w - gap
+        end
+        posX = math.max(edge, math.min(parentW - edge - w, math.floor(posX + 0.5)))
+
+        local flippedUp = false
+        local posY = anchorY + gap
+        if posY + h > parentH - edge then
+            posY = anchorY - h - gap
+            flippedUp = true
+        end
+        posY = math.max(edge, math.min(parentH - edge - h, math.floor(posY + 0.5)))
+
+        local slide = flippedUp and -4 or 4
+        self:ClearAllPoints()
+        self:SetPoint("TOPLEFT", parent, "TOPLEFT", posX, -posY)
+        self:Show()
+        if not InCombatLockdown() then
+            self:SetPropagateKeyboardInput(true)
+            self:SetScript("OnKeyDown", onKey)
+        else
+            self:SetScript("OnKeyDown", nil)
+        end
+        DS.appear(self, "menu", function(rem)
+            self:ClearAllPoints()
+            self:SetPoint("TOPLEFT", parent, "TOPLEFT", posX, -posY + slide * rem)
+        end)
+    end
+
+    return menu
+end
+
+-- Compact search input with icon, placeholder, inline clear button and focus framing
+function DS.createSearchBox(parent, opts)
+    opts = opts or {}
+    local w = opts.w or 238
+    local h = opts.h or 26
+    local box = DS.createSurface(parent, {
+        x = opts.x,
+        y = opts.y,
+        w = w,
+        h = h,
+        bg = "bgInput",
+        border = "borderControl",
+    })
+    box:EnableMouse(true)
+    box._focused = false
+    box._hovered = false
+    box._clearHover = false
+    box._suppress = false
+
+    local searchIcon = DS.createIcon(box, "search", {
+        size = 11,
+        color = "textFaint",
+        point = "LEFT",
+        relTo = box,
+        relPoint = "LEFT",
+        ox = 8,
+    })
+
+    local edit = CreateFrame("EditBox", nil, box)
+    edit:SetPoint("TOPLEFT", box, "TOPLEFT", 26, 0)
+    edit:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -24, 0)
+    edit:SetSize(math.max(1, w - 50), h)
+    edit:SetAutoFocus(false)
+    edit:SetMaxLetters(opts.maxLetters or 64)
+    edit:SetFont(FONT_PATH, opts.fontSize or DS.type.control.size, "")
+    DS.setTextColor(edit, "textPrimary")
+
+    local placeholder = DS.createText(box, {
+        x = 26,
+        y = 0,
+        w = math.max(1, w - 50),
+        h = h,
+        style = "control",
+        size = opts.fontSize,
+        color = "textFaint",
+        align = "LEFT",
+        text = opts.placeholder or "",
+    })
+
+    local clearBtn
+    local function syncVisual()
+        if box._focused then
+            box.border:SetColor("borderFocus")
+            searchIcon:SetColor("accent")
+        elseif box._hovered or box._clearHover then
+            box.border:SetColor("borderControlHover")
+            searchIcon:SetColor("textMuted")
+        else
+            box.border:SetColor("borderControl")
+            searchIcon:SetColor("textFaint")
+        end
+    end
+
+    clearBtn = DS.createButton(box, {
+        w = 18,
+        h = 18,
+        variant = "ghost",
+        icon = "close",
+        iconSize = 9,
+        iconOnly = true,
+        onEnter = function() box._clearHover = true; syncVisual() end,
+        onLeave = function() box._clearHover = false; syncVisual() end,
+        onClick = function()
+            box._clearHover = false
+            box:SetValue("")
+            if edit.SetFocus then edit:SetFocus() end
+            syncVisual()
+        end,
+    })
+    clearBtn:ClearAllPoints()
+    clearBtn:SetPoint("RIGHT", box, "RIGHT", -4, 0)
+    clearBtn:SetFrameLevel(edit:GetFrameLevel() + 2)
+    clearBtn:Hide()
+
+    local function syncEmpty()
+        local text = edit:GetText() or ""
+        local hasText = text ~= ""
+        placeholder:SetShown(not hasText)
+        clearBtn:SetShown(hasText)
+        if not hasText and box._clearHover then
+            box._clearHover = false
+            syncVisual()
+        end
+    end
+
+    box:SetScript("OnEnter", function() box._hovered = true; syncVisual() end)
+    box:SetScript("OnLeave", function() box._hovered = false; syncVisual() end)
+    box:SetScript("OnMouseDown", function()
+        if edit.SetFocus then edit:SetFocus() end
+    end)
+
+    edit:SetScript("OnEnter", function() box._hovered = true; syncVisual() end)
+    edit:SetScript("OnLeave", function() box._hovered = false; syncVisual() end)
+    edit:SetScript("OnEditFocusGained", function()
+        box._focused = true
+        syncVisual()
+    end)
+    edit:SetScript("OnEditFocusLost", function()
+        box._focused = false
+        syncVisual()
+    end)
+    edit:SetScript("OnTextChanged", function(self)
+        syncEmpty()
+        if not box._suppress and opts.onChange then
+            opts.onChange(self:GetText() or "")
+        end
+    end)
+    edit:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+        if opts.onEscape then opts.onEscape(self) end
+    end)
+    edit:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+    end)
+    box:SetScript("OnHide", function()
+        box._focused = false
+        box._hovered = false
+        box._clearHover = false
+        edit:ClearFocus()
+        syncVisual()
+    end)
+
+    function box:GetValue()
+        return edit:GetText() or ""
+    end
+
+    function box:SetValue(text, silent)
+        local value = text or ""
+        if (edit:GetText() or "") == value then
+            syncEmpty()
+            return
+        end
+        box._suppress = silent == true
+        edit:SetText(value)
+        box._suppress = false
+        syncEmpty()
+    end
+
+    function box:ClearFocus()
+        edit:ClearFocus()
+        box._focused = false
+        syncVisual()
+    end
+
+    box.edit = edit
+    box.placeholder = placeholder
+    box.clearBtn = clearBtn
+    box.icon = searchIcon
+    syncEmpty()
+    syncVisual()
+    return box
+end
+
 -- Centered empty-state panel for zero-row views
 function DS.createEmptyState(parent, opts)
     local box = CreateFrame("Frame", nil, parent)
     box:SetPoint("TOPLEFT", opts.x or 0, -(opts.y or 0))
-    box:SetSize(opts.w or 400, opts.h or 300)
+    local boxW = opts.w or 400
+    local boxH = opts.h or 300
+    box:SetSize(boxW, boxH)
     box:Hide()
 
-    local centerY = math.floor((opts.h or 300) / 2) - 24
+    local padX = opts.padX or 40
+    local textW = math.max(80, boxW - 2 * padX)
     local accentRule = box:CreateTexture(nil, "ARTWORK")
-    accentRule:SetPoint("TOP", 0, -(centerY - 12))
     accentRule:SetSize(28, 2)
     DS.setFill(accentRule, "accentDim")
 
     local title = DS.createText(box, {
-        x = 40,
-        y = centerY,
-        w = (opts.w or 400) - 80,
+        w = textW,
         h = 22,
         style = "body",
         color = "textSecondary",
         align = "CENTER",
     })
 
+    local wrapSubtitle = opts.wrapSubtitle == true
     local subtitle = DS.createText(box, {
-        x = 40,
-        y = centerY + 24,
-        w = (opts.w or 400) - 80,
-        h = 20,
+        w = textW,
+        h = wrapSubtitle and 36 or 20,
         style = "caption",
         color = "textFaint",
         align = "CENTER",
+        valign = wrapSubtitle and "TOP" or "MIDDLE",
+        wrap = wrapSubtitle,
+        maxLines = wrapSubtitle and 2 or nil,
+        spacing = wrapSubtitle and 2 or nil,
     })
+    box.title = title
+    box.subtitle = subtitle
+
+    local function layout(h)
+        local centerY = math.floor(h / 2) - 24
+        accentRule:ClearAllPoints()
+        accentRule:SetPoint("TOP", 0, -(centerY - 12))
+        title:ClearAllPoints()
+        title:SetPoint("TOPLEFT", padX, -centerY)
+        subtitle:ClearAllPoints()
+        subtitle:SetPoint("TOPLEFT", padX, -(centerY + 24))
+    end
+
+    function box:SetBoxHeight(nextH)
+        boxH = nextH
+        self:SetHeight(nextH)
+        layout(nextH)
+    end
 
     function box:SetMessage(heading, detail)
         title:SetText(heading or "")
         subtitle:SetText(detail or "")
     end
 
+    layout(boxH)
     return box
 end
 

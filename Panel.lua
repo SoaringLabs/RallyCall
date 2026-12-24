@@ -39,6 +39,7 @@ local ROLES = {}
 local english
 
 local tip = DS.getTooltip()
+local blockMenu
 
 local detailRoles = { "TANK", "HEALER", "DAMAGER", "NONE" }
 local memberColumns = {
@@ -97,6 +98,7 @@ local function addRoster(row)
 end
 
 local function showRowTooltip(b)
+    if blockMenu and blockMenu:IsShown() then return end
     local row = b.row
     if not row then return end
     tip:Begin(b, { anchor = "RIGHT", minWidth = 268, maxWidth = 340 })
@@ -133,6 +135,9 @@ local function showRowTooltip(b)
     end
     if R.contacted(row) then
         tip:AddLine(players and R.L("WHISPER_SENT_TO_THIS_PLAYER") or R.L("LEADER_CONTACTED"), "success", { style = "caption" })
+    end
+    if not players and R.canBlockLeader(row) then
+        tip:AddLine(R.L("BLOCK_HINT"), "textMuted", {style="caption",padTop=4})
     end
     tip:Finish()
 end
@@ -291,7 +296,8 @@ local function rowWidget(parent,solo)
     })
 
     local function syncVisual()
-        local hovered = b._rowHover or b._btnHover
+        local menuTarget = blockMenu and blockMenu:IsShown() and blockMenu.widget == b and b.row and b.row.key == blockMenu.key
+        local hovered = b._rowHover or b._btnHover or menuTarget
         local alpha = b.row and maskAlpha(b.row) or 0
         DS.fade(b.mask, alpha, DS.motion.row)
         b.dimMark:SetAccent(alpha > 0 and "accentDim" or nil)
@@ -379,12 +385,19 @@ local function rowWidget(parent,solo)
     if solo then b.invite:SetFrameLevel(b.mask:GetFrameLevel()+1) end
     b.mask:EnableMouse(false)
     b.mask:SetAlpha(0)
+    if not solo then b:RegisterForClicks("LeftButtonUp","RightButtonUp") end
     b:SetScript("OnMouseDown", function(self, button)
-        self.pressedKey = button == "LeftButton" and self.row and not self.row.delisted and self.row.key
+        self.pressedKey = self.row and not self.row.delisted and self.row.key
+        self.pressedLeader = button=="RightButton" and self.row and self.row.leader
     end)
     b:SetScript("OnClick", function(self, button)
-        local key = self.pressedKey
-        self.pressedKey = nil
+        local key,leader = self.pressedKey,self.pressedLeader
+        self.pressedKey,self.pressedLeader = nil,nil
+        if button=="RightButton" and not solo and R.canBlockLeader(self.row)
+            and self.row.key==key and self.row.leader==leader then
+            R.confirmBlock(self)
+            return
+        end
         if button ~= "LeftButton" or not key or not self.row or self.row.delisted or self.row.key ~= key then return end
         R.remember(dimmed,key,not dimmed[key] or nil)
         syncVisual()
@@ -400,7 +413,7 @@ local function rowWidget(parent,solo)
         if not b._btnHover then tip:HideFor(b) end
     end)
     b:SetScript("OnHide", function()
-        b.pressedKey = nil
+        b.pressedKey, b.pressedLeader = nil, nil
         b._rowHover = false
         b._btnHover = false
         tip:HideFor(b)
@@ -423,7 +436,7 @@ end
 
 local function paint(b, row, showTeam, descriptionX)
     if row and (not b.row or b.row.key ~= row.key) then
-        b.pressedKey=nil
+        b.pressedKey, b.pressedLeader = nil, nil
         DS.fade(b.mask, maskAlpha(row))
     end
     if b.row~=row then
@@ -431,6 +444,10 @@ local function paint(b, row, showTeam, descriptionX)
         if b.invite then b.invite.target=nil end
     end
     b.row = row
+    if blockMenu and blockMenu:IsShown() and blockMenu.widget == b
+        and (not row or row.key ~= blockMenu.key or row.leader ~= blockMenu.nameKey) then
+        blockMenu:Hide()
+    end
     if not row then
         tip:HideFor(b)
         b:Hide()
@@ -1008,7 +1025,73 @@ local playerHeaders={
 }
 
 -- Listing Viewport & Empty State
-local bindViewport
+local bindViewport,undoBlock,openBlockedLeaders,closeBlockedLeaders,blockedModal,blockedEntry
+local function measureWidth(fs)
+    return (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+end
+local function utf8Ends(text)
+    local ends = {}
+    local i, len = 1, #text
+    while i <= len do
+        local b = text:byte(i)
+        local step = b >= 240 and 4 or b >= 224 and 3 or b >= 192 and 2 or 1
+        i = math.min(len + 1, i + step)
+        ends[#ends + 1] = i - 1
+    end
+    return ends
+end
+local undoMaxW = 314
+local function layoutUndoBlock()
+    if not undoBlock or not undoBlock.nameKey then return end
+    local maxW = undoBlock._maxW or undoMaxW
+    local minW = math.min(120, maxW)
+    local padW = 22
+    local name = undoBlock.nameKey
+    local full = R.L("UNDO_BLOCK"):format(name)
+    undoBlock:SetLabel(full)
+    local fullW = math.ceil(measureWidth(undoBlock.caption))
+    if fullW + padW <= maxW then
+        undoBlock:SetButtonWidth(math.min(maxW, math.max(minW, fullW + padW)))
+        return
+    end
+    local ends = utf8Ends(name)
+    local lo, hi, bestText, bestW = 1, #ends - 1, nil, nil
+    while lo <= hi do
+        local mid = math.floor((lo + hi) / 2)
+        local prefix = name:sub(1, ends[mid]):gsub("%s+$", "")
+        if prefix == "" then
+            lo = mid + 1
+        else
+            local candidate = R.L("UNDO_BLOCK"):format(prefix .. "…")
+            undoBlock:SetLabel(candidate)
+            local w = math.ceil(measureWidth(undoBlock.caption))
+            if w + padW <= maxW then
+                bestText, bestW = candidate, w
+                lo = mid + 1
+            else
+                hi = mid - 1
+            end
+        end
+    end
+    if bestText then
+        undoBlock:SetLabel(bestText)
+        undoBlock:SetButtonWidth(math.min(maxW, math.max(minW, bestW + padW)))
+        return
+    end
+    local short = R.L("UNDO_BLOCK_SHORT")
+    undoBlock:SetLabel(short)
+    local shortW = math.ceil(measureWidth(undoBlock.caption))
+    undoBlock:SetButtonWidth(math.min(maxW, math.max(minW, shortW + padW)))
+end
+local function blockedCount()
+    local count = 0
+    if R.db and R.db.blockedLeaders then
+        for name, blocked in pairs(R.db.blockedLeaders) do
+            if blocked == true and type(name) == "string" then count = count + 1 end
+        end
+    end
+    return count
+end
 local listScroll = DS.createScrollArea(body, {
     x = 0,
     y = LIST_Y,
@@ -1075,25 +1158,117 @@ local footerRight = DS.createText(footerBar, {
     size = 11,
     color = "textFaint",
     align = "RIGHT",
+    text = footerSort[R.sortMode] or R.L("SORT_LATEST"),
 })
+local countInset = 8
+local blockedDivider = DS.addDivider(footerBar, "VERTICAL", {insetTop=10,insetBottom=10,color="borderControl"})
+blockedEntry = DS.createButton(footerBar, {
+    y = 5,
+    w = 110,
+    h = 22,
+    variant = "footerEntry",
+    textStyle = "caption",
+    fontSize = 11,
+    align = "LEFT",
+    padLeft = 8,
+    padRight = 8,
+    icon = "delisted",
+    iconSize = 12,
+    iconGap = 5,
+    label = R.L("BLOCKED_FOOTER"),
+    onEnter = function(self)
+        if blockedModal and blockedModal:IsOpen() then return end
+        tip:Begin(self, { anchor = "LEFT", minWidth = 176 })
+        tip:AddTitle(R.L("MANAGE_BLOCKED_LEADERS"), "accentBright")
+        tip:AddLine(R.L("BLOCKED_MODAL_HINT"), "textSecondary", { style = "caption", padTop = 2 })
+        tip:Finish()
+    end,
+    onLeave = function(self) tip:HideFor(self) end,
+    onClick = function(self)
+        tip:HideFor(self)
+        if blockedModal and blockedModal:IsOpen() then
+            closeBlockedLeaders()
+        else
+            openBlockedLeaders()
+        end
+    end,
+})
+blockedEntry.countLabel = DS.createText(blockedEntry, {
+    w = 28,
+    h = 22,
+    style = "caption",
+    size = 11,
+    color = "textFaint",
+    align = "RIGHT",
+    text = "(0)",
+})
+blockedEntry.countLabel:SetPoint("RIGHT", blockedEntry, "RIGHT", -countInset, 0)
+blockedEntry._count = 0
+local baseBlockedEntryStyle = blockedEntry.ApplyStyle
+function blockedEntry:ApplyStyle()
+    baseBlockedEntryStyle(self)
+    local color = self._state == "active" and "accentBright"
+        or (self._count and self._count > 0) and "accent"
+        or self._hovered and "textMuted" or "textFaint"
+    DS.setTextColor(self.countLabel, color)
+end
+blockedEntry:ApplyStyle()
+R.blockedEntry = blockedEntry
 
-local function layoutFooter()
-    local right = BODY_W - 14
-    if versionLabel then
-        local width = math.min(160, math.ceil(versionLabel:GetUnboundedStringWidth()) + 2)
-        versionLabel:SetSize(width, FOOTER_H)
-        versionLabel:SetPoint("TOPLEFT", right-width, 0)
-        local dividerX = right - width - DS.space.lg
-        versionDivider:ClearAllPoints()
-        versionDivider:SetPoint("TOPLEFT", dividerX, -10)
-        versionDivider:SetPoint("BOTTOMLEFT", dividerX, 10)
-        right = dividerX - DS.space.lg
+local lastFooterSort, lastFooterCount
+local function layoutFooter(force)
+    local count = blockedCount()
+    local sortText = footerRight:GetText() or ""
+    if not force and sortText == lastFooterSort and count == lastFooterCount then return end
+    lastFooterSort, lastFooterCount = sortText, count
+
+    -- Measure from the text edges. The extra width on a right-aligned
+    -- FontString and the button hit area's padding are not visible gaps.
+    local function placeLabel(label, divider, right, maxWidth)
+        local textW = math.min(maxWidth, math.ceil(measureWidth(label)))
+        local width = textW + 2
+        label:ClearAllPoints()
+        label:SetSize(width, FOOTER_H)
+        label:SetPoint("TOPLEFT", right - width, 0)
+        local dividerX = right - textW - DS.space.lg - divider:GetWidth()
+        divider:ClearAllPoints()
+        divider:SetPoint("TOPLEFT", dividerX, -10)
+        divider:SetPoint("BOTTOMLEFT", dividerX, 10)
+        return dividerX - DS.space.lg
     end
-    local sortX = right - 90
-    footerRight:SetPoint("TOPLEFT", sortX, 0)
-    local badgeWidth = sortX - 334 - 10
+    local right = BODY_W - 14
+    if versionLabel then right = placeLabel(versionLabel, versionDivider, right, 158) end
+    local entryRight = placeLabel(footerRight, blockedDivider, right, 114) + countInset
+
+    blockedEntry._count = count
+    blockedEntry.countLabel:SetText("(" .. count .. ")")
+    local labelW = math.ceil(measureWidth(blockedEntry.caption))
+    local countW = math.ceil(measureWidth(blockedEntry.countLabel)) + 2
+    local entryW = 8 + blockedEntry._iconSize + blockedEntry._iconGap + labelW + 4 + countW + countInset
+    local entryX = entryRight - entryW
+    blockedEntry:ClearAllPoints()
+    blockedEntry:SetPoint("TOPLEFT", entryX, -5)
+    blockedEntry.countLabel:SetWidth(countW)
+    blockedEntry:SetButtonWidth(entryW, countW + countInset + 4)
+    blockedEntry:ApplyStyle()
+
+    local badgeX = 334
+    if entryX - 10 - badgeX < 180 then
+        badgeX = math.max(220, entryX - 10 - 180)
+    end
+    footerLeft:SetWidth(math.max(100, badgeX - 14 - 10))
+    undoMaxW = math.max(120, badgeX - 12 - 8)
+    if undoBlock then
+        undoBlock._maxW = undoMaxW
+        if undoBlock:IsShown() then
+            layoutUndoBlock()
+        end
+    end
+    local badgeWidth = math.max(0, entryX - badgeX - 10)
+    statusBadge:ClearAllPoints()
+    statusBadge:SetPoint("TOPLEFT", badgeX, -4)
     statusBadge:SetWidth(badgeWidth)
-    statusBadge.label:SetWidth(badgeWidth - 24)
+    statusBadge.label:SetWidth(math.max(0, badgeWidth - 24))
 end
 
 -- Created only on the first empty visit. Other empty states keep their own actions.
@@ -1166,7 +1341,7 @@ local clearEmpty = DS.createButton(emptyState, {
     x=math.floor((LIST_W-134)/2), y=math.floor(LIST_H/2)+32, w=134,
     label=R.L("CLEAR_ROLE_FILTERS"), onClick=clearFilters,
 })
-local filteredOut = false
+local filteredOut, allBlocked = false, false
 local function updateEmptyState(count)
     local loading = R.manualLoading == true
     loadingIcon:SetShown(loading)
@@ -1201,6 +1376,11 @@ local function updateEmptyState(count)
         emptyState:Hide()
         return
     end
+    if allBlocked then
+        emptyState:SetMessage(R.L("ALL_GROUPS_BLOCKED"), R.L("ALL_GROUPS_BLOCKED_HINT"))
+        emptyState:Show()
+        return
+    end
     if R.searchStart and not R.updated then
         emptyState:SetMessage(players and R.L("FINDING_PLAYERS") or R.L("FINDING_GROUPS"), R.selected.name)
     elseif not R.updated then
@@ -1222,6 +1402,7 @@ end
 local poolSize=LIST_H/ROW_H+2
 local teamColumn,noteX
 bindViewport=function(y,force)
+    if blockMenu and blockMenu:IsShown() and (force or blockMenu.scroll~=y) then blockMenu:Hide() end
     local widgets=players and playerWidgets or groupWidgets
     local first=math.max(1,math.floor(y/ROW_H))
     local last=math.min(#display,first+poolSize-1)
@@ -1253,7 +1434,7 @@ function R.repaint(key)
     end
 end
 
--- A note/leader update leaves the order, tabs and filter counts intact.
+-- A leader change may hide or restore a group even when its party ID is unchanged.
 -- Fall back to the normal model path whenever any of those may change.
 function R.patchRows(rows,old)
     if #rows~=#old then return false end
@@ -1263,9 +1444,13 @@ function R.patchRows(rows,old)
         if r.delisted then return false end
         if r~=prev then
             if r.key~=prev.key or r.own or prev.own or prev.delisted
+                or R.blocked(r)~=R.blocked(prev)
                 or r.n~=prev.n or r.created~=prev.created or r.class~=prev.class
                 or r.roles.TANK~=prev.roles.TANK or r.roles.HEALER~=prev.roles.HEALER
                 or r.roles.DAMAGER~=prev.roles.DAMAGER then return false end
+            if blockMenu and blockMenu:IsShown() and blockMenu.key==r.key and blockMenu.nameKey~=r.leader then
+                blockMenu:Hide()
+            end
             replacements[prev]=r
         end
     end
@@ -1324,6 +1509,7 @@ local function draw(reset)
     listScroll:ScrollTo(y)
     bindViewport(listScroll:GetScroll(),true)
     filteredOut = applied and stats.total > 0 and stats.matched == 0
+    allBlocked = not players and stats.total == 0 and (stats.blocked or 0) > 0
     updateEmptyState(#display)
 
     layoutSelector()
@@ -1351,8 +1537,102 @@ local function draw(reset)
     end
     footerLeft:SetText(R.manualLoading and "" or R.selected and summary or R.L("UNSELECTED_ACTIVITY"))
     footerRight:SetText(players and R.L("SORT_LATEST") or footerSort[R.sortMode])
+    layoutFooter()
 end
 R.draw = draw
+
+local function unblock(name)
+    if not name then return end
+    R.db.blockedLeaders[name] = nil
+    if undoBlock and undoBlock.nameKey == name then undoBlock:Hide() end
+    draw()
+    if blockedModal and blockedModal:IsOpen() then
+        blockedModal:Refresh(true)
+    end
+end
+
+function R.confirmBlock(widget)
+    R.dismiss()
+    if not blockMenu then
+        blockMenu = DS.createContextMenu(body, {
+            minW = english and 204 or 176,
+            maxW = 276,
+            rowH = 28,
+        })
+        blockMenu._onHide = function(self)
+            local prev = self.widget
+            self.widget, self.key, self.nameKey = nil, nil, nil
+            if prev and prev.syncVisual then prev.syncVisual() end
+        end
+        blockMenu.blockItem = blockMenu:AddItem({
+            variant = "menuItemDanger",
+            icon = "delisted",
+            label = R.L("BLOCK_LEADER"),
+            onClick = function()
+                local targetWidget = blockMenu.widget
+                local row = targetWidget and targetWidget.row
+                local key, name = blockMenu.key, blockMenu.nameKey
+                blockMenu:Hide()
+                if not R.canBlockLeader(row) or row.key ~= key or row.leader ~= name then return end
+                R.db.blockedLeaders[name] = true
+                draw()
+                undoBlock.nameKey = name
+                layoutUndoBlock()
+                undoBlock:Show()
+                DS.appear(undoBlock, "control")
+                local stamp = {}
+                undoBlock.stamp = stamp
+                C_Timer.After(8, function() if undoBlock.stamp == stamp then undoBlock:Hide() end end)
+            end,
+        })
+        blockMenu.manageItem = blockMenu:AddItem({
+            variant = "menuItem",
+            icon = "list",
+            label = R.L("MANAGE_BLOCKED_LEADERS"),
+            hasMeta = true,
+            onClick = function()
+                blockMenu:Hide()
+                openBlockedLeaders()
+            end,
+        })
+        undoBlock = DS.createButton(footerBar, {
+            x = 12,
+            y = 4,
+            w = 314,
+            h = DS.size.controlSm,
+            variant = "ghost",
+            state = "active",
+            textStyle = "caption",
+            align = "LEFT",
+            padLeft = 10,
+            padRight = 10,
+            accentBar = true,
+            accentInset = 3,
+            onClick = function(self) unblock(self.nameKey) end,
+        })
+        undoBlock._maxW = undoMaxW
+        undoBlock:SetScript("OnShow", function() footerLeft:Hide() end)
+        undoBlock:HookScript("OnHide", function()
+            undoBlock.nameKey = nil
+            DS.fade(undoBlock, 1)
+            footerLeft:Show()
+        end)
+        undoBlock:Hide()
+    end
+    local count = blockedCount()
+    blockMenu.manageItem.meta:SetText(count > 0 and tostring(count) or "")
+    blockMenu.widget, blockMenu.key, blockMenu.nameKey = widget, widget.row.key, widget.row.leader
+    blockMenu.scroll = listScroll:GetScroll()
+    local r, g, b = DS.classRGB(widget.row.class)
+    blockMenu:Open({
+        title = widget.row.leader,
+        titleRGB = widget.row.class and { r, g, b } or nil,
+        titleColor = "accentBright",
+        fallbackX = leaderX,
+        fallbackY = LIST_Y + (widget.index - 1) * ROW_H - blockMenu.scroll + math.floor(ROW_H / 2),
+    })
+    if widget.syncVisual then widget.syncVisual() end
+end
 
 local function containsLocalized(msg, keys)
     for _, key in ipairs(keys) do
@@ -1762,6 +2042,7 @@ end
 
 function R.releaseList()
     display,dimmed,catalog,catalogAt={},{},nil,nil
+    filteredOut,allBlocked=false,false
     for _,pool in ipairs({groupWidgets,playerWidgets}) do
         for _,b in ipairs(pool) do if b.row then paint(b,nil) end end
     end
@@ -1855,12 +2136,580 @@ function R.layoutPanel(force)
     local percent = math.max(1, math.min(requested,limit))
     frame:SetScale(percent/100)
     positionPanel()
-    layoutFooter()
+    layoutFooter(true)
     layoutSelector(true)
+    if blockedModal and blockedModal:IsOpen() then
+        blockedModal:Refresh(true)
+    end
     if scaleTitle then
         scaleTitle:SetText(percent<requested and (R.L("WINDOW_SCALE_ACTUAL"):format(percent)) or R.L("WINDOW_SCALE"))
     end
 end
+
+local MODAL = {
+    w = 468,
+    innerW = 466,
+    headH = 38,
+    subbarH = 40,
+    colHeadH = 24,
+    rowH = 36,
+    maxRows = 8,
+    emptyH = 156,
+    footerH = 36,
+    searchAt = 10,
+    listW = 458,
+}
+
+local function buildBlockedModal()
+    local shade = DS.createSurface(body, {
+        x = 0,
+        y = TITLE_H,
+        w = BODY_W,
+        h = FOOTER_Y - TITLE_H,
+        bg = "bgShadow",
+    })
+    DS.raiseOverlay(shade)
+    shade:EnableMouse(true)
+    shade:EnableMouseWheel(true)
+    shade:Hide()
+
+    local dialog = DS.createSurface(shade, {
+        w = MODAL.w,
+        h = 232,
+        bg = "bgFrame",
+        border = "borderDropdown",
+        corners = true,
+    })
+    dialog:SetPoint("CENTER", shade, "CENTER", 0, 0)
+    dialog:EnableMouse(true)
+    dialog:EnableMouseWheel(true)
+
+    local topAccent = dialog:CreateTexture(nil, "ARTWORK")
+    topAccent:SetPoint("TOPLEFT", 1, -1)
+    topAccent:SetPoint("TOPRIGHT", -1, -1)
+    topAccent:SetHeight(1)
+    DS.setFill(topAccent, "accentBorder")
+
+    local headBar = DS.createSurface(dialog, {
+        x = 1,
+        y = 1,
+        w = MODAL.innerW,
+        h = MODAL.headH,
+        bg = "bgTitlebar",
+    })
+    DS.addDivider(headBar, "HORIZONTAL", { color = "borderSubtle" })
+    DS.createIcon(headBar, "delisted", { size = 13, color = "accent", point = "LEFT", ox = 14 })
+    local titleLabel = DS.createText(headBar, {
+        x = 34,
+        y = 0,
+        w = 240,
+        h = MODAL.headH,
+        style = "title",
+        color = "accentBright",
+        text = R.L("BLOCKED_LEADERS"),
+    })
+    local countPill = DS.createSurface(headBar, {
+        w = 40,
+        h = 18,
+        bg = "bgControl",
+        border = "borderControl",
+    })
+    countPill.label = DS.createText(countPill, {
+        x = 0,
+        y = 0,
+        w = 40,
+        h = 18,
+        style = "caption",
+        size = 11,
+        color = "accent",
+        align = "CENTER",
+        text = "",
+    })
+    local closeBtn = DS.createButton(headBar, {
+        x = MODAL.innerW - 10 - DS.size.controlSm,
+        y = 7,
+        w = DS.size.controlSm,
+        h = DS.size.controlSm,
+        variant = "ghost",
+        icon = "xRegular",
+        iconSize = 14,
+        iconOnly = true,
+        onClick = function() closeBlockedLeaders() end,
+    })
+
+    local subbar = DS.createSurface(dialog, {
+        x = 1,
+        y = 1 + MODAL.headH,
+        w = MODAL.innerW,
+        h = MODAL.subbarH,
+        bg = "bgToolbar",
+    })
+    DS.addDivider(subbar, "HORIZONTAL", { color = "borderSubtle" })
+
+    local modal = {
+        shade = shade,
+        dialog = dialog,
+        head = headBar,
+        title = titleLabel,
+        countPill = countPill,
+        closeBtn = closeBtn,
+        subbar = subbar,
+        rows = {},
+        shown = {},
+        _open = false,
+    }
+
+    local searchBox = DS.createSearchBox(subbar, {
+        x = 14,
+        y = 7,
+        w = 238,
+        h = 26,
+        placeholder = R.L("BLOCKED_SEARCH_PLACEHOLDER"),
+        onChange = function()
+            if modal._open then modal:Refresh(false) end
+        end,
+        onEscape = function()
+            closeBlockedLeaders()
+        end,
+    })
+    modal.searchBox = searchBox
+    modal.subbarScope = DS.createText(subbar, {
+        x = 262,
+        y = 0,
+        w = MODAL.innerW - 262 - 14,
+        h = MODAL.subbarH,
+        style = "caption",
+        size = 11,
+        color = "textFaint",
+        align = "RIGHT",
+        text = R.L("BLOCKED_GROUPS_HIDDEN"),
+    })
+
+    local btnW = english and 68 or 54
+    local btnX = MODAL.listW - 10 - btnW
+    local nameW = btnX - 14 - 12
+
+    local colHead = DS.createSurface(dialog, {
+        x = 1,
+        y = 1 + MODAL.headH,
+        w = MODAL.innerW,
+        h = MODAL.colHeadH,
+        bg = "bgColHead",
+    })
+    DS.addDivider(colHead, "HORIZONTAL", { color = "borderSubtle" })
+    colHead.leaderLabel = DS.createText(colHead, {
+        x = 14,
+        y = 0,
+        w = nameW,
+        h = MODAL.colHeadH,
+        style = "caption",
+        size = 11,
+        color = "textFaint",
+        align = "LEFT",
+        text = R.L("BLOCKED_LEADER_COLUMN"),
+    })
+    colHead.actionLabel = DS.createText(colHead, {
+        x = btnX,
+        y = 0,
+        w = btnW,
+        h = MODAL.colHeadH,
+        style = "caption",
+        size = 11,
+        color = "textFaint",
+        align = "CENTER",
+        text = R.L("ACTION"),
+    })
+    modal.colHead = colHead
+
+    local bindModalViewport
+    local modalScroll = DS.createScrollArea(dialog, {
+        x = 1,
+        y = 1 + MODAL.headH + MODAL.colHeadH,
+        w = MODAL.listW,
+        h = MODAL.maxRows * MODAL.rowH,
+        step = MODAL.rowH,
+        trackOffset = 2,
+        onScroll = function(y)
+            tip:Hide()
+            bindModalViewport(y)
+        end,
+    })
+    modal.scroll = modalScroll
+
+    local modalEmpty = DS.createEmptyState(dialog, {
+        x = 1,
+        y = 1 + MODAL.headH,
+        w = MODAL.innerW,
+        h = MODAL.emptyH,
+        padX = 28,
+        wrapSubtitle = true,
+    })
+    modal.emptyState = modalEmpty
+
+    local modalFooter = DS.createSurface(dialog, {
+        w = MODAL.innerW,
+        h = MODAL.footerH,
+        bg = "bgFooter",
+    })
+    modalFooter:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 1, 1)
+    DS.addDivider(modalFooter, "HORIZONTAL", { edge = "TOP", color = "borderSubtle" })
+    modalFooter.hint = DS.createText(modalFooter, {
+        x = 14,
+        y = 0,
+        w = MODAL.innerW - 28,
+        h = MODAL.footerH,
+        style = "caption",
+        size = 11,
+        color = "textFaint",
+        align = "LEFT",
+        text = R.L("BLOCKED_MODAL_HINT"),
+    })
+    -- Keep the previous list in memory only. Undo merges any later blocks.
+    local previous
+    local actionRight = btnX + btnW
+    local function syncFooter(total)
+        local undoing = previous ~= nil
+        local showClear = not undoing and total > 0
+        modalFooter.undo:SetShown(undoing)
+        modalFooter.clear:SetShown(showClear)
+        if showClear then
+            modalFooter.clear:SetLabel(R.L("UNBLOCK_ALL"):format(total))
+        end
+        modalFooter.hint:SetText(undoing and R.L("UNBLOCKED_ALL"):format(previous.count)
+            or R.L("BLOCKED_MODAL_HINT"))
+        local action = undoing and modalFooter.undo or (showClear and modalFooter.clear or nil)
+        if action then
+            local width = math.ceil(measureWidth(action.caption)) + 20
+            action:SetButtonWidth(width)
+            action:ClearAllPoints()
+            action:SetPoint("TOPLEFT", actionRight - width, -(MODAL.footerH - DS.size.controlSm) / 2)
+            modalFooter.hint:SetWidth(actionRight - width - 14 - 8)
+        else
+            modalFooter.hint:SetWidth(MODAL.innerW - 28)
+        end
+    end
+    local function footerAction(label, onClick)
+        return DS.createButton(modalFooter, {
+            w = btnW, h = DS.size.controlSm, variant = "ghost",
+            align = "CENTER", textStyle = "caption",
+            label = label, onClick = onClick,
+        })
+    end
+    modalFooter.clear = footerAction("", function()
+        local count = blockedCount()
+        if not modal:IsOpen() or previous or count == 0 then return end
+        local snapshot = { names = R.db.blockedLeaders, count = count }
+        previous = snapshot
+        R.db.blockedLeaders = {}
+        if undoBlock then undoBlock:Hide() end
+        draw()
+        modal:Refresh(false)
+        C_Timer.After(8, function()
+            if previous ~= snapshot then return end
+            previous = nil
+            if modal:IsOpen() then syncFooter(blockedCount()) end
+        end)
+    end)
+    modalFooter.undo = footerAction(R.L("UNDO_UNBLOCK_ALL"), function()
+        if not modal:IsOpen() or not previous then return end
+        for name, blocked in pairs(previous.names) do
+            if blocked == true then R.db.blockedLeaders[name] = true end
+        end
+        previous = nil
+        draw()
+        modal:Refresh(false)
+    end)
+    modalFooter.undo:SetState("active")
+    modal.footer = modalFooter
+
+    local poolSize = MODAL.maxRows + 1
+    local function createModalRow()
+        local row = DS.createSurface(modalScroll.child, {
+            kind = "Button",
+            x = 0,
+            y = 0,
+            w = MODAL.listW,
+            h = MODAL.rowH,
+            bg = "rowBg",
+        })
+        row:EnableMouse(true)
+        row._rowHover = false
+        row._btnHover = false
+        DS.addDivider(row, "HORIZONTAL", { color = "borderRow" })
+        row.accent = DS.addAccentBar(row, 2, 3)
+        row.name = DS.createText(row, {
+            x = 14,
+            y = 0,
+            w = nameW,
+            h = MODAL.rowH,
+            style = "body",
+            size = 13,
+            color = "textPrimary",
+            align = "LEFT",
+            maxLines = 1,
+        })
+
+        local function syncRowVisual()
+            local hovered = row._rowHover or row._btnHover
+            DS.setFill(row.bg, hovered and "rowHover" or "rowBg")
+            row.accent:SetAccent(hovered and "rowAccentHover" or nil)
+            row.unblockBtn:SetParentHovered(hovered)
+        end
+        row.syncVisual = syncRowVisual
+
+        row.unblockBtn = DS.createButton(row, {
+            x = btnX,
+            y = (MODAL.rowH - DS.size.controlSm) / 2,
+            w = btnW,
+            h = DS.size.controlSm,
+            variant = "rowAction",
+            textStyle = "caption",
+            label = R.L("UNBLOCK_LEADER"),
+            onEnter = function()
+                row._btnHover = true
+                syncRowVisual()
+            end,
+            onLeave = function()
+                row._btnHover = false
+                syncRowVisual()
+                if not row._rowHover then tip:HideFor(row) end
+            end,
+            -- A recycled row can point at a different leader by mouse-up.
+            onMouseDown = function(self) self.pressedName = self.nameKey end,
+            onClick = function(self)
+                local name = self.pressedName
+                self.pressedName = nil
+                if not name or name ~= self.nameKey or not modal:IsOpen() then return end
+                tip:HideFor(row)
+                unblock(name)
+            end,
+        })
+
+        row:SetScript("OnEnter", function(self)
+            self._rowHover = true
+            syncRowVisual()
+            if self.nameKey and measureWidth(self.name) > self.name:GetWidth() then
+                tip:Begin(self, { anchor = "RIGHT", minWidth = 180, maxWidth = 360 })
+                tip:AddTitle(self.nameKey, "textPrimary")
+                tip:Finish()
+            end
+        end)
+        row:SetScript("OnLeave", function(self)
+            self._rowHover = false
+            syncRowVisual()
+            if not self._btnHover then tip:HideFor(self) end
+        end)
+        row:SetScript("OnHide", function(self)
+            self._rowHover = false
+            self._btnHover = false
+            self.unblockBtn.pressedName = nil
+            tip:HideFor(self)
+        end)
+        return row
+    end
+
+    bindModalViewport = function(y, force)
+        local list = modal.shown
+        local count = #list
+        local first = math.max(1, math.floor((y or 0) / MODAL.rowH) + 1)
+        local span = ((y or 0) % MODAL.rowH == 0) and (MODAL.maxRows - 1) or MODAL.maxRows
+        local last = math.min(count, first + span)
+        for i = first, last do
+            local slot = (i - 1) % poolSize + 1
+            local row = modal.rows[slot]
+            if not row then
+                row = createModalRow()
+                modal.rows[slot] = row
+            end
+            if row.index ~= i then
+                row.index = i
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -(i - 1) * MODAL.rowH)
+            end
+            local name = list[i]
+            if force or row.nameKey ~= name or not row:IsShown() then
+                if row.nameKey ~= name then row.unblockBtn.pressedName = nil end
+                row.nameKey = name
+                row.unblockBtn.nameKey = name
+                row.name:SetText(name)
+                row:Show()
+                row.syncVisual()
+            end
+        end
+        for slot = 1, poolSize do
+            local row = modal.rows[slot]
+            if row and row:IsShown() and (not row.index or row.index < first or row.index > last) then
+                row.nameKey = nil
+                row.unblockBtn.nameKey = nil
+                row.unblockBtn.pressedName = nil
+                row:Hide()
+            end
+        end
+    end
+
+    local function onModalKey(self, key)
+        if InCombatLockdown() then return end
+        self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+        if key == "ESCAPE" then closeBlockedLeaders() end
+    end
+
+    shade:SetScript("OnMouseDown", function() closeBlockedLeaders() end)
+    shade:SetScript("OnHide", function(self)
+        modal._open = false
+        DS.fade(self, 1)
+        self:SetScript("OnKeyDown", nil)
+        for _, row in pairs(modal.rows) do
+            row.unblockBtn.pressedName = nil
+        end
+        searchBox:ClearFocus()
+        dialog:ClearAllPoints()
+        dialog:SetPoint("CENTER", self, "CENTER", 0, 0)
+        tip:Hide()
+        blockedEntry:SetState("default")
+    end)
+
+    function modal:IsOpen()
+        return self._open == true and shade:IsShown() == true
+    end
+
+    function modal:Refresh(keepScroll)
+        local all = {}
+        if R.db and R.db.blockedLeaders then
+            for name, blocked in pairs(R.db.blockedLeaders) do
+                if blocked == true and type(name) == "string" then
+                    all[#all + 1] = name
+                end
+            end
+        end
+        table.sort(all)
+
+        local total = #all
+        local showSearch = total >= MODAL.searchAt
+        if not showSearch then
+            searchBox:ClearFocus()
+            searchBox:SetValue("", true)
+        end
+        subbar:SetShown(showSearch)
+
+        local rawQuery = showSearch and searchBox:GetValue() or ""
+        local queryText = rawQuery:match("^%s*(.-)%s*$") or ""
+        local hasQuery = queryText ~= ""
+
+        local shown
+        if hasQuery then
+            local needle = string.lower(queryText)
+            shown = {}
+            for _, name in ipairs(all) do
+                if string.lower(name):find(needle, 1, true) then
+                    shown[#shown + 1] = name
+                end
+            end
+        else
+            shown = all
+        end
+        self.shown = shown
+
+        local titleW = math.ceil(measureWidth(titleLabel))
+        countPill.label:SetText(R.L("BLOCKED_COUNT"):format(total))
+        local pillW = math.max(26, math.ceil(measureWidth(countPill.label)) + 12)
+        countPill:SetSize(pillW, 18)
+        countPill.label:SetSize(pillW, 18)
+        countPill:ClearAllPoints()
+        countPill:SetPoint("LEFT", headBar, "LEFT", 34 + titleW + 8, 0)
+        DS.setTextColor(countPill.label, total > 0 and "accent" or "textFaint")
+
+        local y = 1 + MODAL.headH
+        if showSearch then
+            subbar:ClearAllPoints()
+            subbar:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, -y)
+            y = y + MODAL.subbarH
+        end
+
+        local showColHead = total > 0
+        colHead:SetShown(showColHead)
+        if showColHead then
+            colHead:ClearAllPoints()
+            colHead:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, -y)
+            colHead.leaderLabel:SetText(hasQuery
+                and R.L("BLOCKED_LEADER_MATCHES"):format(#shown, total)
+                or R.L("BLOCKED_LEADER_COLUMN"))
+            y = y + MODAL.colHeadH
+        end
+
+        local listY = y
+        local listH = total == 0 and MODAL.emptyH or math.min(MODAL.maxRows, total) * MODAL.rowH
+        local modalH = listY + listH + MODAL.footerH + 1
+        dialog:SetSize(MODAL.w, modalH)
+
+        modalScroll.view:ClearAllPoints()
+        modalScroll.view:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, -listY)
+        modalScroll.track:ClearAllPoints()
+        modalScroll.track:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1 + MODAL.listW + 2, -listY)
+        modalScroll:SetViewportHeight(listH)
+
+        local hasRows = #shown > 0
+        modalScroll.view:SetShown(hasRows)
+        if hasRows then
+            modalScroll:SetContentHeight(#shown * MODAL.rowH)
+            modalScroll:ScrollTo(keepScroll and modalScroll:GetScroll() or 0)
+            bindModalViewport(modalScroll:GetScroll(), true)
+            modalEmpty:Hide()
+        else
+            modalScroll:SetContentHeight(0)
+            modalScroll:ScrollTo(0)
+            bindModalViewport(0, true)
+            modalEmpty:ClearAllPoints()
+            modalEmpty:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, -listY)
+            modalEmpty:SetBoxHeight(listH)
+            if total == 0 then
+                modalEmpty:SetMessage(R.L("NO_BLOCKED_LEADERS"), R.L("NO_BLOCKED_LEADERS_HINT"))
+            else
+                modalEmpty:SetMessage(R.L("NO_MATCHING_BLOCKED_LEADERS"), R.L("CLEAR_BLOCKED_SEARCH_HINT"))
+            end
+            modalEmpty:Show()
+        end
+
+        syncFooter(total)
+    end
+
+    function modal:AttachKey()
+        if not InCombatLockdown() then
+            shade:SetPropagateKeyboardInput(true)
+            shade:SetScript("OnKeyDown", onModalKey)
+        else
+            shade:SetScript("OnKeyDown", nil)
+        end
+    end
+
+    blockedModal = modal
+    R.blockedModal = modal
+    return modal
+end
+
+closeBlockedLeaders = function()
+    if not blockedModal or not blockedModal.shade:IsShown() then return end
+    blockedModal.shade:Hide()
+end
+R.closeBlockedLeaders = closeBlockedLeaders
+
+openBlockedLeaders = function()
+    if R.closeRecruit then R.closeRecruit() end
+    R.dismiss()
+    local modal = blockedModal or buildBlockedModal()
+    modal.searchBox:ClearFocus()
+    modal.searchBox:SetValue("", true)
+    modal._open = true
+    modal:Refresh(false)
+    blockedEntry:SetState("active")
+    modal.shade:Show()
+    modal.dialog:Show()
+    modal:AttachKey()
+    DS.appear(modal.shade, "panel", function(rem)
+        modal.dialog:ClearAllPoints()
+        modal.dialog:SetPoint("CENTER", modal.shade, "CENTER", 0, -6 * rem)
+    end)
+end
+R.openBlockedLeaders = openBlockedLeaders
 
 local function buildSettings()
     local db = R.db
@@ -2084,6 +2933,12 @@ frame:SetScript("OnEvent", function(_,event)
         return
     end
     if not frame:IsShown() then return end
+    if blockMenu and blockMenu:IsShown() and not blockMenu:IsMouseOver() then blockMenu:Hide() end
+    if blockedModal and blockedModal:IsOpen()
+        and not blockedModal.dialog:IsMouseOver()
+        and not blockedEntry:IsMouseOver() then
+        closeBlockedLeaders()
+    end
     if classMenu and classMenu:IsOpen() and not classMenu:IsMouseOver() and not classTrigger:IsMouseOver() then
         classMenu:SetOpen(false)
     end
@@ -2093,6 +2948,9 @@ frame:SetScript("OnEvent", function(_,event)
 end)
 
 function R.dismiss()
+    if blockMenu then blockMenu:Hide() end
+    closeBlockedLeaders()
+    if undoBlock and not frame:IsShown() then undoBlock:Hide() end
     if classMenu then classMenu:SetOpen(false, not frame:IsShown()) end
     drawer:Hide()
     menu:SetOpen(false, not frame:IsShown())

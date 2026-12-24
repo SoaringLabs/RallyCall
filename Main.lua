@@ -385,6 +385,7 @@ events:SetScript("OnEvent",function(_,event,first,second)
     if event=="PLAYER_LOGIN" then
         RallyCallDB=RallyCallDB or {}
         R.db=RallyCallDB
+        if type(R.db.blockedLeaders)~="table" then R.db.blockedLeaders={} end
         R.initLocale()
         BINDING_HEADER_RALLYCALL=R.L("RALLYCALL")
         BINDING_NAME_RALLYCALL_TOGGLE=R.L("MAIN_WINDOW_TOGGLE_BINDING")
