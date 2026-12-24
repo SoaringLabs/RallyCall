@@ -24,8 +24,20 @@ local function matchesRoles(counts, filters)
     return matches
 end
 
+-- Forever supplies the complete two-part name in one field. Keep it intact.
+function R.canBlockLeader(row)
+    return row and not row.own and not row.pinned and not row.delisted and not row.gone
+        and row.n>1 and type(row.leader)=="string" and row.leader~=""
+        and not row.leader:find("|",1,true)
+end
+
+function R.blocked(row)
+    return not row.own and (row.sortN or row.n)>1 and R.db and R.db.blockedLeaders
+        and R.db.blockedLeaders[row.leader]==true
+end
+
 function R.visible(rows, pinned, mode, filters, groupsOnly)
-    local stats = {total=0, matched=0, unknown=0}
+    local stats = {total=0, matched=0, unknown=0, blocked=0}
     local out,seen={},{}
     local function add(row,own)
         if not row or row.gone or seen[row.key] then return end
@@ -34,6 +46,10 @@ function R.visible(rows, pinned, mode, filters, groupsOnly)
         row.pinned=own
         seen[row.key]=true
         if not own then
+            if R.blocked(row) then
+                stats.blocked = stats.blocked + 1
+                return
+            end
             stats.total = stats.total + 1
             if filters then
                 local match, unknown = matchesRoles(row.filterRoles or row.roles, filters)

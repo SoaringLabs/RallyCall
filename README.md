@@ -30,6 +30,8 @@ Click **Size** to put the fullest parties first. Hover over a dungeon group to s
 
 **Whisper** opens chat. The check mark appears once you send a message. Click a row to dim a group you’ve ruled out. It stays dim when the list refreshes.
 
+Right-click a group and choose **Block leader** to hide groups led by that exact full name across characters on this account. Click **Undo** in the footer within 8 seconds. To unblock someone, open **Blocked** in the footer or right-click a group and choose **Manage blocked leaders**. With 10 or more names, you can search by any part of a name. **Unblock all** clears the entire list, including names outside the search results. You can undo this within 8 seconds. Your own group and Find Players are unaffected.
+
 ### Need one more?
 
 In **Find Players**, select **Priest** and **Druid**, then **Healer** to see solo players from either class who’ve offered to heal. Click **Invite** if you can invite directly, or **Suggest** to ask your leader. A check mark means you’ve tried to invite them. Watch chat for the result.
