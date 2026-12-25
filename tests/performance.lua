@@ -254,3 +254,41 @@ assert(#requests==beforeSleep and #R.rows==0)
 R.select(raid)
 assert(#requests==beforeSleep+1 and R.nextRefresh==GetTime()+30)
 print("PASS sleep returns home, preserves auto preference and waits for a selection")
+
+-- Multi-activity search (5 activities, 100 groups) keeps pooled rows & reads bounded.
+R.setAutoRefresh(0)
+local oldSearch = api.Search
+local multiCalls = 0
+api.Search = function(cat,_,_,_,_,_,searchIds)
+    multiCalls = multiCalls + 1
+    assert(#searchIds == 5 and cat == 2)
+    requests[#requests+1] = searchIds[1]
+end
+local oldInfoFn = api.GetSearchResultInfo
+local multiIds = {837, 812, 811, 816, 797}
+local multiActs = {}
+for i, id in ipairs(multiIds) do multiActs[i] = R.activity(id, "副本"..id, 2, 55, id==837 and 10 or 5) end
+local hundred = {}
+for i = 1, 100 do hundred[i] = i end
+api.GetSearchResults = function() return #hundred, hundred end
+api.GetSearchResultInfo = function(id)
+    local acts = (id % 3 == 0) and {837, 812} or (id % 3 == 1) and {811, 816, 797} or {812}
+    return { partyGUID="m"..id, numMembers=4, activityIDs=acts, leaderName="mlead"..id, age=id }
+end
+local beforeMultiFrames, beforeMultiMembers = #frames, members
+R.selectActivities(multiActs)
+fire(done)
+assert(multiCalls == 1 and #R.rows == 100 and countRows() <= 16 and members == beforeMultiMembers)
+local steadyFrames = #frames
+for _ = 1, 10 do
+    R.request("auto")
+    fire(done)
+    advance(1)
+end
+assert(multiCalls == 11 and #frames == steadyFrames and countRows() <= 16)
+RallyCall_Toggle()
+advance(121)
+assert(#R.rows == 0 and #R.activeSelection() == 0)
+api.Search = oldSearch
+api.GetSearchResultInfo = oldInfoFn
+print("PASS multi-activity 5x100 pooled rows, zero member reads, stable pool and sleep cleanup")
