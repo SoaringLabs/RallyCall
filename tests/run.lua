@@ -95,7 +95,7 @@ function methods:GetAlpha() return self.alpha or 1 end
 function methods:SetAlpha(v) assert(v>=0 and v<=1);self.alpha=v end
 function methods:HookScript(k,hook)
     local old=self[k]
-    self[k]=function(...) old(...);hook(...) end
+    self[k]=function(...) if old then old(...) end; hook(...) end
 end
 for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStrata
     SetOrientation SetMinMaxValues SetValueStep SetObeyStepOnDrag SetThumbTexture SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
@@ -283,6 +283,59 @@ if arg[2]=="preview" then
     assert(hasText("Searching 19s"))
     fire(done)
     assert(hasText("Map") and not hasText("Entrance"))
+    do
+        local oldSearch = C_LFGList.Search
+        local oldInfo = C_LFGList.GetSearchResultInfo
+        local multiCalls = {}
+        C_LFGList.Search = function(cat,_,_,_,_,_,ids)
+            multiCalls[#multiCalls+1] = { cat = cat, ids = ids }
+        end
+        R.menu()
+        animate(0.2)
+        assert(hasText("Cancel") and hasText("Search (1)"))
+        local menuEn = findWidget and nil
+        for _,w in ipairs(frames) do
+            if w.SetItemsEnabled and w.footer and w:IsOpen() then menuEn = w; break end
+        end
+        assert(menuEn and menuEn.footer:IsShown())
+        local scholoRow
+        for _,w in ipairs(frames) do
+            if w.activity and w.activity.id == 797 and w.pinBtn then scholoRow = w; break end
+        end
+        assert(scholoRow and scholoRow.pinBtn:IsShown())
+        scholoRow.levelLabel:Show() -- Mock font strings start with no visibility flag.
+        scholoRow:OnEnter()
+        assert(scholoRow.levelLabel:IsShown())
+        scholoRow.pinBtn:OnEnter()
+        assert(scholoRow.levelLabel:IsShown() and hasText("Keeps current draft"))
+        scholoRow.pinBtn:OnLeave()
+        scholoRow:OnLeave()
+        scholoRow:OnClick()
+        assert(menuEn.footer.applyBtn.caption.text == "Search (2)")
+        local raidsBtn
+        for _,w in ipairs(frames) do
+            if w.caption and w.caption.text == "Raids" and w.countBadge then raidsBtn = w; break end
+        end
+        raidsBtn:OnClick()
+        assert(menuEn.crossBanner:IsShown() and hasText("Back to draft"))
+        menuEn.crossBanner.backBtn:OnClick()
+        assert(not menuEn.crossBanner:IsShown())
+        menuEn.footer.applyBtn:OnClick()
+        animate(0.2)
+        assert(#multiCalls == 1 and #multiCalls[1].ids == 2)
+        assert(hasText("2 items"))
+        C_LFGList.GetSearchResultInfo = function()
+            return { leaderName = "EnLead", numMembers = 4, partyGUID = "enmulti", age = 10,
+                comment = "LFM", isDelisted = false, activityIDs = { 812, 797, 811 } }
+        end
+        fire(done)
+        assert(hasText("+2") and not hasText("Matched 2"))
+        C_LFGList.Search = oldSearch
+        C_LFGList.GetSearchResultInfo = oldInfo
+        R.select(R.activity(812,"Lower Blackrock Spire",2,55,5))
+        fire(done)
+        print("PASS English multi-select popover, pin tooltip, cross-category banner and additional activity count")
+    end
     do
         local function button(label)
             for _,w in ipairs(frames) do
@@ -522,9 +575,10 @@ do
         menu:OnEvent("QUEST_LOG_UPDATE")
         local badge, wash = row.weeklyBadge, row.weeklyWash
         assert(badge:IsShown() and badge.label.text=="周常" and not row.progress:IsShown())
-        assert(badge.point[1]=="RIGHT" and badge.point[2]==row.levelLabel and badge.point[3]=="LEFT")
-        local badgeX=row.levelLabel.point[2]+badge.point[4]-badge.w
-        assert(badge.point[4]==-2 and 12+row.caption.w+6==badgeX)
+        assert(row.pinBtn:IsShown())
+        assert(badge.point[1]=="RIGHT" and badge.point[2]==row.pinBtn and badge.point[3]=="LEFT")
+        local badgeX=row.pinBtn.point[2]+badge.point[4]-badge.w
+        assert(badge.point[4]==-6 and 32+row.caption.w+6==badgeX)
         assert(wash:IsShown() and wash.gradient[1]=="HORIZONTAL" and wash.gradient[3][4]==0)
         local gold,captionWidth=badge.bg.fill,row.caption.w
         assert(not badge.check:IsShown() and badge.w==32)
@@ -532,7 +586,7 @@ do
         menu:OnEvent("BAG_UPDATE_DELAYED")
         assert(badge.check:IsShown() and badge.check.point[2]==badge and badge.label.text=="周常")
         assert(badge.w==46 and badge.bg.fill~=gold and not wash:IsShown())
-        assert(row.caption.w==captionWidth-14 and 12+row.caption.w+6==badgeX-14)
+        assert(row.caption.w==captionWidth-14 and 32+row.caption.w+6==badgeX-14)
         row:OnEnter()
         row:OnLeave()
         row:SetState("active")
@@ -559,10 +613,10 @@ do
         local original=row.caption.text
         row:SetLabel(string.rep("斯坦索姆（仆从入口）",2))
         menu:OnEvent("QUEST_LOG_UPDATE")
-        assert(row.levelLabel.point[2]+badge.point[4]-badge.w==badgeX and 12+row.caption.w+6==badgeX)
+        assert(row.pinBtn.point[2]+badge.point[4]-badge.w==badgeX and 32+row.caption.w+6==badgeX)
         row.levelLabel:SetText("(60)")
         menu:OnEvent("QUEST_LOG_UPDATE")
-        assert(12+row.caption.w+6==badgeX and badge.point[2]==row.levelLabel)
+        assert(32+row.caption.w+6==badgeX and badge.point[2]==row.pinBtn)
         row.levelLabel:SetText("(10-60)")
         row:SetLabel(original)
         assert(not item("黑石塔下层").progress:IsShown() and row.levelLabel.text=="(10-60)")
@@ -2008,17 +2062,17 @@ do
         assert(not west.count and not east.count and west:GetHeight()==24)
         assert(west.point[3]==0 and east.point[3]==-201 and view:GetVerticalScroll()==29)
         assert(button("地图2").point[3]==-24 and button("地图2").levelLabel.text=="(53-63)")
-        assert(button("地图2").caption.point[2]==26 and button("地图11").accentBar:IsShown())
+        assert(button("地图2").caption.point[2]==44 and button("地图11").accentBar:IsShown())
         east:OnClick()
-        assert(east.dot:IsShown() and east.folded and not button("地图11"):IsShown())
+        assert(east.checkedLabel:IsShown() and east.checkedLabel.text=="已勾 1" and east.folded and not button("地图11"):IsShown())
         west:OnClick()
-        assert(west.folded and not west.dot:IsShown() and menu:GetHeight()==148)
+        assert(west.folded and not west.checkedLabel:IsShown() and menu:GetHeight()==190)
         assert(#requests==before and menu:IsOpen())
         selector:OnClick()
         animate(.2)
         selector:OnClick()
         animate(.2)
-        assert(west.folded and not east.folded and not east.dot:IsShown())
+        assert(west.folded and not east.folded and east.checkedLabel:IsShown())
         assert(button("地图11"):IsShown() and button("地图11").accentBar:IsShown())
         button("战场"):OnClick()
         assert(not west:IsShown() and not east:IsShown())
@@ -2030,7 +2084,7 @@ do
         api.GetActivityGroupInfo=nil
         fire("LFG_LIST_AVAILABILITY_UPDATE");advance(0)
         selector:OnClick()
-        assert(not west:IsShown() and button("地图2").caption.point[2]==12)
+        assert(not west:IsShown() and button("地图2").caption.point[2]==32)
         selector:OnClick()
         animate(.2)
         api.GetAvailableActivities,api.GetActivityInfoTable,R.selected=oldList,oldInfo,oldSelected
@@ -2042,7 +2096,7 @@ do
         local category = button(categories[cat])
         category:OnClick()
         assert(category.caption.point[2] == 12)
-        assert(category:GetHeight() == 28 and menu:GetHeight() == #R.categories * 28 + 8)
+        assert(category:GetHeight() == 28 and menu:GetHeight() == #R.categories * 28 + 8 + 42)
         assert(#requests==before and menu:IsShown())
         result=cat+1000
         assert(button("目标"..result):GetHeight() == category:GetHeight())
@@ -2051,6 +2105,8 @@ do
         local item=button("目标"..result)
         assert(item.mouseEnabled and category.mouseEnabled)
         item:OnClick()
+        assert(menu:IsOpen() and #requests==before)
+        menu.footer.applyBtn:OnClick()
         assert(not item.mouseEnabled and not category.mouseEnabled and not menu:IsOpen())
         animate(0.05)
         assert(menu:IsShown() and menu:GetAlpha()<1)
@@ -2612,4 +2668,411 @@ do
     fire("LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS")
     assert(R.message=="队伍人数超出上限，招募已失效")
     print("PASS recruitment draft, creation, role APIs, update confirmation, member view, removal and native ownership")
+end
+
+-- RALLYCALL-32: Same-category multi-select, draft lifecycle, dungeon row entrance pins,
+-- multi-hit vs cross-listed rows/tooltips, dedup/overlap/invalidation, and tab restoration.
+do
+    local function find(match)
+        for _,w in ipairs(frames) do if match(w) then return w end end
+        error("missing widget in RALLYCALL-32 test")
+    end
+    local function button(label)
+        return find(function(w) return w.caption and w.caption.text==label end)
+    end
+    local api = C_LFGList
+    local oldAvail, oldInfoTable, oldSearch = api.GetAvailableActivities, api.GetActivityInfoTable, api.Search
+    local oldResults, oldResInfo, oldCounts, oldPlayer = api.GetSearchResults, api.GetSearchResultInfo, api.GetSearchResultMemberCounts, api.GetSearchResultPlayerInfo
+    local oldMap, oldTrack, oldVector, oldWorldMap, oldCVar = C_Map, C_SuperTrack, CreateVector2D, WorldMapFrame, GetCVarBool
+    GetCVarBool = function() return true end
+
+    local dungeonCatalog = {
+        [837] = { cat=2, name="黑石塔上层", max=10, lo=58, hi=60 },
+        [812] = { cat=2, name="黑石塔下层", max=5,  lo=55, hi=60 },
+        [811] = { cat=2, name="黑石深渊",   max=5,  lo=52, hi=60 },
+        [816] = { cat=2, name="斯坦索姆（主门）", max=5, lo=58, hi=60 },
+        [797] = { cat=2, name="通灵学院",   max=5,  lo=58, hi=60 },
+        [813] = { cat=2, name="厄运之槌（东）", max=5, lo=55, hi=60 },
+        [814] = { cat=2, name="厄运之槌（西）", max=5, lo=57, hi=60 },
+        [815] = { cat=2, name="厄运之槌（北）", max=5, lo=58, hi=60 },
+        [809] = { cat=2, name="玛拉顿",     max=5,  lo=46, hi=55 },
+        [810] = { cat=2, name="沉没的神庙", max=5,  lo=50, hi=56 },
+        [827] = { cat=2, name="血色修道院 - 军械库", max=5, lo=32, hi=42 },
+        [828] = { cat=2, name="血色修道院 - 大教堂", max=5, lo=35, hi=45 },
+        [1603]= { cat=2, name="斯坦索姆（仆从入口）", max=5, lo=58, hi=60 },
+        [1978]= { cat=2, name="塑造者之台", max=5,  lo=58, hi=60 },
+        [1979]= { cat=2, name="黑喉要塞",   max=5,  lo=58, hi=60 },
+        [800] = { cat=2, name="影牙城堡",   max=5,  lo=22, hi=30 },
+        [839] = { cat=114, name="熔火之心", max=40, lo=60, hi=60 },
+        [840] = { cat=114, name="黑翼之巢", max=40, lo=60, hi=60 },
+    }
+    local availDungeons = {837,812,811,816,797,813,814,815,809,810,827,828,1603,1978,1979,800}
+    local availRaids = {839,840}
+    api.GetAvailableActivities = function(cat)
+        if cat == 2 then return availDungeons end
+        if cat == 114 then return availRaids end
+        return {}
+    end
+    api.GetActivityInfoTable = function(id)
+        local d = dungeonCatalog[id]
+        if not d then return nil end
+        return { categoryID=d.cat, fullName=d.name, maxNumPlayers=d.max,
+            minLevelSuggestion=d.lo, maxLevelSuggestion=d.hi }
+    end
+
+    local searches = {}
+    api.Search = function(cat,_,_,_,_,_,ids)
+        local copy = {}
+        for i,v in ipairs(ids) do copy[i] = v end
+        searches[#searches+1] = { cat=cat, ids=copy }
+        return true
+    end
+
+    local resultSet, resultMap = {}, {}
+    api.GetSearchResults = function() return #resultSet, resultSet end
+    api.GetSearchResultInfo = function(id) return resultMap[id] end
+    api.GetSearchResultMemberCounts = function(id)
+        local r = resultMap[id]
+        return r and r._counts or { TANK=1, HEALER=1, DAMAGER=2 }
+    end
+    api.GetSearchResultPlayerInfo = function(_, i)
+        return { classFilename="MAGE", assignedRole="DAMAGER", level=60, isLeader=i==1 }
+    end
+
+    -- Ensure we are on Find Groups with a clean catalog
+    R.panel:Show()
+    button("查找队伍"):OnClick()
+    R.select(nil)
+    fire("LFG_LIST_AVAILABILITY_UPDATE"); advance(0)
+
+    local function findMenuRow(name)
+        return find(function(w) return w.activity and w.caption and w.caption.text==name and w.checkBox end)
+    end
+    local function findCatBtn(name)
+        return find(function(w) return w.countBadge and w.caption and w.caption.text==name end)
+    end
+
+    -- 1. Open popover, check 5 dungeons (no cap of 3), verify draft-only behavior
+    selector:OnClick()
+    animate(.2)
+    assert(menu:IsOpen() and menu.footer:IsShown())
+    assert(not menu.footer.applyBtn._enabled and not menu.footer.clearBtn:IsShown())
+    local beforeSearches = #searches
+    for _, name in ipairs({"黑石塔上层","黑石塔下层","黑石深渊","斯坦索姆（主门）","通灵学院"}) do
+        findMenuRow(name):OnClick()
+    end
+    assert(#searches == beforeSearches, "checking rows must only update draft")
+    assert(menu.footer.applyBtn._enabled and menu.footer.applyBtn.caption.text == "搜索 (5)")
+    assert(menu.footer.dirtyDot:IsShown() and menu.footer.clearBtn:IsShown())
+    assert(findCatBtn("地下城").countBadge:IsShown() and findCatBtn("地下城").countBadge.label.text == "5")
+
+    -- 2. Cross-category browsing does not lose draft; checking first item in another category switches draft
+    findCatBtn("团队副本"):OnClick()
+    assert(menu.crossBanner:IsShown() and menu.crossBanner.label.text:find("地下城",1,true) and menu.crossBanner.label.text:find("5",1,true))
+    assert(findCatBtn("地下城").countBadge:IsShown() and findCatBtn("地下城").countBadge.label.text == "5")
+    assert(not findMenuRow("熔火之心").pinBtn:IsShown(), "raids must not show dungeon entrance pin")
+    menu.crossBanner.backBtn:OnClick()
+    assert(not menu.crossBanner:IsShown() and findMenuRow("黑石塔上层")._state == "active")
+    -- Switch to raids and check first item -> switches draft to Raids (1)
+    findCatBtn("团队副本"):OnClick()
+    findMenuRow("熔火之心"):OnClick()
+    assert(not menu.crossBanner:IsShown() and findCatBtn("团队副本").countBadge.label.text == "1")
+    assert(not findCatBtn("地下城").countBadge:IsShown() and menu.footer.applyBtn.caption.text == "搜索 (1)")
+
+    -- 3. Clear button empties draft & disables search; Cancel & Esc & outside click revert draft
+    menu.footer.clearBtn:OnClick()
+    assert(not menu.footer.applyBtn._enabled and not menu.footer.clearBtn:IsShown())
+    assert(menu.footer.summary.text == "请勾选至少 1 项活动")
+    findMenuRow("熔火之心"):OnClick()
+    assert(menu.footer.applyBtn.caption.text == "搜索 (1)")
+    menu.footer.cancelBtn:OnClick()
+    animate(.2)
+    assert(not menu:IsOpen() and not R.selected and #searches == beforeSearches)
+
+    -- Esc cancels draft without closing panel
+    selector:OnClick(); animate(.2)
+    findMenuRow("黑石塔上层"):OnClick()
+    menu:OnKeyDown("ESCAPE")
+    animate(.2)
+    assert(not menu:IsOpen() and not menu.propagate and R.panel:IsShown() and not R.selected and #searches == beforeSearches)
+
+    -- Outside click cancels draft
+    selector:OnClick(); animate(.2)
+    findMenuRow("黑石塔上层"):OnClick()
+    menu.over, selector.over = false, false
+    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    animate(.2)
+    assert(not menu:IsOpen() and not R.selected and #searches == beforeSearches)
+
+    -- 4. Dungeon row standalone pin: hover tooltip, real map mark,
+    -- works on checked & unchecked rows, preserves draft and scroll when WorldMapFrame closes!
+    local mapFrame = CreateFrame("Frame")
+    mapFrame:Hide()
+    WorldMapFrame = mapFrame
+    local markedWaypoints, openedMaps, trackedVal = {}, {}, nil
+    CreateVector2D = function(x,y) return { x=x, y=y } end
+    C_Map = {
+        CanSetUserWaypointOnMap = function() return true end,
+        SetUserWaypoint = function(p) markedWaypoints[#markedWaypoints+1] = p; return true end,
+        OpenWorldMap = function(id) openedMaps[#openedMaps+1] = id; mapFrame:Show(); return true end,
+    }
+    C_SuperTrack = { SetSuperTrackedUserWaypoint = function(v) trackedVal = v end }
+
+    selector:OnClick(); animate(.2)
+    findMenuRow("黑石塔上层"):OnClick()
+    findMenuRow("黑石塔下层"):OnClick()
+    -- Scroll the popover down before pinning an unselected dungeon
+    menu.scroll.view:OnMouseWheel(-3)
+    local savedScroll = menu.scroll:GetScroll()
+    assert(savedScroll > 0)
+    local scholo = findMenuRow("通灵学院")
+    assert(scholo._state == "default" and scholo.pinBtn:IsShown())
+    -- Level stays visible when hovering either the row or its map pin.
+    scholo.levelLabel:Show() -- Mock font strings start with no visibility flag.
+    scholo:OnEnter()
+    assert(scholo.levelLabel:IsShown())
+    scholo.pinBtn:OnEnter()
+    assert(scholo.levelLabel:IsShown())
+    assert(tip:IsOwned(scholo.pinBtn) and hasText("西瘟疫之地  68.9, 72.8") and hasText("不改变勾选与搜索"))
+    scholo.pinBtn:OnLeave()
+    assert(not tip:IsShown())
+    scholo:OnLeave()
+    -- Click pin on UNCHECKED row: marks map, hides panel while WorldMapFrame is shown, 0 searches, draft untouched
+    scholo.pinBtn:OnClick()
+    assert(#markedWaypoints == 1 and markedWaypoints[1].uiMapID == 1422 and openedMaps[1] == 1422 and trackedVal == false)
+    assert(not R.panel:IsShown() and #searches == beforeSearches)
+    -- Close real WorldMapFrame -> deferred restore reopens panel + popover + exact draft + exact scroll!
+    mapFrame:Hide()
+    advance(0)
+    assert(R.panel:IsShown() and menu:IsOpen() and menu.scroll:GetScroll() == savedScroll)
+    assert(menu.footer.applyBtn.caption.text == "搜索 (2)" and findMenuRow("通灵学院")._state == "default")
+    -- Also click pin on a CHECKED row
+    menu.scroll:ScrollTo(0)
+    local ubrsRow = findMenuRow("黑石塔上层")
+    assert(ubrsRow._state == "active" and ubrsRow.pinBtn:IsShown())
+    ubrsRow.pinBtn:OnClick()
+    assert(#markedWaypoints == 2 and markedWaypoints[2].uiMapID == 1428 and not R.panel:IsShown())
+    mapFrame:Hide()
+    advance(0)
+    assert(R.panel:IsShown() and menu:IsOpen() and menu.footer.applyBtn.caption.text == "搜索 (2)")
+    assert(#searches == beforeSearches)
+
+    -- Map failure keeps popover, draft, and scroll intact while reporting error
+    C_Map.CanSetUserWaypointOnMap = function() return false end
+    menu.scroll.view:OnMouseWheel(-2)
+    local failScroll = menu.scroll:GetScroll()
+    findMenuRow("通灵学院").pinBtn:OnClick()
+    assert(R.panel:IsShown() and menu:IsOpen() and menu.scroll:GetScroll() == failScroll)
+    assert(menu.footer.applyBtn.caption.text == "搜索 (2)" and R.message == "暂时无法标记副本入口")
+    C_Map.CanSetUserWaypointOnMap = function() return true end
+
+    -- 5. Enter applies draft in a SINGLE C_LFGList.Search call with full ID array
+    findMenuRow("黑石深渊"):OnClick()
+    findMenuRow("斯坦索姆（主门）"):OnClick()
+    findMenuRow("通灵学院"):OnClick()
+    assert(menu.footer.applyBtn.caption.text == "搜索 (5)")
+    menu:OnKeyDown("ENTER")
+    animate(.2)
+    assert(not menu:IsOpen() and not menu.propagate)
+    assert(#searches == beforeSearches + 1)
+    assert(searches[#searches].cat == 2 and #searches[#searches].ids == 5)
+    assert(table.concat(searches[#searches].ids, ",") == "837,812,811,816,797")
+
+    -- Trigger bar shows count pill, hides toolbar entrance button, hover shows full list tooltip
+    local toolbarEntrance = find(function(w) return w.parent==selector and w.caption and w.caption.text=="入口" end)
+    assert(selector.countPill:IsShown() and selector.countPill.label.text == "5 项" and not toolbarEntrance:IsShown())
+    selector:OnEnter()
+    assert(tip:IsOwned(selector) and hasText("已选 5 项地下城") and hasText("通灵学院") and hasText("单次查询汇总"))
+    selector:OnLeave()
+    assert(not tip:IsShown())
+
+    -- 6. List multi-hit vs cross-listed rows, capacity, tooltip, partyGUID dedup, filters, block, contact
+    resultSet = { 101, 102, 103, 104, 105 }
+    resultMap = {
+        -- Multi-hit (2) + cross-listed (1 unselected 809), listed with LBRS first then UBRS -> cap must be 10
+        [101] = { partyGUID="multi-1", numMembers=4, age=10, leaderName="盾墙队长", isDelisted=false,
+            comment="黑下黑上连刷", activityIDs={812, 837, 809}, _counts={TANK=1, HEALER=0, DAMAGER=3} },
+        -- Duplicate partyGUID for multi-1 -> must be deduplicated cleanly
+        [102] = { partyGUID="multi-1", numMembers=4, age=10, leaderName="盾墙队长", isDelisted=false,
+            comment="黑下黑上连刷", activityIDs={812, 837, 809}, _counts={TANK=1, HEALER=0, DAMAGER=3} },
+        -- Single-hit (812) + cross-listed (809) -> primary +1, cap 5
+        [103] = { partyGUID="cross-1", numMembers=3, age=20, leaderName="法师队长", isDelisted=false,
+            comment="黑下顺带玛拉顿", activityIDs={812, 809}, _counts={TANK=1, HEALER=1, DAMAGER=1} },
+        -- Single-hit only (837) -> cap 10
+        [104] = { partyGUID="single-1", numMembers=8, age=30, leaderName="猎人队长", isDelisted=false,
+            comment="黑上全通", activityIDs={837}, _counts={TANK=2, HEALER=2, DAMAGER=4} },
+        -- Multi-hit (3 matched, 0 other)
+        [105] = { partyGUID="multi-3", numMembers=2, age=5, leaderName="圣骑队长", isDelisted=false,
+            comment="三连车", activityIDs={811, 816, 797}, _counts={TANK=0, HEALER=1, DAMAGER=1} },
+    }
+    fire(done)
+    assert(#R.rows == 4, "duplicate partyGUID must be deduplicated in results")
+    local function findListRow(key)
+        return find(function(w) return w.row and w.row.key == key and w.activity and w.number end)
+    end
+    local rMulti3 = findListRow("multi-3")
+    local rMulti1 = findListRow("multi-1")
+    local rCross1 = findListRow("cross-1")
+    local rSingle1 = findListRow("single-1")
+    assert(rMulti3.activity.text:find("+2",1,true))
+    assert(rMulti1.activity.text:find("黑石塔下层",1,true) and rMulti1.activity.text:find("+2",1,true))
+    assert(not rSingle1.activity.text:find("+",1,true))
+    assert(rMulti1.number.text == "4/10", "multi-matched LBRS+UBRS should report higher capacity 10")
+    assert(rCross1.activity.text:find("黑石塔下层",1,true) and rCross1.activity.text:find("+1",1,true))
+    assert(rCross1.number.text == "3/5" and rSingle1.number.text == "8/10")
+    assert(summary.text == "已选 5 项 · 总共 4 条")
+
+    -- Row tooltip shows matched vs cross-listed distinction
+    rMulti1:OnEnter()
+    assert(tip:IsOwned(rMulti1) and hasText("已命中：黑石塔下层、黑石塔上层") and hasText("兼报：玛拉顿"))
+    rMulti1:OnLeave()
+
+    -- Role filter, blocking, whispering, and current group (R.pin) work in multi-select
+    button("无治疗"):OnClick()
+    assert(summary.text == "已选 5 项 · 显示 1 / 4 条")
+    button("重置"):OnClick()
+    assert(summary.text == "已选 5 项 · 总共 4 条")
+
+    -- Current group matches any selected activity in multi-select
+    local oldActive = active
+    active = { activityIDs = { 816, 809 }, partyGUID = "my-multi", comment = "自己队" }
+    local pinnedMulti = R.pin(R.activeSelection(), R.rows)
+    assert(pinnedMulti and pinnedMulti.activity.id == 816 and #pinnedMulti.matchedNames == 1 and #pinnedMulti.otherNames == 1)
+    active = oldActive
+
+    -- Block & whisper on a multi-select row
+    R.db.blockedLeaders["猎人队长"] = true
+    R.draw()
+    assert(summary.text == "已选 5 项 · 总共 3 条")
+    R.db.blockedLeaders["猎人队长"] = nil
+    R.draw()
+    assert(summary.text == "已选 5 项 · 总共 4 条")
+    target = nil
+    rSingle1.action:OnMouseDown("LeftButton")
+    rSingle1.action:OnClick("LeftButton")
+    assert(target == "猎人队长")
+    fire("CHAT_MSG_WHISPER_INFORM", "hi", "猎人队长")
+    assert(R.contacted(rSingle1.row))
+
+    -- Overlapping multi-ID request ignores foreign results and accepts matching results
+    R.selectActivities({ R.activity(839,"熔火之心",114,60,40), R.activity(840,"黑翼之巢",114,60,40) })
+    -- Fire stale dungeon result set (all foreign to current raid multi-selection)
+    fire(done)
+    assert(R.searchStart and #R.rows == 0, "foreign results from prior multi-search must be ignored")
+    local savedResSet, savedResMap = resultSet, resultMap
+    resultSet = { 201 }
+    resultMap = {
+        [201] = { partyGUID="raid-m1", numMembers=30, age=5, leaderName="团长", isDelisted=false,
+            comment="MC+BWL", activityIDs={839, 840}, _counts={TANK=3, HEALER=7, DAMAGER=20} }
+    }
+    fire(done)
+    assert(not R.searchStart and #R.rows == 1 and R.rows[1].matchedNames[1] == "熔火之心" and R.rows[1].matchedNames[2] == "黑翼之巢")
+    resultSet, resultMap = savedResSet, savedResMap
+    R.selectActivities({
+        R.activity(837,"黑石塔上层",2,58,10), R.activity(812,"黑石塔下层",2,55,5),
+        R.activity(811,"黑石深渊",2,52,5), R.activity(816,"斯坦索姆（主门）",2,58,5),
+        R.activity(797,"通灵学院",2,58,5),
+    })
+    fire(done)
+
+    -- Duplicate partyGUID: active listing wins over delisted duplicate; once both delist, multi-hit metadata is preserved
+    resultMap[101] = { partyGUID="multi-1", numMembers=0, isDelisted=true, activityIDs={} }
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+    advance(.5)
+    assert(not findListRow("multi-1").row.delisted, "active duplicate with same partyGUID must win over delisted")
+    resultMap[102] = { partyGUID="multi-1", numMembers=0, isDelisted=true, activityIDs={} }
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 102)
+    advance(.5)
+    local rDelisted = findListRow("multi-1")
+    assert(rDelisted.row.delisted and rDelisted.activity.text:find("+2",1,true))
+
+    -- 7. Hover preserves the level range and double-click searches one activity.
+    selector:OnClick(); animate(.2)
+    local brdRow = findMenuRow("黑石深渊")
+    local level = brdRow.levelLabel.text
+    brdRow.levelLabel:Show() -- Mock font strings start with no visibility flag.
+    brdRow:OnEnter()
+    assert(brdRow.levelLabel:IsShown() and brdRow.levelLabel.text == level)
+    brdRow:OnDoubleClick()
+    animate(.2)
+    assert(not menu:IsOpen() and #R.activeSelection() == 1 and R.selected.id == 811)
+    assert(toolbarEntrance:IsShown() and not selector.countPill:IsShown())
+    assert(#searches[#searches].ids == 1 and searches[#searches].ids[1] == 811)
+    selector:OnClick(); animate(.2)
+    -- Double-click another row -> immediate single search
+    findMenuRow("通灵学院"):OnDoubleClick()
+    animate(.2)
+    assert(not menu:IsOpen() and #R.activeSelection() == 1 and R.selected.id == 797)
+    assert(R.db.recentActivities[1] == 797 and R.db.recentActivities[2] == 811)
+
+    -- 8. Switching tabs shares the selection, in-flight request and completed snapshot.
+    local beforeTab = #searches
+    button("查找玩家"):OnClick()
+    button("查找队伍"):OnClick()
+    assert(#searches == beforeTab)
+    R.selectActivities({ R.activity(837,"黑石塔上层",2,58,10), R.activity(812,"黑石塔下层",2,55,5) })
+    beforeTab = #searches
+    button("查找玩家"):OnClick()
+    assert(#R.activeSelection() == 2 and #searches == beforeTab)
+    resultSet = {201,202}
+    resultMap = {
+        [201]={partyGUID="team",numMembers=3,age=20,leaderName="队长甲",isDelisted=false,activityIDs={837}},
+        [202]={partyGUID="solo",numMembers=1,age=10,leaderName="玩家乙",isDelisted=false,activityIDs={812}},
+    }
+    fire(done)
+    local sharedRows = R.rows
+    assert(#sharedRows == 2 and summary.text == "已选 2 项 · 总共 1 位玩家",summary.text)
+    assert(findListRow("solo").activity.text == "黑石塔下层")
+    button("查找队伍"):OnClick()
+    assert(summary.text == "已选 2 项 · 总共 1 条" and findListRow("team").activity.text == "黑石塔上层")
+    assert(R.rows == sharedRows and #searches == beforeTab)
+    button("查找玩家"):OnClick()
+    selector:OnClick(); animate(.2)
+    assert(menu.footer:IsShown() and findMenuRow("黑石塔上层").checkMark:IsShown())
+    findMenuRow("通灵学院"):OnClick()
+    assert(#searches == beforeTab and #R.activeSelection() == 2)
+    menu.footer.applyBtn:OnClick(); animate(.2)
+    assert(#searches == beforeTab+1 and table.concat(searches[#searches].ids,",") == "837,812,797")
+    fire(done)
+    button("查找队伍"):OnClick()
+    assert(#R.activeSelection() == 3 and #searches == beforeTab+1)
+    button("查找玩家"):OnClick()
+    -- Only a real change to available activities causes a new request.
+    availDungeons = {837, 811}
+    fire("LFG_LIST_AVAILABILITY_UPDATE"); advance(0)
+    assert(#searches == beforeTab+2 and #R.activeSelection() == 1 and R.selected.id == 837)
+    button("查找队伍"):OnClick()
+    assert(#searches == beforeTab+2)
+    availDungeons = {837,812,811,816,797,813,814,815,809,810,827,828,1603,1978,1979,800}
+    fire("LFG_LIST_AVAILABILITY_UPDATE"); advance(0)
+
+    -- 9. Catalog invalidation narrows multi-select & re-searches remaining valid IDs
+    R.selectActivities({ R.activity(837,"黑石塔上层",2,58,10), R.activity(812,"黑石塔下层",2,55,5), R.activity(811,"黑石深渊",2,52,5) })
+    local beforeInv = #searches
+    availDungeons = {837, 811}
+    fire("LFG_LIST_AVAILABILITY_UPDATE"); advance(0)
+    assert(#R.activeSelection() == 2 and #searches == beforeInv + 1 and table.concat(searches[#searches].ids, ",") == "837,811")
+
+    -- 10. Active summary clear returns to welcome with recent shortcuts; >15 items tooltip uses 2 columns
+    availDungeons = {837,812,811,816,797,813,814,815,809,810,827,828,1603,1978,1979,800}
+    fire("LFG_LIST_AVAILABILITY_UPDATE"); advance(0)
+    local all16 = {}
+    for i, id in ipairs(availDungeons) do
+        local d = dungeonCatalog[id]
+        all16[i] = R.activity(id, d.name, 2, d.lo, d.max)
+    end
+    R.selectActivities(all16)
+    assert(#R.activeSelection() == 16 and selector.countPill.label.text == "16 项")
+    selector:OnEnter()
+    assert(tip:IsOwned(selector) and tip:GetWidth() >= 372 and hasText("已选 16 项地下城"))
+    selector:OnLeave()
+    selector.clearBtn:OnClick()
+    assert(#R.activeSelection() == 0 and not R.selected and summary.text == "未选择活动")
+    assert(not selector.countPill:IsShown() and not toolbarEntrance:IsShown())
+
+    -- Restore mocks
+    api.GetAvailableActivities, api.GetActivityInfoTable, api.Search = oldAvail, oldInfoTable, oldSearch
+    api.GetSearchResults, api.GetSearchResultInfo, api.GetSearchResultMemberCounts, api.GetSearchResultPlayerInfo = oldResults, oldResInfo, oldCounts, oldPlayer
+    C_Map, C_SuperTrack, CreateVector2D, WorldMapFrame, GetCVarBool = oldMap, oldTrack, oldVector, oldWorldMap, oldCVar
+    print("PASS RALLYCALL-32 multi-select, draft lifecycle, row entrance pins, map return, multi-hit UI, dedup, invalidation and shared tab results")
 end

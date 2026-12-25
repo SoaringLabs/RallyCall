@@ -22,11 +22,13 @@ RallyCall uses the listings in WoW Forever’s built-in Group Finder. You can fi
 
 ## Find your next run
 
-Open **Choose Activity** and pick a dungeon, raid, quest zone, battleground, or custom activity. Switch between **Find Groups** and **Find Players** without losing your selection.
+Open **Choose Activity** to pick one or more activities in the same category (dungeons, raids, quest zones, battlegrounds, or custom) and click **Search** (or press **Enter**) to query them in one request. Double-click a row to jump straight to a single activity. Hover the activity selector when multiple activities are active to see the full list, or click its clear button to reset.
+
+**Find Groups** and **Find Players** share the same activity selection and search results. Switching tabs shows groups or solo players from the same results without a new search.
 
 ### Looking for a group?
 
-Click **Size** to put the fullest parties first. Hover over a dungeon group to see each member’s class, level, and role. For raids, you’ll see a breakdown by class. Players choose their own roles, so check the note before you whisper.
+Click **Size** to put the fullest parties first. `+N` after the activity name counts all other activities listed by the group. Hover to see which ones match your search. Hover over a dungeon group to see each member’s class, level, and role. For raids, you’ll see a breakdown by class. Players choose their own roles, so check the note before you whisper.
 
 **Whisper** opens chat. The check mark appears once you send a message. Click a row to dim a group you’ve ruled out. It stays dim when the list refreshes.
 
@@ -45,7 +47,7 @@ If you close the window before posting, RallyCall temporarily saves your activit
 <details>
 <summary>Weekly quests, raid progress, and shortcuts</summary>
 
-- **Dungeons** — Look for the weekly quest marker. A green check means you have the quest item. Where available, click **Map** to mark the entrance.
+- **Dungeons** — Look for the weekly quest marker. A green check means you have the quest item. Click the pin icon on any dungeon row in the activity picker (checked or unchecked) to mark its entrance on the world map without changing your draft; when one dungeon is selected, the toolbar **Map** button is also shown.
 - **Raids** — Check your character’s progress for the current lockout. Hover for individual boss kills and the instance ID when available.
 - **Recent activities** — Reopen one of your last three searches after logging back in.
 - **Settings** — Use the gear icon to change scale, background transparency, or minimap visibility. Auto Refresh is off by default. Choose 30 or 60 seconds to refresh while the window is open. Searches pause in combat.

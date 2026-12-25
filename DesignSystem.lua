@@ -63,6 +63,12 @@ DS.color = {
     accentSoft    = parseColor("c8a86b", 0.14),
     accentTint    = parseColor("c8a86b", 0.08),
     accentBorder  = parseColor("c8a86b", 0.44),
+    pinBg         = parseColor("c8a86b", 0.06),
+    pinBgChecked  = parseColor("c8a86b", 0.10),
+    pinBgHover    = parseColor("c8a86b", 0.22),
+    pinBorder     = parseColor("927b52", 0.36),
+    pinBorderRow  = parseColor("c8a86b", 0.50),
+    pinIcon       = parseColor("b8965d", 1.00),
 
     raidDefeated  = parseColor("e83c37", 1.00),
     raidAvailable = parseColor("3edc47", 1.00),
@@ -2214,31 +2220,40 @@ function DS.createTooltip()
 
             local edge = 12
             local gap = self._gap
-            local x
-            if self._anchor == "LEFT" then
-                x = oLeft - gap - totalW
-                if x < edge then
-                    x = oRight + gap
+            local x, yTop
+            if self._anchor == "BOTTOM" then
+                x = oLeft
+                yTop = oBottom - gap
+                if yTop - totalH < edge then
+                    yTop = oTop + gap + totalH
                 end
             else
-                x = oRight + gap
-                if x + totalW > screenW - edge then
+                if self._anchor == "LEFT" then
                     x = oLeft - gap - totalW
+                    if x < edge then
+                        x = oRight + gap
+                    end
+                else
+                    x = oRight + gap
+                    if x + totalW > screenW - edge then
+                        x = oLeft - gap - totalW
+                    end
+                end
+                yTop = oTop
+                if yTop - totalH < edge then
+                    yTop = totalH + edge
                 end
             end
             x = math.max(edge, math.min(screenW - edge - totalW, x))
-
-            local yTop = oTop
-            if yTop - totalH < edge then
-                yTop = totalH + edge
-            end
             if yTop > screenH - edge then
                 yTop = screenH - edge
             end
 
             self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", math.floor(x + 0.5), math.floor(yTop + 0.5))
         elseif owner then
-            if self._anchor == "LEFT" then
+            if self._anchor == "BOTTOM" then
+                self:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -self._gap)
+            elseif self._anchor == "LEFT" then
                 self:SetPoint("TOPRIGHT", owner, "TOPLEFT", -self._gap, 0)
             else
                 self:SetPoint("TOPLEFT", owner, "TOPRIGHT", self._gap, 0)

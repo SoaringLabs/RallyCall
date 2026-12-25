@@ -346,15 +346,54 @@ function R.displayComment(value)
     return text(comment)
 end
 
-local function base(a,info,cache)
-    local names={}
+local function selectionMap(selected)
+    local byId, first = {}, nil
+    if not selected then return byId, nil end
+    if selected.id then
+        byId[selected.id] = selected
+        return byId, selected
+    end
+    for _, item in ipairs(selected) do
+        if item and item.id and not byId[item.id] then
+            byId[item.id] = item
+            if not first then first = item end
+        end
+    end
+    return byId, first
+end
+
+local function base(a,info,cache,byId)
+    local names, matchedIDs, matchedNames, otherIDs, otherNames = {}, {}, {}, {}, {}
+    local seen = {}
+    local maxCap = a and a.max or nil
     for _,id in ipairs(clean(info.activityIDs) or {}) do
         local key=clean(id)
-        local entry=cache and cache[key] or activity(key)
-        if cache and key then cache[key]=entry end
-        if entry then names[#names+1]=entry.name end
+        if key and not seen[key] then
+            seen[key] = true
+            local hit = byId and byId[key]
+            local entry = hit or (cache and cache[key]) or activity(key)
+            if not hit and cache then cache[key]=entry end
+            if entry then
+                names[#names+1]=entry.name
+                if hit then
+                    matchedIDs[#matchedIDs+1] = key
+                    matchedNames[#matchedNames+1] = entry.name
+                    if maxCap and entry.max and entry.max > maxCap then
+                        maxCap = entry.max
+                    end
+                else
+                    otherIDs[#otherIDs+1] = key
+                    otherNames[#otherNames+1] = entry.name
+                end
+            end
+        end
     end
-    return {activity=a,names=names,comment=R.displayComment(info.comment) or "",members={},roles={}}
+    return {
+        activity=a, max=(maxCap ~= (a and a.max)) and maxCap or nil, names=names,
+        matchedIDs=matchedIDs, matchedNames=matchedNames,
+        otherIDs=otherIDs, otherNames=otherNames,
+        comment=R.displayComment(info.comment) or "", members={}, roles={},
+    }
 end
 
 local soloFields={TANK="tank",HEALER="healer",DAMAGER="dps"}
@@ -414,11 +453,19 @@ function R.loadRoster(row)
     end
 end
 
-local function listing(id,a,previous,cache,capturedInfo)
+local function listing(id,selected,previous,cache,capturedInfo)
+    local byId, fallback = selectionMap(selected)
     local info=capturedInfo or read(api.GetSearchResultInfo,id)
     if not info then return end
     local ids=clean(info.activityIDs)
-    if ids and #ids>0 and not contains(ids,a.id) then return nil,"foreign" end
+    local primary
+    if ids and #ids>0 then
+        for _,actId in ipairs(ids) do
+            local hit = byId[clean(actId)]
+            if hit then primary = hit; break end
+        end
+        if not primary then return nil,"foreign" end
+    end
     local guid=clean(info.partyGUID)
     local delisted=clean(info.isDelisted)==true
     -- Only retain delisted data within the search that established this identity.
@@ -427,12 +474,14 @@ local function listing(id,a,previous,cache,capturedInfo)
     if not delisted then previous=nil end
     if delisted and not previous then return nil,"delisted" end
     if not delisted and (not ids or #ids==0 or not guid) then return end
+    primary = primary or (previous and previous.activity) or fallback
+    if not primary then return end
     local n=number(info.numMembers)
     if not n or n<1 then
         if not previous then return end
         n=previous.n
     end
-    local row=base(a,info,cache)
+    local row=base(primary,info,cache,byId)
     row.key=guid or previous.key
     row.delisted=delisted
     row.id=id
@@ -447,7 +496,14 @@ local function listing(id,a,previous,cache,capturedInfo)
         row.roles[k]=number(counts[k])
     end
     if previous then
-        if #row.names==0 then row.names=previous.names end
+        if #row.names==0 then
+            row.names=previous.names
+            row.matchedIDs=previous.matchedIDs
+            row.matchedNames=previous.matchedNames
+            row.otherIDs=previous.otherIDs
+            row.otherNames=previous.otherNames
+            if not row.max then row.max=previous.max end
+        end
         if row.comment=="" then row.comment=previous.comment end
         if not row.leader or row.leader=="" then row.leader=previous.leader end
         if row.leader==previous.leader then row.class=row.class or previous.class end
@@ -479,7 +535,9 @@ function R.captureUpdate(prev)
         prev.recheck=true
         return
     end
-    local ok,row=pcall(listing,prev.id,prev.activity,prev.latest or prev,nil,info)
+    local selection = R.activeSelection and R.activeSelection()
+    local target = (selection and #selection > 0) and selection or prev.activity
+    local ok,row=pcall(listing,prev.id,target,prev.latest or prev,nil,info)
     if ok and row and row.key==prev.key then
         prev.latest,prev.recheck=row,nil
     else
@@ -487,11 +545,11 @@ function R.captureUpdate(prev)
     end
 end
 
-function R.results(a,previousByID,changed)
+function R.results(selected,previousByID,changed)
     local cache={}
     local total,ids=api.GetSearchResults()
     if type(clean(ids))~="table" or (number(total) or 0)>0 and #ids==0 then return end
-    local rows,missing,unreadable,foreign={},0,{},0
+    local rows,byKey,missing,unreadable,foreign={},{},0,{},0
     for _,id in ipairs(ids) do
         local prev=previousByID and previousByID[id]
         local ok,row,reason
@@ -500,14 +558,20 @@ function R.results(a,previousByID,changed)
         elseif prev and changed and prev.latest and not prev.recheck then
             ok,row=true,prev.latest
         else
-            ok,row,reason=pcall(listing,id,a,prev and (prev.latest or prev),cache)
+            ok,row,reason=pcall(listing,id,selected,prev and (prev.latest or prev),cache)
         end
         -- Concurrent searches can share a result set. A multi-activity listing
-        -- matches if any of its activity IDs is the one we selected.
+        -- matches if any of its activity IDs is among the selected activities.
         if reason=="foreign" then
             foreign=foreign+1
         elseif ok and row then
-            rows[#rows+1]=row
+            local existingIdx = byKey[row.key]
+            if not existingIdx then
+                byKey[row.key] = #rows + 1
+                rows[#rows+1]=row
+            elseif rows[existingIdx].delisted and not row.delisted then
+                rows[existingIdx] = row
+            end
         elseif reason~="delisted" then
             unreadable[id]=true
             missing=missing+1
@@ -518,19 +582,27 @@ function R.results(a,previousByID,changed)
     return rows,missing,unreadable
 end
 
-function R.pin(a,rows)
+function R.pin(selected,rows)
+    local byId = selectionMap(selected)
     local active=read(api.GetActiveEntryInfo)
     local ids=active and clean(active.activityIDs)
-    local selected=a and contains(ids,a.id) and a or nil
+    local matched
+    if ids then
+        for _,id in ipairs(ids) do
+            local hit = byId[clean(id)]
+            if hit then matched = hit; break end
+        end
+    end
     local own
     for _,r in ipairs(rows) do if r.own and not r.gone then own=r;break end end
-    if own and (not ids or selected) then return withLiveRoles(own) end
+    if own and (not ids or matched) then return withLiveRoles(own) end
     if not ids then return end
+    local primary = matched
     for _,id in ipairs(ids) do
-        selected=selected or activity(clean(id))
+        primary = primary or activity(clean(id))
     end
-    if not selected then return end
-    local row=base(selected,active)
+    if not primary then return end
+    local row=base(primary,active,nil,byId)
     row.key=clean(active.partyGUID) or "current"
     row.n=math.max(1,GetNumGroupMembers())
     row.created=GetTime()

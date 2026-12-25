@@ -2,6 +2,7 @@ local addon,R=...
 BINDING_HEADER_RALLYCALL=R.L("RALLYCALL")
 BINDING_NAME_RALLYCALL_TOGGLE=R.L("MAIN_WINDOW_TOGGLE_BINDING")
 R.rows={}
+R.selectedActivities={}
 local contacted={}
 local pending,dirty,late
 local SEARCH_TIMEOUT=30
@@ -94,6 +95,29 @@ local function sent(name)
     if match then R.remember(contacted,match.key,match.leader); R.repaint(match.key) end
 end
 
+function R.activeSelection()
+    if not R.selected then
+        if #R.selectedActivities > 0 then R.selectedActivities = {} end
+        return R.selectedActivities
+    end
+    if R.selectedActivities[1] ~= R.selected then
+        R.selectedActivities = { R.selected }
+    end
+    return R.selectedActivities
+end
+
+local function sameSelectionList(a, b)
+    if #a ~= #b then return false end
+    if #a == 0 then return true end
+    if a[1].category ~= b[1].category then return false end
+    local set = {}
+    for _, item in ipairs(b) do set[item.id] = true end
+    for _, item in ipairs(a) do
+        if not set[item.id] then return false end
+    end
+    return true
+end
+
 local function schedule()
     R.nextRefresh=R.auto and R.selected and GetTime()+R.db.delay or nil
 end
@@ -117,7 +141,7 @@ local function snapshot(completed, requireMatch, changes)
     for _,r in ipairs(R.rows) do
         known[r.key]=r
     end
-    local ok,rows,missing,unreadable=pcall(R.results,R.selected,not completed and byResult or nil,changes)
+    local ok,rows,missing,unreadable=pcall(R.results,R.activeSelection(),not completed and byResult or nil,changes)
     if not ok or not rows then return false,missing end
     if requireMatch and #rows==0 then return false,"empty" end
     local function retain(prev,latest)
@@ -259,10 +283,12 @@ end
 
 function R.request(mode)
     if not frame:IsShown() then return end
-    if not R.selected then message(R.L("CHOOSE_AN_ACTIVITY_FIRST")); return end
+    local selection = R.activeSelection()
+    if #selection == 0 then message(R.L("CHOOSE_AN_ACTIVITY_FIRST")); return end
     if pending then return end
     if paused() then resume=true;schedule();message(R.L("SEARCH_PAUSED_IN_COMBAT"));return end
-    local a=R.selected
+    local ids = {}
+    for i, item in ipairs(selection) do ids[i] = item.id end
     local req={epoch=epoch, overlap=late~=nil, manual=(mode or "manual")=="manual"}
     pending,dirty,late,changed=req,nil,nil,nil
     R.searchStart=GetTime()
@@ -273,7 +299,7 @@ function R.request(mode)
     end
     message("")
     schedule()
-    local ok,result=pcall(C_LFGList.Search,a.category,0,0,nil,false,nil,{a.id})
+    local ok,result=pcall(C_LFGList.Search,selection[1].category,0,0,nil,false,nil,ids)
     if pending~=req then return end
     if not ok or R.clean(result)==false then finish(R.L("SEARCH_RESTRICTED"));return end
     C_Timer.After(SEARCH_TIMEOUT,function()
@@ -323,33 +349,58 @@ local function rememberActivity(id)
     recentCache=nil
 end
 
-function R.select(a)
+function R.selectActivities(list, opts)
     R.dismiss()
-    if (R.selected and R.selected.id)==(a and a.id) then return end
+    local cleanList, seen, cat = {}, {}, nil
+    if type(list) == "table" then
+        for _, item in ipairs(list) do
+            if item and item.id and not seen[item.id] then
+                if not cat then cat = item.category end
+                if item.category == cat then
+                    seen[item.id] = true
+                    cleanList[#cleanList + 1] = item
+                end
+            end
+        end
+    end
+    local current = R.activeSelection()
+    if not (opts and opts.force) and sameSelectionList(current, cleanList) then return end
     epoch=epoch+1
-    if a then rememberActivity(a.id) end
+    if #cleanList == 1 then rememberActivity(cleanList[1].id) end
     R.resetPlayerFilters()
     clearResults()
-    R.selected,R.nextRefresh,resume=a,nil,nil
+    R.selectedActivities = cleanList
+    R.selected,R.nextRefresh,resume=cleanList[1],nil,nil
     dirty,R.searchStart,R.manualLoading=nil,nil,nil
     -- Detach the old search immediately. Its timer cannot finish a new request.
     if pending then late,pending=pending,nil end
     R.draw(true)
     message("")
-    if a then R.request("initial") end
+    if R.selected then R.request(opts and opts.mode or "initial") end
+end
+
+function R.select(a, opts)
+    R.selectActivities(a and {a} or {}, opts)
 end
 local function invalidateMenu()
     if not menuDirty or not frame:IsShown() or paused() then return end
     menuDirty,recentCache=nil,nil
-    if not R.selected then R.draw() end
+    local selection = R.activeSelection()
+    if #selection == 0 then R.draw() end
     R.dismiss()
-    if R.selected then
-        local ok,items=pcall(R.catalog)
-        if not ok or #items==0 then return end
-        for _,a in ipairs(items) do
-            if a.id==R.selected.id then R.selected=a;return end
-        end
-        R.select(nil)
+    if #selection == 0 then return end
+    local ok,items=pcall(R.catalog)
+    if not ok or #items==0 then return end
+    local byId, kept = {}, {}
+    for _,a in ipairs(items) do byId[a.id] = a end
+    for _,a in ipairs(selection) do
+        if byId[a.id] then kept[#kept + 1] = byId[a.id] end
+    end
+    if #kept < #selection then
+        R.selectActivities(kept)
+    else
+        R.selectedActivities = kept
+        R.selected = kept[1]
     end
 end
 local function reconcileOwn()
@@ -457,8 +508,9 @@ local function cleanup()
         R.releaseList()
         -- Return home without drawing the hidden panel or resuming a timed-out search.
         epoch=epoch+1
-        R.selected,resume,pending,late=nil,nil,nil,nil
+        R.selected,R.selectedActivities,resume,pending,late=nil,{},nil,nil,nil
         R.searchStart,R.manualLoading,R.message=nil,nil,""
+        if R.clearMapReturn then R.clearMapReturn() end
         return
     end
     cleanupScheduled=true
@@ -473,6 +525,9 @@ frame:SetScript("OnHide",function()
     R.nextRefresh,dirty=nil,nil
 end)
 frame:SetScript("OnShow",function()
+    if WorldMapFrame and WorldMapFrame:IsShown() and R.clearMapReturn then
+        R.clearMapReturn()
+    end
     hiddenAt,redrawPending=nil,nil
     reconcileOwn()
     if R.buildPanel then R.buildPanel() end
