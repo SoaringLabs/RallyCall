@@ -872,6 +872,7 @@ do
     assert(version.fontSize<order.fontSize)
     local function checkFooterGaps()
         local button=R.blockedEntry
+        assert(button.icon.point[5]==-1 and button.caption.point[5]==0 and button.countLabel.point[5]==0)
         local countEnd=button.point[2]+button.w+button.countLabel.point[4]
         local sortEnd=order.point[2]+order.w
         local versionEnd=version.point[2]+version.w
@@ -1799,10 +1800,10 @@ do
     gear:OnClick();animate(.2);gear:OnClick();animate(.2)
     local positionReset=button("重置界面位置")
     local drawer=positionReset.parent
-    assert(positionReset.icon._kind=="refresh" and positionReset.icon.w==14 and positionReset.h==38)
+    assert(positionReset.icon._kind=="refresh" and positionReset.icon.w==12 and positionReset.h==26)
     local left=positionReset.icon.point[4]
     local right=positionReset.w-positionReset.caption.point[4]-positionReset.caption:GetStringWidth()
-    assert(left>=5 and math.abs(left-right)<=1 and positionReset.caption.point[4]==left+19)
+    assert(left>=5 and math.abs(left-right)<=1 and positionReset.caption.point[4]==left+16)
     local mini=find(function(w) return w.name=="RallyCallMinimap" end)
     do
         local launcher=find(function(w) return w.name=="RallyCallLauncher" end)
@@ -1877,10 +1878,12 @@ do
         local off,short,long=button("关闭"),button("30 秒"),button("60 秒")
         assert(off.parent.parent==drawer and off.parent.selected==1 and not hasText("15 秒"))
         local map, launcher, lock = button("小地图按钮"), button("悬浮按钮"), button("锁定位置")
-        assert(map.point[3]==launcher.point[3] and lock.point[3]==positionReset.point[3])
-        assert(map.point[2]==lock.point[2] and launcher.point[2]==positionReset.point[2])
-        assert(map.point[2]+map.w<launcher.point[2] and map.point[3]-map.h>lock.point[3])
-        assert(lock.point[3]-lock.h>off.parent.point[3])
+        assert(drawer.w==288 and drawer.h==564)
+        local tops={49,85,121,155,230}
+        for i,control in ipairs({map,launcher,lock,positionReset,off.parent}) do
+            assert(control.point[2]==15 and control.w==258 and control.point[3]==-tops[i])
+            assert(control.h==(i<=3 and 28 or i==4 and 26 or 24))
+        end
         long:OnClick()
         assert(R.auto and R.db.auto and R.db.delay==60 and long.parent.selected==3)
         short:OnClick()
@@ -1890,29 +1893,29 @@ do
         local about=button("关于与帮助")
         local scene=find(function(w) return w.texture and w.texture:find("RallyValley.blp",1,true) and w.parent.parent==drawer end).parent
         local details=find(function(w) return w.text=="github.com/SoaringLabs/RallyCall" end).parent
-        assert(scene:IsShown() and not details:IsShown() and about.parent.h==48)
+        assert(scene:IsShown() and not details:IsShown() and about.parent.h==32)
         about:OnClick()
         animate(.06)
         local mid=about.parent.h
-        assert(mid>48 and mid<160 and about.parent.clipsChildren and about.parent.point[1]=="BOTTOMLEFT")
+        assert(mid>32 and mid<136 and about.parent.clipsChildren and about.parent.point[1]=="BOTTOMLEFT")
         assert(details:GetAlpha()>0 and details:GetAlpha()<1 and scene:GetAlpha()+details:GetAlpha()==1)
         about:OnClick()
         assert(about.parent.h==mid)
         animate(.02)
-        assert(about.parent.h<mid and about.parent.h>48)
+        assert(about.parent.h<mid and about.parent.h>32)
         about:OnClick()
         animate(.2)
-        assert(not scene:IsShown() and details:IsShown() and about.parent.h==160 and about.arrow._direction=="down")
+        assert(not scene:IsShown() and details:IsShown() and about.parent.h==136 and about.arrow._direction=="down")
         about:OnClick()
         animate(.06)
-        assert(about.parent.h>48 and about.parent.h<160)
+        assert(about.parent.h>32 and about.parent.h<136)
         animate(.12)
         assert(scene:IsShown() and not details:IsShown() and about.arrow._direction=="up" and not drawer.OnUpdate)
         about:OnClick()
         animate(.05)
         gear:OnClick()
         animate(.2)
-        assert(about.parent.h==160 and not drawer.OnUpdate)
+        assert(about.parent.h==136 and not drawer.OnUpdate)
         gear:OnClick()
         about:OnClick()
         animate(.2)
@@ -1924,6 +1927,7 @@ do
     local scaleLabel=find(function(w) return w.parent==drawer and w.text=="100%" end)
     local alphaLabel=find(function(w) return w.parent==drawer and w.text=="2%" end)
     for i,label in ipairs({scaleLabel,alphaLabel}) do
+        assert(sliders[i].point[3]==-(326+(i-1)*52) and sliders[i].h==18 and sliders[i].w==258)
         assert(label.align=="RIGHT" and label.point[2]+label.w==sliders[i].point[2]+sliders[i].w)
     end
     UIParent:SetSize(1187.2,667.8)

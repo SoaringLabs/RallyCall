@@ -1294,6 +1294,7 @@ blockedEntry = DS.createButton(footerBar, {
     icon = "delisted",
     iconSize = 12,
     iconGap = 5,
+    iconOffsetY = -1,
     label = R.L("BLOCKED_FOOTER"),
     onEnter = function(self)
         if blockedModal and blockedModal:IsOpen() then return end
@@ -2696,7 +2697,7 @@ settingsShade:EnableMouse(true)
 settingsShade:EnableMouseWheel(true)
 settingsShade:Hide()
 local drawer = DS.createSurface(settingsShade, {
-    x=BODY_W-312, y=0, w=312, h=BODY_H-TITLE_H,
+    x=BODY_W-288, y=0, w=288, h=BODY_H-TITLE_H,
     bg="bgFrame", border="borderFrame", corners=true,
 })
 drawer:EnableMouse(true)
@@ -2705,7 +2706,7 @@ drawer:Hide()
 local settingsOpen = false
 local function renderSettings(progress)
     settingsShade:SetAlpha(progress)
-    drawer:SetPoint("TOPLEFT", settingsShade, "TOPLEFT", BODY_W-312+18*(1-progress), 0)
+    drawer:SetPoint("TOPLEFT", settingsShade, "TOPLEFT", BODY_W-288+18*(1-progress), 0)
 end
 local function animateSettings(open)
     if settingsOpen == open then return end
@@ -3332,14 +3333,14 @@ R.openBlockedLeaders = openBlockedLeaders
 local function buildSettings()
     local db = R.db
     local function label(parent,x,y,w,h,text,style,color,align)
-        return DS.createText(parent,{x=x,y=y,w=w,h=h,text=text,style=style or "body",
+        return DS.createText(parent,{x=x,y=y,w=w,h=h,text=text,style=style or "control",
             color=color or "textPrimary",align=align})
     end
-    local function toggle(x, y, text, key, default, apply)
+    local function toggle(y, text, key, default, apply)
         if db[key] == nil then db[key] = default end
         local chip
         chip = DS.createToggleChip(drawer, {
-            x=x, y=y, w=136, h=38, label=text,
+            x=15, y=y, w=258, h=DS.size.controlMd, label=text,
             onClick=function()
                 db[key] = not db[key]
                 chip:SetChecked(db[key])
@@ -3349,22 +3350,22 @@ local function buildSettings()
         chip:SetChecked(db[key])
         if apply then apply(db[key]) end
     end
-    local header=DS.createSurface(drawer,{x=1,y=1,w=310,h=38,bg="bgTitlebar"})
+    local header=DS.createSurface(drawer,{x=1,y=1,w=286,h=34,bg="bgTitlebar"})
     DS.addDivider(header,"HORIZONTAL",{color="borderSubtle"})
-    label(header,15,0,220,38,R.L("SETTINGS"),"title","accentBright")
+    label(header,14,0,220,34,R.L("SETTINGS"),"body","accentBright")
     DS.createButton(header, {
-        x=271, y=7, w=24, h=24, variant="ghost", icon="xRegular", iconSize=14, iconOnly=true,
+        x=252, y=5, w=24, h=24, variant="ghost", icon="xRegular", iconSize=12, iconOnly=true,
         onClick=function() animateSettings(false) end,
     })
-    toggle(16, 56, R.L("MINIMAP_BUTTON"), "showMinimap", true, function(show)
+    toggle(49, R.L("MINIMAP_BUTTON"), "showMinimap", true, function(show)
         -- Minimap collectors hook explicit Show/Hide calls.
         if show then mini:Show() else mini:Hide() end
     end)
-    toggle(160, 56, R.L("LAUNCHER_BUTTON"), "showLauncher", true, function(show) launcher:SetShown(show) end)
-    toggle(16, 102, R.L("LOCK_POSITION"), "locked", false)
+    toggle(85, R.L("LAUNCHER_BUTTON"), "showLauncher", true, function(show) launcher:SetShown(show) end)
+    toggle(121, R.L("LOCK_POSITION"), "locked", false)
     DS.createButton(drawer, {
-        x=160,y=102,w=136,h=38,variant="ghost",label=R.L("RESET_INTERFACE_POSITION"),
-        icon="refresh",iconSize=14,iconGap=5,fallbackTextW=72,
+        x=15,y=155,w=258,h=26,variant="ghost",label=R.L("RESET_INTERFACE_POSITION"),
+        icon="refresh",iconSize=12,iconGap=4,fallbackTextW=72,
         onClick=function()
             db.x, db.y, db.angle = nil, nil, 2.5
             positionPanel()
@@ -3373,9 +3374,10 @@ local function buildSettings()
         end,
     })
 
-    label(drawer,16,154,106,26,R.L("AUTO_REFRESH"))
+    DS.addDivider(drawer,"HORIZONTAL",{y=193,insetLeft=15,insetRight=15})
+    label(drawer,15,206,258,18,R.L("AUTO_REFRESH"))
     local intervals=DS.createSlidingSegments(drawer,{
-        x=136,y=154,width=52,h=26,labels={R.L("OFF"),R.L("SECONDS_30"),R.L("SECONDS_60")},neutralFirst=false,
+        x=15,y=230,widths={85,85,84},h=DS.size.controlSm,labels={R.L("OFF"),R.L("SECONDS_30"),R.L("SECONDS_60")},neutralFirst=false,
         onSelect=function(index) R.setAutoRefresh((index-1)*30) end,
     })
     function R.syncAuto()
@@ -3383,33 +3385,33 @@ local function buildSettings()
     end
     R.syncAuto()
 
-    label(drawer,16,204,english and 90 or 60,20,R.L("WINDOW_APPEARANCE"),"control","accent")
-    DS.addDivider(drawer,"HORIZONTAL",{y=214,insetLeft=english and 110 or 78,insetRight=16,color="borderFrame"})
+    label(drawer,15,274,english and 70 or 48,18,R.L("WINDOW_APPEARANCE"),"caption","accent")
+    DS.addDivider(drawer,"HORIZONTAL",{y=283,insetLeft=english and 89 or 67,insetRight=15,color="borderFrame"})
     local function slider(y, title, key, low, high, default, apply)
-        local titleLabel=label(drawer,16,y,200,24,title)
+        local titleLabel=label(drawer,15,y,190,20,title)
         if key=="scale" then scaleTitle=titleLabel end
-        local caption=label(drawer,248,y,48,24,"","control","accentBright","RIGHT")
+        local caption=label(drawer,233,y,40,20,"","control","accentBright","RIGHT")
         local control = CreateFrame("Slider", nil, drawer)
-        control:SetPoint("TOPLEFT", 16, -y-36)
-        control:SetSize(280, 20)
+        control:SetPoint("TOPLEFT", 15, -y-24)
+        control:SetSize(258, 18)
         control:SetOrientation("HORIZONTAL")
         control:SetMinMaxValues(low, high)
         control:SetValueStep(1)
         control:SetObeyStepOnDrag(true)
         local track = control:CreateTexture(nil, "BACKGROUND")
         track:SetPoint("CENTER")
-        track:SetSize(280, 3)
+        track:SetSize(258, 2)
         DS.setFill(track, "borderControlHover")
         local fill = control:CreateTexture(nil,"BORDER")
         fill:SetPoint("LEFT",track,"LEFT")
-        fill:SetHeight(3)
+        fill:SetHeight(2)
         DS.setFill(fill,"accent")
         local thumb = control:CreateTexture(nil, "ARTWORK")
-        thumb:SetSize(10, 16)
+        thumb:SetSize(8, 12)
         DS.setFill(thumb, "accent")
         control:SetThumbTexture(thumb)
         local reset=DS.createButton(drawer,{
-            x=222,y=y,w=24,h=24,variant="ghost",icon="refresh",iconSize=14,iconOnly=true,
+            x=209,y=y,w=20,h=20,variant="ghost",icon="refresh",iconSize=11,iconOnly=true,
             onEnter=function(b)
                 tip:Begin(b,{minWidth=128})
                 tip:AddTitle(R.L("RESTORE_DEFAULT_VALUE"):format(R.L("RESTORE_DEFAULT"), default))
@@ -3422,7 +3424,7 @@ local function buildSettings()
             db[key] = math.floor(value+0.5)
             caption:SetText(db[key].."%")
             reset:SetShown(db[key]~=default)
-            fill:SetWidth(5+270*(db[key]-low)/(high-low))
+            fill:SetWidth(4+250*(db[key]-low)/(high-low))
             apply(db[key]/100)
         end
         local value = math.min(high, math.max(low, tonumber(db[key]) or default))
@@ -3431,10 +3433,10 @@ local function buildSettings()
         control:SetScript("OnValueChanged", update)
         return control
     end
-    slider(240, R.L("WINDOW_SCALE"), "scale", 75, 125, 100, function()
+    slider(302, R.L("WINDOW_SCALE"), "scale", 75, 125, 100, function()
         R.layoutPanel(true)
     end)
-    local transparency = slider(312, R.L("BACKGROUND_OPACITY"), "transparency", 0, 80, 2, function(value)
+    local transparency = slider(354, R.L("BACKGROUND_OPACITY"), "transparency", 0, 80, 2, function(value)
         local r, g, b = DS.rgba("bgFrame")
         body.bg:SetColorTexture(r, g, b, 1-value)
     end)
@@ -3460,7 +3462,7 @@ local function buildSettings()
     drawer:HookScript("OnHide", function() endPreview() end)
 
     local bottom=drawer:GetHeight()-1
-    local scene=DS.createSurface(drawer,{x=1,y=bottom-188,w=310,h=140})
+    local scene=DS.createSurface(drawer,{x=1,y=bottom-FOOTER_H-124,w=286,h=124})
     local art=scene:CreateTexture(nil,"BACKGROUND")
     art:SetAllPoints(scene)
     art:SetTexture("Interface\\AddOns\\RallyCall\\RallyValley.blp")
@@ -3468,26 +3470,26 @@ local function buildSettings()
     if art.SetGradient and CreateColor then
         art:SetGradient("VERTICAL",CreateColor(1,1,1,1),CreateColor(1,1,1,0))
     end
-    label(scene,15,10,280,22,R.L("COMMAND_HINT"):format(DS.colorize("/rally","accentBright")),"control","textSecondary")
-    local footer=DS.createSurface(drawer,{w=310,h=48,bg="bgFooter"})
+    label(scene,14,8,258,18,R.L("COMMAND_HINT"):format(DS.colorize("/rally","accentBright")),"caption","textMuted")
+    local footer=DS.createSurface(drawer,{w=286,h=FOOTER_H,bg="bgFooter"})
     footer:SetPoint("BOTTOMLEFT",drawer,"BOTTOMLEFT",1,1)
     footer:SetClipsChildren(true)
     DS.addDivider(footer,"HORIZONTAL",{edge="TOP",color="borderFrame"})
-    local details=DS.createSurface(footer,{x=15,y=44,w=280,h=114})
-    label(details,0,0,280,18,R.L("TAGLINE").."  ·  SoaringLabs","caption","accent")
+    local details=DS.createSurface(footer,{x=14,y=34,w=258,h=96})
+    label(details,0,0,258,16,R.L("TAGLINE").."  ·  SoaringLabs","caption","accent")
     local function info(y,key,value)
-        label(details,0,y,45,20,key,"caption","textMuted")
-        label(details,48,y,232,20,value,"control","textSecondary")
+        label(details,0,y,42,18,key,"caption","textMuted")
+        label(details,46,y,212,18,value,"caption","textSecondary")
     end
-    info(22,R.L("COMMAND"),R.L("COMMAND_VALUE"):format("/rally"))
-    info(44,R.L("HOTKEY"),R.L("KEYBINDING_PATH"))
-    info(66,R.L("OPEN_SOURCE"),"github.com/SoaringLabs/RallyCall")
-    info(88,R.L("FEEDBACK"),R.L("GITHUB_ISSUES_FEEDBACK"))
+    info(20,R.L("COMMAND"),R.L("COMMAND_VALUE"):format("/rally"))
+    info(39,R.L("HOTKEY"),R.L("KEYBINDING_PATH"))
+    info(58,R.L("OPEN_SOURCE"),"github.com/SoaringLabs/RallyCall")
+    info(77,R.L("FEEDBACK"),R.L("GITHUB_ISSUES_FEEDBACK"))
     local about
     local progress,goal=0,0
     local function render(value)
         progress=value
-        footer:SetHeight(48+112*value)
+        footer:SetHeight(FOOTER_H+104*value)
         details:SetShown(value>0)
         details:SetAlpha(value)
         scene:SetShown(value<1)
@@ -3512,13 +3514,13 @@ local function buildSettings()
         end)
     end
     about=DS.createButton(footer,{
-        x=1,y=1,w=308,h=46,variant="ghost",align="RIGHT",padRight=34,
+        x=1,y=1,w=284,h=30,variant="ghost",align="RIGHT",padRight=28,textStyle="caption",
         label=R.L("ABOUT_HELP"),onClick=toggleAbout,
     })
-    DS.createLogo(DS.createSurface(about,{x=14,y=10,w=26,h=26}),26)
-    label(about,49,0,english and 60 or 46,46,R.L("RALLYCALL"))
-    label(about,english and 112 or 96,0,english and 76 or 98,46,version,"caption","textMuted")
-    about.arrow=DS.createIcon(about,"chevron",{point="RIGHT",ox=-14,size=12,direction="up"})
+    DS.createLogo(DS.createSurface(about,{x=13,y=6,w=18,h=18}),18)
+    label(about,37,0,english and 56 or 40,30,R.L("RALLYCALL"))
+    DS.createText(about,{x=english and 97 or 81,y=0,w=64,h=30,text=version,style="micro",color="textMuted"})
+    about.arrow=DS.createIcon(about,"chevron",{point="RIGHT",ox=-12,size=10,direction="up"})
     drawer:HookScript("OnHide",settle)
     render(0)
 end
