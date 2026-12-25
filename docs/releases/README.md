@@ -27,6 +27,22 @@ to correct the wording. Commit the source JSON with the release changes.
 
 ## Publish and verify
 
+Every stable release targets **GitHub Releases, 新手盒子 (NewBeeBox) and CurseForge**.
+Build once with `python3 scripts/package.py`. Record the commit, filename and SHA-256
+of the tested ZIP. Use that same file for all three channels. WowUp uses the GitHub assets.
+
+| Channel | Upload | Verify |
+| --- | --- | --- |
+| GitHub | ZIP and WowUp manifest | Tag, bilingual notes, latest stable and downloaded ZIP digest |
+| 新手盒子 | ZIP and Chinese changes | Version, game edition, submission status and public download |
+| CurseForge | ZIP and bilingual changes | Display name, filename, game version, review status and public download |
+
+Record the URL or file ID and observed status for each channel in the release task.
+Check existing files before retrying. If a submission is pending review, keep its public
+availability pending and recheck after approval. Avoid uploading a duplicate.
+
+### GitHub
+
 - Match the JSON version to the release tag, the tagged `RallyCall.toc`, and the tested
   `RallyCall-X.Y.Z.zip`. For a new release, update the download and release links in both READMEs.
 - Use the generated title and body for the GitHub Release. Attach the tested release ZIP.
@@ -37,13 +53,25 @@ to correct the wording. Commit the source JSON with the release changes.
 - Read the published release back and compare both languages, title, tag, and asset name.
   Check that the download links point to that release. Verify the latest stable release separately.
 
+### 新手盒子 (NewBeeBox)
+
+1. In 创作者中心 → 内容管理, find [集结号 (RallyCall)](https://www.wclbox.com/games/1/PluginItem/47738?version=9)
+   and choose **发布新版**. Preserve the listing description and screenshots.
+2. Upload the tested ZIP. Use the packaged TOC version without the `v` prefix.
+   Select the matching 无限 client version (for example, 1.60.1 for interface 16001).
+   Paste the Chinese changes from the generated body into **更新日志**.
+3. Choose **提交发布**. Check the dashboard status, then verify the version and
+   game compatibility on the public listing separately.
+
 ### CurseForge
 
 1. Open [RallyCall Files](https://authors.curseforge.com/#/projects/1896246/files) and match the version to the tested ZIP.
 2. Set the file **Display Name** to the single line from `curseforge-display-name.txt`, for example
    `v0.1.3`. Keep the project name and the ZIP filename (`RallyCall-0.1.3.zip`) unchanged.
    The longer feature title belongs on GitHub. Put the bilingual changes in **Changelog**.
-3. After saving, check the Files list for the exact version label, filename, game version and review status.
+3. For a stable build, select Release and the matching WoW Forever game version.
+   Check the publication setting so an approved file is published as intended.
+4. After saving, check the Files list for the exact version label, filename, game version and review status.
    Record public availability separately from submission for review.
 
 ### WowUp via GitHub
