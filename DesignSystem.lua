@@ -785,7 +785,7 @@ function DS.createButton(parent, opts)
             local iconX = leftPad > 0 and leftPad or 8
             local textX = iconX + b._iconSize + b._iconGap
             b.icon:ClearAllPoints()
-            b.icon:SetPoint("LEFT", b, "LEFT", iconX, 0)
+            b.icon:SetPoint("LEFT", b, "LEFT", iconX, opts.iconOffsetY or 0)
             b.caption:ClearAllPoints()
             b.caption:SetPoint("LEFT", b, "LEFT", textX, 0)
             b.caption:SetSize(math.max(1, w - textX - rightPad), btnH)
@@ -801,7 +801,7 @@ function DS.createButton(parent, opts)
             local startX = math.max(5, math.floor((w - totalW) / 2 + 0.5))
             local textX = startX + b._iconSize + b._iconGap
             b.icon:ClearAllPoints()
-            b.icon:SetPoint("LEFT", b, "LEFT", startX, 0)
+            b.icon:SetPoint("LEFT", b, "LEFT", startX, opts.iconOffsetY or 0)
             b.caption:ClearAllPoints()
             b.caption:SetPoint("LEFT", b, "LEFT", textX, 0)
             b.caption:SetSize(math.max(1, w - textX - 4), btnH)
@@ -1126,13 +1126,13 @@ function DS.createToggleChip(parent, opts)
     b._hovered = false
 
     local checkBox = DS.createSurface(b, {
-        w = 13,
-        h = 13,
+        w = 12,
+        h = 12,
         bg = "bgControlSubtle",
         border = "borderControlHover",
     })
     checkBox:EnableMouse(false)
-    checkBox:SetPoint("RIGHT", b, "RIGHT", -14, 0)
+    checkBox:SetPoint("RIGHT", b, "RIGHT", -10, 0)
 
     local checkMark = DS.createIcon(checkBox, "check", {
         size = 9,
@@ -1143,13 +1143,13 @@ function DS.createToggleChip(parent, opts)
     checkMark:Hide()
 
     local label = DS.createText(b, {
-        w = w - 42,
+        w = w - 38,
         h = h,
         style = "control",
         align = "LEFT",
         text = opts.label or "",
     })
-    label:SetPoint("LEFT", b, "LEFT", 14, 0)
+    label:SetPoint("LEFT", b, "LEFT", 10, 0)
 
     local function sync()
         if b._checked then
