@@ -1,0 +1,26 @@
+{
+  "version": "0.1.4",
+  "title": "Multi-activity search and leader blocking",
+  "changes": {
+    "new": [
+      [
+        "**Multi-activity search.** Open **Choose Activity**, select one or more activities in the same category, then click **Search**. Switch between **Find Groups** and **Find Players** without repeating the search.",
+        "**多活动搜索。** 打开「选择活动」，勾选同一分类下的一项或多项活动，点击「搜索」。切换「查找队伍」和「查找玩家」时可直接查看同一次搜索的结果。"
+      ],
+      [
+        "**Block leader.** Right-click a group and choose **Block leader** to hide that leader’s groups across all characters on your account. You can undo this within 8 seconds or manage the list under **Blocked**.",
+        "**屏蔽队长。** 右键点击队伍，选择「屏蔽队长」，即可在同一账号的所有角色上隐藏该队长带领的队伍。可在 8 秒内撤销，也可在底栏「屏蔽名单」中管理。"
+      ]
+    ],
+    "improved": [
+      [
+        "The settings drawer takes up less space, and the **Blocked** icon now lines up with the other footer controls.",
+        "设置面板更紧凑，底栏的「屏蔽名单」图标也与其他控件对齐了。"
+      ]
+    ]
+  },
+  "support": [
+    "For WoW Forever. The UI supports English and Simplified Chinese. Live gameplay in other regions has not been verified.",
+    "适用于《魔兽世界：无限》。界面支持英文和简体中文，国服以外的地区尚未完成实机验证。"
+  ]
+}
