@@ -211,12 +211,25 @@ end
 DS.motion = { segment=0.18, panel=0.12, menu=0.14, tooltip=0.09, control=0.08, row=0.14, refreshTurn=1.1, refreshStop=0.36 }
 local transitions, driver = {}, nil
 local function tick(self, dt)
+    local finished
     for target, t in pairs(transitions) do
         t.elapsed = t.elapsed + dt
         local remaining = math.max(0, 1 - t.elapsed / t.duration)
         target:SetAlpha(t.goal + (t.start - t.goal) * remaining * remaining)
         if t.position then t.position(remaining * remaining) end
-        if remaining == 0 then transitions[target] = nil end
+        if remaining == 0 then
+            transitions[target] = nil
+            if t.hide then
+                finished = finished or {}
+                finished[#finished+1] = target
+            end
+        end
+    end
+    -- OnHide handlers can add or cancel other transitions.
+    if finished then
+        for _, target in ipairs(finished) do
+            if not transitions[target] and target:GetAlpha()==0 then target:Hide() end
+        end
     end
     if not next(transitions) then self:Hide() end
 end
@@ -246,6 +259,40 @@ function DS.appear(target, kind, position)
         position(1)
         transitions[target].position = position
     end
+end
+
+-- Replacing this fade (for example by reopening) also cancels the pending hide.
+function DS.disappear(target, kind, position)
+    local alpha = target:GetAlpha()
+    if alpha <= 0 then target:Hide(); return end
+    DS.fade(target, 0, DS.motion[kind] * alpha)
+    local t = transitions[target]
+    t.hide = true
+    if position then
+        t.position = function(rem) position(1 - alpha * rem) end
+    end
+end
+
+-- Both modal dialogs reverse from the current opacity on rapid toggles.
+function DS.transitionDialog(shade, dialog, start, goal, onClosed)
+    local function position(alpha)
+        shade:SetAlpha(alpha)
+        dialog:SetPoint("CENTER", shade, "CENTER", 0, -6 * (1 - alpha))
+    end
+    local elapsed = 0
+    local duration = DS.motion.panel * math.abs(goal - start)
+    local function step(self, dt)
+        elapsed = elapsed + dt
+        local left = duration > 0 and math.max(0, 1 - elapsed / duration) or 0
+        position(goal + (start - goal) * left * left)
+        if left == 0 then
+            self:SetScript("OnUpdate", nil)
+            if goal == 0 then onClosed() end
+        end
+    end
+    shade:SetScript("OnUpdate", step)
+    step(shade, 0)
+    if goal == 1 then shade:Show() end
 end
 
 -- Surface & framing primitives
@@ -1546,7 +1593,9 @@ function DS.createContextMenu(parent, opts)
             iconSize = spec.iconSize or 12,
             iconGap = spec.iconGap or 7,
             label = spec.label or "",
-            onClick = spec.onClick,
+            onClick = function(...)
+                if menu:IsOpen() and spec.onClick then spec.onClick(...) end
+            end,
         })
         if spec.hasMeta then
             btn.meta = DS.createText(btn, {
@@ -1577,11 +1626,14 @@ function DS.createContextMenu(parent, opts)
     local function onKey(self, key)
         if InCombatLockdown() then return end
         self:SetPropagateKeyboardInput(key ~= "ESCAPE")
-        if key == "ESCAPE" then self:Hide() end
+        if key == "ESCAPE" then self:Close() end
     end
 
-    menu:SetScript("OnHide", function(self)
-        DS.fade(self, 1)
+    function menu:IsOpen()
+        return self:IsShown() and not self.closing
+    end
+
+    local function deactivate(self)
         self:SetScript("OnKeyDown", nil)
         for _, item in ipairs(items) do
             if item._hovered then
@@ -1592,9 +1644,25 @@ function DS.createContextMenu(parent, opts)
             end
         end
         if self._onHide then self._onHide(self) end
+    end
+
+    function menu:Close()
+        if not self:IsOpen() then return end
+        self.closing = true
+        deactivate(self)
+        for _, item in ipairs(items) do item:EnableMouse(false) end
+        DS.disappear(self, "menu", self.position)
+    end
+
+    menu:SetScript("OnHide", function(self)
+        DS.fade(self, 1)
+        if not self.closing then deactivate(self) end
+        self.closing = false
     end)
 
     function menu:Open(spec)
+        self.closing = false
+        for _, item in ipairs(items) do item:EnableMouse(true) end
         spec = spec or {}
         self.title:SetWidth(0)
         self.title:SetHeight(0)
@@ -1690,10 +1758,11 @@ function DS.createContextMenu(parent, opts)
         else
             self:SetScript("OnKeyDown", nil)
         end
-        DS.appear(self, "menu", function(rem)
+        self.position = function(rem)
             self:ClearAllPoints()
             self:SetPoint("TOPLEFT", parent, "TOPLEFT", posX, -posY + slide * rem)
-        end)
+        end
+        DS.appear(self, "menu", self.position)
     end
 
     return menu
@@ -1900,8 +1969,9 @@ function DS.createEmptyState(parent, opts)
     box.title = title
     box.subtitle = subtitle
 
+    local hasDetail = true
     local function layout(h)
-        local centerY = math.floor(h / 2) - 24
+        local centerY = math.floor(h / 2) - (hasDetail and 24 or 11)
         accentRule:ClearAllPoints()
         accentRule:SetPoint("TOP", 0, -(centerY - 12))
         title:ClearAllPoints()
@@ -1919,6 +1989,11 @@ function DS.createEmptyState(parent, opts)
     function box:SetMessage(heading, detail)
         title:SetText(heading or "")
         subtitle:SetText(detail or "")
+        local showDetail = detail ~= nil and detail ~= ""
+        if hasDetail ~= showDetail then
+            hasDetail = showDetail
+            layout(boxH)
+        end
     end
 
     layout(boxH)

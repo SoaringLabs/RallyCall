@@ -32,8 +32,39 @@ local function message(s)
     R.message=s
     R.status()
 end
+-- Let Blizzard handle Escape ordering without hiding the visible panel mid-fade.
+local escape = CreateFrame("Frame", "RallyCallPanelEscape", frame)
+escape:Hide()
+table.insert(UISpecialFrames, "RallyCallPanelEscape")
+local closing = CreateFrame("Frame", nil, frame)
+closing:SetAllPoints(frame)
+closing:SetFrameLevel(frame:GetFrameLevel()+100)
+closing:EnableMouse(true)
+closing:EnableMouseWheel(true)
+closing:Hide()
+
+function R.closePanel()
+    if not frame:IsShown() or closing:IsShown() then return end
+    closing:Show()
+    escape:Hide()
+    R.DS.getTooltip():Hide()
+    R.DS.disappear(frame, "panel")
+end
+escape:SetScript("OnHide",function(self)
+    if not self:IsShown() then R.closePanel() end
+end)
+
 function RallyCall_Toggle()
-    if R.db then frame:SetShown(not frame:IsShown()) end
+    if not R.db then return end
+    if closing:IsShown() then
+        closing:Hide()
+        escape:Show()
+        R.DS.fade(frame, 1, R.DS.motion.panel*(1-frame:GetAlpha()))
+    elseif frame:IsShown() then
+        R.closePanel()
+    else
+        frame:Show()
+    end
 end
 SLASH_RALLYCALL1="/rally"
 SlashCmdList.RALLYCALL=RallyCall_Toggle
@@ -434,6 +465,7 @@ end
 events:SetScript("OnEvent",function(_,event,first,second)
     if R.db then R.recruitEvent(event) end
     if event=="PLAYER_LOGIN" then
+        local firstLogin = RallyCallDB == nil
         RallyCallDB=RallyCallDB or {}
         R.db=RallyCallDB
         if type(R.db.blockedLeaders)~="table" then R.db.blockedLeaders={} end
@@ -445,7 +477,9 @@ events:SetScript("OnEvent",function(_,event,first,second)
         R.sortMode=R.nextSort[R.db.sortMode] and R.db.sortMode or "latest"
         R.db.angle=R.db.angle or 2.5
         R.initPanel()
-        print(R.DS.colorize(R.L("RALLYCALL"),"accent").."  "..R.L("TYPE_RALLY_COMMAND"))
+        if firstLogin then
+            print(R.DS.colorize(R.L("RALLYCALL"),"accent").."  "..R.L("TYPE_RALLY_COMMAND"))
+        end
     elseif not R.db then return
     elseif event=="PLAYER_REGEN_DISABLED" then
         combat=true
@@ -517,6 +551,9 @@ local function cleanup()
     C_Timer.After((age<30 and 30 or 120)-age,cleanup)
 end
 frame:SetScript("OnHide",function()
+    closing:Hide()
+    escape:Hide()
+    R.DS.fade(frame, 1)
     changed=nil
     hiddenAt=GetTime()
     if not cleanupScheduled then cleanupScheduled=true;C_Timer.After(30,cleanup) end
@@ -525,6 +562,7 @@ frame:SetScript("OnHide",function()
     R.nextRefresh,dirty=nil,nil
 end)
 frame:SetScript("OnShow",function()
+    escape:Show()
     if WorldMapFrame and WorldMapFrame:IsShown() and R.clearMapReturn then
         R.clearMapReturn()
     end
@@ -544,6 +582,7 @@ frame:SetScript("OnShow",function()
 end)
 local elapsed=0
 frame:SetScript("OnUpdate",function(_,dt)
+    if closing:IsShown() then return end
     elapsed=elapsed+dt
     if elapsed<0.25 then return end
     elapsed=0

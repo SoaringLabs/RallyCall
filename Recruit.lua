@@ -123,36 +123,12 @@ function R.closeRecruit()
     release()
 end
 
-local function position(alpha)
-    ui.shade:SetAlpha(alpha)
-    ui.dialog:SetPoint("CENTER",ui.shade,"CENTER",0,-6*(1-alpha))
-end
-
-local function transition(goal)
-    local start=ui.shade:GetAlpha()
-    local elapsed=0
-    local duration=DS.motion.panel*math.abs(goal-start)
-    if duration==0 then
-        if goal==0 then R.closeRecruit() end
-        return
-    end
-    ui.shade:SetScript("OnUpdate",function(self,dt)
-        elapsed=elapsed+dt
-        local left=math.max(0,1-elapsed/duration)
-        position(goal+(start-goal)*left*left)
-        if left==0 then
-            self:SetScript("OnUpdate",nil)
-            if goal==0 then R.closeRecruit() end
-        end
-    end)
-end
-
 local function dismiss()
     if not form then return end
     form,confirm=nil,nil
     if lease then lease.comment.EditBox:ClearFocus() end
     ui.blocker:Show()
-    transition(0)
+    DS.transitionDialog(ui.shade,ui.dialog,ui.shade:GetAlpha(),0,R.closeRecruit)
 end
 
 local function button(parent,x,y,w,h,label,click,variant)
@@ -217,7 +193,9 @@ local function build()
     end
     ui.noteTitle=text(f,424,169,274,24,R.L("RECRUITMENT_NOTE"))
     ui.input=DS.createSurface(f,{x=424,y=201,w=274,h=131,bg="bgInput",border="borderControl"})
-    ui.note=text(ui.input,7,4,260,123,"","textPrimary")
+    ui.note=DS.createText(ui.input,{
+        x=7,y=4,w=260,h=123,color="textPrimary",align="LEFT",valign="TOP",wrap=true,
+    })
     local footer=DS.createSurface(f,{x=1,y=345,w=710,h=46,bg="bgFooter"})
     DS.createSurface(footer,{x=0,y=0,w=710,h=1,bg="borderSubtle"})
     ui.remove=button(footer,13,11,98,DS.size.controlSm,R.L("CANCEL_LISTING"),function()
@@ -401,9 +379,7 @@ function R.openRecruit()
     if not edit then draft=d end
     selectCategory(d.cat or 2)
     ui.blocker:Hide()
-    position(start)
-    ui.shade:Show()
-    transition(1)
+    DS.transitionDialog(ui.shade,ui.dialog,start,1)
 end
 
 local function sameActivities(expected,actual)
