@@ -108,7 +108,7 @@ local function addRoster(row)
 end
 
 local function showRowTooltip(b)
-    if blockMenu and blockMenu:IsShown() then return end
+    if blockMenu and blockMenu:IsOpen() then return end
     local row = b.row
     if not row then return end
     tip:Begin(b, { anchor = "RIGHT", minWidth = 268, maxWidth = 340 })
@@ -314,7 +314,7 @@ local function rowWidget(parent,solo)
     })
 
     local function syncVisual()
-        local menuTarget = blockMenu and blockMenu:IsShown() and blockMenu.widget == b and b.row and b.row.key == blockMenu.key
+        local menuTarget = blockMenu and blockMenu:IsOpen() and blockMenu.widget == b and b.row and b.row.key == blockMenu.key
         local hovered = b._rowHover or b._btnHover or menuTarget
         local alpha = b.row and maskAlpha(b.row) or 0
         DS.fade(b.mask, alpha, DS.motion.row)
@@ -462,7 +462,7 @@ local function paint(b, row, showTeam, descriptionX)
         if b.invite then b.invite.target=nil end
     end
     b.row = row
-    if blockMenu and blockMenu:IsShown() and blockMenu.widget == b
+    if blockMenu and blockMenu:IsOpen() and blockMenu.widget == b
         and (not row or row.key ~= blockMenu.key or row.leader ~= blockMenu.nameKey) then
         blockMenu:Hide()
     end
@@ -780,7 +780,7 @@ local triggerTipTwoCols = {
 }
 local menu
 local function showSelectorTooltip()
-    if (menu and menu:IsOpen()) or (blockMenu and blockMenu:IsShown()) then return end
+    if (menu and menu:IsOpen()) or (blockMenu and blockMenu:IsOpen()) then return end
     local sel = R.activeSelection()
     if #sel < 2 then return end
     local catName = R.L(categoryKey(sel[1].category) or "CUSTOM")
@@ -806,8 +806,6 @@ local function showSelectorTooltip()
             tip:AddColumns(triggerTipCols, { item.name, R.activityLevelLabel(item) })
         end
     end
-    tip:AddDivider(6, 4)
-    tip:AddLine(R.L("TRIGGER_MULTI_HINT"), "textMuted", { style = "caption" })
     tip:Finish()
 end
 selector:HookScript("OnEnter", showSelectorTooltip)
@@ -822,7 +820,7 @@ local entrance = DS.createButton(selector, {
         local p = R.dungeonEntrance(sel[1])
         if not p then return end
         tip:Begin(self, {anchor="RIGHT", minWidth=152})
-        tip:AddTitle(R.L("CLICK_TO_MARK_THE_ENTRANCE_ON_THE_MAP"), "accentBright")
+        tip:AddTitle(R.L("MARK_ENTRANCE_ON_MAP"), "accentBright")
         tip:AddLine(string.format("%s  %.1f, %.1f", R.L("ZONE_" .. p[1], R.L("UNKNOWN")), p[2], p[3]), "textSecondary")
         tip:Finish()
     end,
@@ -916,7 +914,7 @@ local refreshBtn = DS.createButton(query, {
 
 DS.addDivider(bar, "VERTICAL", { x = settingsX - DS.space.lg, insetTop = 11, insetBottom = 11, color = "borderSubtle" })
 
-DS.createButton(bar, {
+bar.closeButton = DS.createButton(bar, {
     x = closeX,
     y = TITLE_CONTROL_Y,
     w = DS.size.controlSm,
@@ -925,7 +923,7 @@ DS.createButton(bar, {
     icon = "xRegular",
     iconSize = TITLE_ICON_SIZE,
     iconOnly = true,
-    onClick = function() frame:Hide() end,
+    onClick = function() R.closePanel() end,
 })
 
 -- Session-local choices survive dungeon changes and pause in raids.
@@ -963,15 +961,6 @@ end
 local resetFilters = DS.createButton(controls, {
     x=430, y=TITLE_CONTROL_Y, w=64, h=DS.size.controlSm, label=R.L("RESET"), icon="close", variant="ghost", onClick=clearFilters,
 })
-local nonDungeonNote = DS.createSurface(query, {
-    x = selectX + selectW + 14, y = 0, w = math.max(120, refreshX - (selectX + selectW + 24)), h = QUERY_H,
-})
-DS.addDivider(nonDungeonNote, "VERTICAL", { x = 0, insetTop = 9, insetBottom = 9, color = "borderControl" })
-nonDungeonNote.label = DS.createText(nonDungeonNote, {
-    x = 12, y = 0, w = math.max(100, refreshX - (selectX + selectW + 38)), h = QUERY_H,
-    style = "caption", size = 11, color = "textFaint",
-})
-nonDungeonNote:Hide()
 local playerBar=DS.createSurface(query,{x=selectX+selectW,y=0,w=refreshX-selectX-selectW,h=QUERY_H})
 local classTrigger,classMenu,updateChoices
 local function buildPlayerFilters()
@@ -1296,16 +1285,7 @@ blockedEntry = DS.createButton(footerBar, {
     iconGap = 5,
     iconOffsetY = -1,
     label = R.L("BLOCKED_FOOTER"),
-    onEnter = function(self)
-        if blockedModal and blockedModal:IsOpen() then return end
-        tip:Begin(self, { anchor = "LEFT", minWidth = 176 })
-        tip:AddTitle(R.L("MANAGE_BLOCKED_LEADERS"), "accentBright")
-        tip:AddLine(R.L("BLOCKED_MODAL_HINT"), "textSecondary", { style = "caption", padTop = 2 })
-        tip:Finish()
-    end,
-    onLeave = function(self) tip:HideFor(self) end,
-    onClick = function(self)
-        tip:HideFor(self)
+    onClick = function()
         if blockedModal and blockedModal:IsOpen() then
             closeBlockedLeaders()
         else
@@ -1482,8 +1462,8 @@ local function updateEmptyState(count)
     if welcome then welcome:Hide() end
     clearEmpty:SetShown(filteredOut)
     clearEmpty:SetLabel(players and R.L("CLEAR_PLAYER_FILTERS") or R.L("CLEAR_ROLE_FILTERS"))
-    if filteredOut and players then
-        emptyState:SetMessage(R.L("NO_MATCHING_PLAYERS"),R.L("TRY_WIDER_CLASSES_ROLES"))
+    if filteredOut then
+        emptyState:SetMessage(R.L(players and "NO_MATCHING_PLAYERS" or "NO_MATCHING_GROUPS"))
         emptyState:Show()
         return
     end
@@ -1507,11 +1487,9 @@ local function updateEmptyState(count)
         for i, item in ipairs(sel) do names[i] = item.name end
         emptyState:SetMessage(players and R.L("FINDING_PLAYERS") or R.L("FINDING_GROUPS"), table.concat(names, R.L("LIST_SEPARATOR")))
     elseif not R.updated then
-        emptyState:SetMessage(R.message and R.message ~= "" and R.message or R.L("WAITING_FOR_RESULTS"), R.L("REFRESH_TO_RETRY"))
-    elseif #sel > 1 then
-        emptyState:SetMessage(R.L(players and "NO_PLAYERS_FOR_SELECTED" or "NO_GROUPS_FOR_SELECTED"), R.L("NO_GROUPS_FOR_SELECTED_HINT"))
+        emptyState:SetMessage(R.message and R.message ~= "" and R.message or R.L("WAITING_FOR_RESULTS"))
     else
-        emptyState:SetMessage(players and R.L("NO_PLAYERS_FOR_ACTIVITY") or R.L("NO_GROUPS_FOR_ACTIVITY"), R.L("REFRESH_OR_AUTO"))
+        emptyState:SetMessage(players and R.L("NO_PLAYERS_FOR_ACTIVITY") or R.L("NO_GROUPS_FOR_ACTIVITY"))
     end
     emptyState:Show()
 end
@@ -1527,7 +1505,7 @@ end
 local poolSize=LIST_H/ROW_H+2
 local teamColumn,noteX
 bindViewport=function(y,force)
-    if blockMenu and blockMenu:IsShown() and (force or blockMenu.scroll~=y) then blockMenu:Hide() end
+    if blockMenu and blockMenu:IsOpen() and (force or blockMenu.scroll~=y) then blockMenu:Hide() end
     local widgets=players and playerWidgets or groupWidgets
     local first=math.max(1,math.floor(y/ROW_H))
     local last=math.min(#display,first+poolSize-1)
@@ -1573,7 +1551,7 @@ function R.patchRows(rows,old)
                 or r.n~=prev.n or r.created~=prev.created or r.class~=prev.class
                 or r.roles.TANK~=prev.roles.TANK or r.roles.HEALER~=prev.roles.HEALER
                 or r.roles.DAMAGER~=prev.roles.DAMAGER then return false end
-            if blockMenu and blockMenu:IsShown() and blockMenu.key==r.key and blockMenu.nameKey~=r.leader then
+            if blockMenu and blockMenu:IsOpen() and blockMenu.key==r.key and blockMenu.nameKey~=r.leader then
                 blockMenu:Hide()
             end
             replacements[prev]=r
@@ -1611,11 +1589,6 @@ local function draw(reset)
     local showFilters = not players and R.selected ~= nil and R.selected.category == 2
     controls:SetShown(showFilters)
     resetFilters:SetShown(showFilters and active)
-    local showNonDungeon = not players and R.selected ~= nil and R.selected.category ~= 2
-    nonDungeonNote:SetShown(showNonDungeon)
-    if showNonDungeon then
-        nonDungeonNote.label:SetText(R.L("MULTI_SELECT_CATEGORY_HINT"):format(R.L(categoryKey(R.selected.category) or "CUSTOM")))
-    end
     for role, group in pairs(roleGroups) do
         local choice = filters[role]
         group:Select(choice == "none" and 2 or choice == "has" and 3 or 1, not showFilters)
@@ -1653,19 +1626,13 @@ local function draw(reset)
     end
     R.syncAuto()
 
-    local selPrefix = (#selection > 1) and R.L("MULTI_SELECTED_PREFIX"):format(#selection) or ""
-    local summary = selPrefix .. R.L("TOTAL_COUNT"):format(#display)
-    if applied and not players then
-        summary = selPrefix .. R.L("SHOWING_COUNT"):format(stats.matched, stats.total)
+    local summary
+    if applied then
+        summary = R.L(players and "SHOWING_PLAYERS_COUNT" or "SHOWING_COUNT"):format(stats.matched, stats.total)
         if #display > stats.matched then summary = summary .. R.L("PINNED_ONE") end
-        if stats.unknown > 0 then summary = summary .. " · " .. R.L("UNKNOWN_ROLES_COUNT"):format(stats.unknown) end
-    end
-    if players then
-        if applied then
-            summary=selPrefix .. R.L("SHOWING_PLAYERS_COUNT"):format(stats.matched,stats.total)..(#display>stats.matched and R.L("PINNED_ONE") or "")
-        else
-            summary=selPrefix .. R.L("TOTAL_PLAYERS_COUNT"):format(#display)
-        end
+        if not players and stats.unknown > 0 then summary = summary .. " · " .. R.L("UNKNOWN_ROLES_COUNT"):format(stats.unknown) end
+    else
+        summary = R.L(players and "TOTAL_PLAYERS_COUNT" or "TOTAL_COUNT"):format(#display)
     end
     footerLeft:SetText(R.manualLoading and "" or R.selected and summary or R.L("UNSELECTED_ACTIVITY"))
     footerRight:SetText(players and R.L("SORT_LATEST") or footerSort[R.sortMode])
@@ -1704,7 +1671,7 @@ function R.confirmBlock(widget)
                 local targetWidget = blockMenu.widget
                 local row = targetWidget and targetWidget.row
                 local key, name = blockMenu.key, blockMenu.nameKey
-                blockMenu:Hide()
+                blockMenu:Close()
                 if not R.canBlockLeader(row) or row.key ~= key or row.leader ~= name then return end
                 R.db.blockedLeaders[name] = true
                 draw()
@@ -1723,7 +1690,7 @@ function R.confirmBlock(widget)
             label = R.L("MANAGE_BLOCKED_LEADERS"),
             hasMeta = true,
             onClick = function()
-                blockMenu:Hide()
+                blockMenu:Close()
                 openBlockedLeaders()
             end,
         })
@@ -1817,7 +1784,7 @@ end
 -- Activity Dropdown Popover (shared by Find Groups and Find Players)
 local MENU_ROW_H = 28
 local MENU_W, MENU_MAX_H, CATEGORY_W = english and 516 or 474, 12 * MENU_ROW_H, 134
-local CROSS_BANNER_H, MENU_FOOTER_H = 26, 42
+local MENU_FOOTER_H = 42
 local LEVEL_W = english and 60 or 56
 local PIN_W, PIN_H, PIN_GAP = 22, 20, 6
 local CHECK_W = 14
@@ -1831,15 +1798,6 @@ menu = DS.createPopover(body, {
 
 local ITEM_W = MENU_W - CATEGORY_W - 8
 
-local crossBanner = DS.createSurface(menu, {
-    x = CATEGORY_W, y = 1, w = MENU_W - CATEGORY_W - 1, h = CROSS_BANNER_H,
-    bg = "accentTint",
-})
-DS.addDivider(crossBanner, "HORIZONTAL", { color = "borderSubtle" })
-crossBanner.label = DS.createText(crossBanner, {
-    x = 10, y = 0, w = MENU_W - CATEGORY_W - 104, h = CROSS_BANNER_H,
-    style = "caption", size = 11, color = "textSecondary",
-})
 local showCategory
 local draftCat, draftIds, viewingCat = nil, {}, nil
 local function copyArray(src)
@@ -1869,18 +1827,6 @@ local function isDraftDirty()
     end
     return false
 end
-
-crossBanner.backBtn = DS.createButton(crossBanner, {
-    x = MENU_W - CATEGORY_W - 92, y = 2, w = 86, h = CROSS_BANNER_H - 4,
-    variant = "ghost", textStyle = "caption", fontSize = 11, align = "RIGHT", padRight = 6,
-    label = R.L("BACK_TO_DRAFT_CATEGORY"),
-    onClick = function()
-        if draftCat then showCategory(draftCat) end
-    end,
-})
-DS.setTextColor(crossBanner.backBtn.caption, "accent")
-crossBanner:Hide()
-menu.crossBanner = crossBanner
 
 local menuScroll = DS.createScrollArea(menu, {
     x = CATEGORY_W,
@@ -1919,7 +1865,7 @@ menuFooter.clearBtn = DS.createButton(menuFooter, {
     end,
 })
 menuFooter.applyBtn = DS.createButton(menuFooter, {
-    w = english and 92 or 80, h = 24,
+    w = english and 74 or 72, h = 24,
     variant = "primary", textStyle = "caption", fontSize = 11, label = R.L("SEARCH"),
     onClick = function() commitDraft() end,
 })
@@ -1986,9 +1932,8 @@ function details:ShowRaid(btn)
     if not lock or not menu:IsOpen() then self:Clear(); return end
     self.owner = btn
     self:Highlight()
-    local bannerH = crossBanner:IsShown() and CROSS_BANNER_H or 0
     local offset = (btn.menuY or ((btn.menuIndex-1)*MENU_ROW_H)) - menuScroll.view:GetVerticalScroll()
-    self.edge:SetPoint("TOPRIGHT", self, "TOPLEFT", 0, -4-bannerH-offset)
+    self.edge:SetPoint("TOPRIGHT", self, "TOPLEFT", 0, -4-offset)
     self.title:SetText(btn.activity.name)
     self.count:SetText(btn.progress:GetText())
     DS.setTextColor(self.count, progressColor(lock))
@@ -2129,10 +2074,8 @@ local function showPinTooltip(pinBtn, a)
     local p = R.dungeonEntrance(a)
     if not p then return end
     tip:Begin(pinBtn, { anchor = "RIGHT", minWidth = 200, maxWidth = 260, gap = 10 })
-    tip:AddTitle(R.L("CLICK_TO_MARK_THE_ENTRANCE_ON_THE_MAP"), "accentBright")
+    tip:AddTitle(R.L("MARK_ENTRANCE_ON_MAP"), "accentBright")
     tip:AddLine(string.format("%s  %.1f, %.1f", R.L("ZONE_" .. p[1], R.L("UNKNOWN")), p[2], p[3]), "textSecondary")
-    tip:AddDivider(5, 4)
-    tip:AddLine(R.L("ENTRANCE_ROW_PIN_HINT"):format(a.name), "textMuted", { style = "caption", wrap = true })
     tip:Finish()
 end
 
@@ -2434,27 +2377,17 @@ local function updateMenuFooter()
     menuFooter.summary:ClearAllPoints()
     menuFooter.summary:SetPoint("TOPLEFT", menuFooter, "TOPLEFT", textX, 0)
     if n == 0 then
-        menuFooter.summary:SetText(R.L("DRAFT_SELECT_AT_LEAST_ONE"))
-        DS.setTextColor(menuFooter.summary, "textMuted")
+        menuFooter.summary:SetText("")
     elseif hasOtherCat then
         local catName = R.L(categoryKey(draftCat) or "CUSTOM")
         menuFooter.summary:SetText(R.L("DRAFT_OTHER_CATEGORY"):format(catName, n))
         DS.setTextColor(menuFooter.summary, "accentBright")
-    elseif dirty then
-        menuFooter.summary:SetText(R.L("DRAFT_SELECTED_UNAPPLIED"):format(n))
-        DS.setTextColor(menuFooter.summary, "accentBright")
     else
         menuFooter.summary:SetText(R.L("DRAFT_SELECTED_COUNT"):format(n))
-        DS.setTextColor(menuFooter.summary, "textSecondary")
+        DS.setTextColor(menuFooter.summary, dirty and "accentBright" or "textSecondary")
     end
-    local applyText = n > 0 and R.L("SEARCH_COUNT"):format(n) or R.L("SEARCH")
-    menuFooter.applyBtn:SetLabel(applyText)
-    local applyW = math.max(english and 74 or 72, math.ceil(measureWidth(menuFooter.applyBtn.caption)) + 20)
-    menuFooter.applyBtn:SetButtonWidth(applyW)
     menuFooter.applyBtn:SetControlEnabled(n > 0)
-    menuFooter.cancelBtn:ClearAllPoints()
-    menuFooter.cancelBtn:SetPoint("RIGHT", menuFooter.applyBtn, "LEFT", -6, 0)
-
+    local applyW = menuFooter.applyBtn:GetWidth()
     local rightButtonsW = 10 + applyW + 6 + menuFooter.cancelBtn:GetWidth() + 8
     local clearW = n > 0 and (menuFooter.clearBtn:GetWidth() + 6) or 0
     local maxSummaryW = math.max(60, (MENU_W - 2) - textX - rightButtonsW - clearW)
@@ -2509,18 +2442,6 @@ showCategory = function(category, keepScroll)
         end
     end
 
-    local showBanner = #draftIds > 0 and draftCat ~= category
-    crossBanner:SetShown(showBanner)
-    if showBanner then
-        local draftCatName = R.L(categoryKey(draftCat) or "CUSTOM")
-        crossBanner.label:SetText(R.L("CROSS_CATEGORY_BANNER"):format(draftCatName, #draftIds))
-        local backW = math.ceil(measureWidth(crossBanner.backBtn.caption)) + 12
-        crossBanner.backBtn:SetButtonWidth(backW)
-        crossBanner.backBtn:ClearAllPoints()
-        crossBanner.backBtn:SetPoint("RIGHT", crossBanner, "RIGHT", -6, 0)
-        crossBanner.label:SetWidth(math.max(60, (MENU_W - CATEGORY_W - 1) - 10 - backW - 10))
-    end
-
     local selectedGroups, groupCounts = {}, {}
     if category == 116 then
         for _, a in ipairs(catalog) do
@@ -2535,9 +2456,7 @@ showCategory = function(category, keepScroll)
         end
     end
 
-    local bannerH = showBanner and CROSS_BANNER_H or 0
     local footerH = MENU_FOOTER_H
-    local maxListH = MENU_MAX_H - bannerH
 
     local count, scroll, firstCheckedScroll, y, headers = 0, 0, nil, 0, 0
     local lastGroup
@@ -2573,7 +2492,7 @@ showCategory = function(category, keepScroll)
             updateProgress(btn, locks, weekly)
             btn:Show()
             if checked and not firstCheckedScroll then
-                firstCheckedScroll = category==116 and math.max(0, y + MENU_ROW_H - maxListH) or y
+                firstCheckedScroll = category==116 and math.max(0, y + MENU_ROW_H - MENU_MAX_H) or y
             end
             y=y+MENU_ROW_H
         end
@@ -2584,17 +2503,13 @@ showCategory = function(category, keepScroll)
     for i=headers+1,#groupButtons do groupButtons[i]:Hide() end
     noActivities:SetShown(y == 0)
 
-    local minListH = math.max(MENU_ROW_H, #R.categories * MENU_ROW_H - bannerH)
-    local height = math.min(maxListH, math.max(minListH, y))
-    menuScroll.view:ClearAllPoints()
-    menuScroll.view:SetPoint("TOPLEFT", menu, "TOPLEFT", CATEGORY_W, -(4 + bannerH))
-    menuScroll.track:ClearAllPoints()
-    menuScroll.track:SetPoint("TOPLEFT", menu, "TOPLEFT", CATEGORY_W + ITEM_W + 2, -(4 + bannerH))
+    local minListH = math.max(MENU_ROW_H, #R.categories * MENU_ROW_H)
+    local height = math.min(MENU_MAX_H, math.max(minListH, y))
     menuScroll:SetViewportHeight(height)
     menuScroll:SetContentHeight(math.max(height, y))
     menuScroll:ScrollTo(keepScroll ~= nil and keepScroll or (firstCheckedScroll or scroll))
 
-    local totalH = height + bannerH + 8 + footerH
+    local totalH = height + 8 + footerH
     menu:SetHeight(totalH)
     catDivider:ClearAllPoints()
     catDivider:SetPoint("TOPLEFT", CATEGORY_W - 1, 0)
@@ -2645,7 +2560,6 @@ function menu:SetItemsEnabled(enabled)
         tip:Hide()
     end
     menuScroll.view:EnableMouseWheel(enabled)
-    crossBanner.backBtn:EnableMouse(enabled)
     menuFooter.clearBtn:EnableMouse(enabled)
     menuFooter.cancelBtn:EnableMouse(enabled)
     menuFooter.applyBtn:EnableMouse(enabled)
@@ -2688,18 +2602,20 @@ function R.menu()
     menu:SetOpen(true)
 end
 
--- Keep the title bar interactive and dim only the browser below it.
+-- Cover the title bar too, so only the drawer close button is available.
 local settingsShade = DS.createSurface(body, {
-    x=0, y=TITLE_H, w=BODY_W, h=BODY_H-TITLE_H, bg="bgShadow",
+    x=0, y=0, w=BODY_W, h=BODY_H, bg="bgShadow",
 })
 DS.raiseOverlay(settingsShade)
 settingsShade:EnableMouse(true)
 settingsShade:EnableMouseWheel(true)
 settingsShade:Hide()
 local drawer = DS.createSurface(settingsShade, {
-    x=BODY_W-288, y=0, w=288, h=BODY_H-TITLE_H,
-    bg="bgFrame", border="borderFrame", corners=true,
+    x=BODY_W-288, y=0, w=288, h=BODY_H,
+    bg="bgFrame",
 })
+-- The main window already frames the other three edges.
+DS.addDivider(drawer,"VERTICAL",{x=0,color="borderFrame"})
 drawer:EnableMouse(true)
 drawer:EnableMouseWheel(true)
 drawer:Hide()
@@ -2717,6 +2633,7 @@ local function animateSettings(open)
     local elapsed = 0
     if open then
         renderSettings(start)
+        bar.closeButton:Hide()
         settingsShade:Show()
         drawer:Show()
     end
@@ -2803,6 +2720,13 @@ local function buildBlockedModal()
     dialog:EnableMouse(true)
     dialog:EnableMouseWheel(true)
 
+    local blocker = CreateFrame("Frame", nil, shade)
+    blocker:SetAllPoints(shade)
+    blocker:SetFrameLevel(dialog:GetFrameLevel()+20)
+    blocker:EnableMouse(true)
+    blocker:EnableMouseWheel(true)
+    blocker:Hide()
+
     local topAccent = dialog:CreateTexture(nil, "ARTWORK")
     topAccent:SetPoint("TOPLEFT", 1, -1)
     topAccent:SetPoint("TOPRIGHT", -1, -1)
@@ -2867,6 +2791,7 @@ local function buildBlockedModal()
 
     local modal = {
         shade = shade,
+        blocker = blocker,
         dialog = dialog,
         head = headBar,
         title = titleLabel,
@@ -2881,7 +2806,7 @@ local function buildBlockedModal()
     local searchBox = DS.createSearchBox(subbar, {
         x = 14,
         y = 7,
-        w = 238,
+        w = MODAL.innerW - 28,
         h = 26,
         placeholder = R.L("BLOCKED_SEARCH_PLACEHOLDER"),
         onChange = function()
@@ -2892,17 +2817,6 @@ local function buildBlockedModal()
         end,
     })
     modal.searchBox = searchBox
-    modal.subbarScope = DS.createText(subbar, {
-        x = 262,
-        y = 0,
-        w = MODAL.innerW - 262 - 14,
-        h = MODAL.subbarH,
-        style = "caption",
-        size = 11,
-        color = "textFaint",
-        align = "RIGHT",
-        text = R.L("BLOCKED_GROUPS_HIDDEN"),
-    })
 
     local btnW = english and 68 or 54
     local btnX = MODAL.listW - 10 - btnW
@@ -2981,7 +2895,6 @@ local function buildBlockedModal()
         size = 11,
         color = "textFaint",
         align = "LEFT",
-        text = R.L("BLOCKED_MODAL_HINT"),
     })
     -- Keep the previous list in memory only. Undo merges any later blocks.
     local previous
@@ -2995,7 +2908,7 @@ local function buildBlockedModal()
             modalFooter.clear:SetLabel(R.L("UNBLOCK_ALL"):format(total))
         end
         modalFooter.hint:SetText(undoing and R.L("UNBLOCKED_ALL"):format(previous.count)
-            or R.L("BLOCKED_MODAL_HINT"))
+            or "")
         local action = undoing and modalFooter.undo or (showClear and modalFooter.clear or nil)
         if action then
             local width = math.ceil(measureWidth(action.caption)) + 20
@@ -3026,7 +2939,7 @@ local function buildBlockedModal()
         C_Timer.After(8, function()
             if previous ~= snapshot then return end
             previous = nil
-            if modal:IsOpen() then syncFooter(blockedCount()) end
+            if modal:IsOpen() then modal:Refresh(true) end
         end)
     end)
     modalFooter.undo = footerAction(R.L("UNDO_UNBLOCK_ALL"), function()
@@ -3175,7 +3088,7 @@ local function buildBlockedModal()
     shade:SetScript("OnMouseDown", function() closeBlockedLeaders() end)
     shade:SetScript("OnHide", function(self)
         modal._open = false
-        DS.fade(self, 1)
+        self:SetScript("OnUpdate", nil)
         self:SetScript("OnKeyDown", nil)
         for _, row in pairs(modal.rows) do
             row.unblockBtn.pressedName = nil
@@ -3257,7 +3170,9 @@ local function buildBlockedModal()
 
         local listY = y
         local listH = total == 0 and MODAL.emptyH or math.min(MODAL.maxRows, total) * MODAL.rowH
-        local modalH = listY + listH + MODAL.footerH + 1
+        local showFooter = total > 0 or previous ~= nil
+        modalFooter:SetShown(showFooter)
+        local modalH = listY + listH + (showFooter and MODAL.footerH or 0) + 1
         dialog:SetSize(MODAL.w, modalH)
 
         modalScroll.view:ClearAllPoints()
@@ -3283,7 +3198,7 @@ local function buildBlockedModal()
             if total == 0 then
                 modalEmpty:SetMessage(R.L("NO_BLOCKED_LEADERS"), R.L("NO_BLOCKED_LEADERS_HINT"))
             else
-                modalEmpty:SetMessage(R.L("NO_MATCHING_BLOCKED_LEADERS"), R.L("CLEAR_BLOCKED_SEARCH_HINT"))
+                modalEmpty:SetMessage(R.L("NO_MATCHING_BLOCKED_LEADERS"))
             end
             modalEmpty:Show()
         end
@@ -3306,12 +3221,21 @@ local function buildBlockedModal()
 end
 
 closeBlockedLeaders = function()
-    if not blockedModal or not blockedModal.shade:IsShown() then return end
-    blockedModal.shade:Hide()
+    local modal = blockedModal
+    if not modal or not modal:IsOpen() then return end
+    modal._open = false
+    modal.shade:SetScript("OnKeyDown", nil)
+    modal.searchBox:ClearFocus()
+    modal.blocker:Show()
+    tip:Hide()
+    DS.transitionDialog(modal.shade, modal.dialog, modal.shade:GetAlpha(), 0, function()
+        modal.shade:Hide()
+    end)
 end
 R.closeBlockedLeaders = closeBlockedLeaders
 
 openBlockedLeaders = function()
+    local start = blockedModal and blockedModal.shade:IsShown() and blockedModal.shade:GetAlpha() or 0
     if R.closeRecruit then R.closeRecruit() end
     R.dismiss()
     local modal = blockedModal or buildBlockedModal()
@@ -3320,13 +3244,10 @@ openBlockedLeaders = function()
     modal._open = true
     modal:Refresh(false)
     blockedEntry:SetState("active")
-    modal.shade:Show()
+    modal.blocker:Hide()
     modal.dialog:Show()
     modal:AttachKey()
-    DS.appear(modal.shade, "panel", function(rem)
-        modal.dialog:ClearAllPoints()
-        modal.dialog:SetPoint("CENTER", modal.shade, "CENTER", 0, -6 * rem)
-    end)
+    DS.transitionDialog(modal.shade, modal.dialog, start, 1)
 end
 R.openBlockedLeaders = openBlockedLeaders
 
@@ -3350,11 +3271,13 @@ local function buildSettings()
         chip:SetChecked(db[key])
         if apply then apply(db[key]) end
     end
-    local header=DS.createSurface(drawer,{x=1,y=1,w=286,h=34,bg="bgTitlebar"})
+    local innerW=drawer:GetWidth()-1
+    local header=DS.createSurface(drawer,{x=1,y=0,w=innerW,h=TITLE_H,bg="bgTitlebar"})
     DS.addDivider(header,"HORIZONTAL",{color="borderSubtle"})
-    label(header,14,0,220,34,R.L("SETTINGS"),"body","accentBright")
+    label(header,14,0,220,TITLE_H,R.L("SETTINGS"),"body","accentBright")
     DS.createButton(header, {
-        x=252, y=5, w=24, h=24, variant="ghost", icon="xRegular", iconSize=12, iconOnly=true,
+        x=innerW-DS.space.lg-DS.size.controlSm, y=TITLE_CONTROL_Y,
+        w=DS.size.controlSm, h=DS.size.controlSm, variant="ghost", icon="xRegular", iconSize=TITLE_ICON_SIZE, iconOnly=true,
         onClick=function() animateSettings(false) end,
     })
     toggle(49, R.L("MINIMAP_BUTTON"), "showMinimap", true, function(show)
@@ -3461,21 +3384,30 @@ local function buildSettings()
     transparency:SetScript("OnEvent", function(self, _, button) release(self, button) end)
     drawer:HookScript("OnHide", function() endPreview() end)
 
-    local bottom=drawer:GetHeight()-1
-    local scene=DS.createSurface(drawer,{x=1,y=bottom-FOOTER_H-124,w=286,h=124})
+    -- Keep the valley at its native 2:1 aspect ratio behind the about row.
+    local scene=DS.createSurface(drawer,{w=innerW,h=innerW/2})
+    scene:SetPoint("BOTTOMLEFT",drawer,"BOTTOMLEFT",1,0)
     local art=scene:CreateTexture(nil,"BACKGROUND")
     art:SetAllPoints(scene)
     art:SetTexture("Interface\\AddOns\\RallyCall\\RallyValley.blp")
-    art:SetAlpha(.36)
+    art:SetAlpha(.44)
     if art.SetGradient and CreateColor then
         art:SetGradient("VERTICAL",CreateColor(1,1,1,1),CreateColor(1,1,1,0))
+        local shade=scene:CreateTexture(nil,"ARTWORK")
+        shade:SetPoint("BOTTOMLEFT",0,0)
+        shade:SetPoint("BOTTOMRIGHT",0,0)
+        shade:SetHeight(56)
+        shade:SetColorTexture(1,1,1,1)
+        local r,g,b=DS.rgba("bgFrame")
+        shade:SetGradient("VERTICAL",CreateColor(r,g,b,.88),CreateColor(r,g,b,0))
     end
-    label(scene,14,8,258,18,R.L("COMMAND_HINT"):format(DS.colorize("/rally","accentBright")),"caption","textMuted")
-    local footer=DS.createSurface(drawer,{w=286,h=FOOTER_H,bg="bgFooter"})
-    footer:SetPoint("BOTTOMLEFT",drawer,"BOTTOMLEFT",1,1)
-    footer:SetClipsChildren(true)
-    DS.addDivider(footer,"HORIZONTAL",{edge="TOP",color="borderFrame"})
-    local details=DS.createSurface(footer,{x=14,y=34,w=258,h=96})
+    local footer=DS.createSurface(drawer,{w=innerW,h=FOOTER_H})
+    footer:SetPoint("BOTTOMLEFT",drawer,"BOTTOMLEFT",1,0)
+    -- Keep the clickable row above the artwork and outside the details clip.
+    footer:SetFrameLevel(scene:GetFrameLevel()+1)
+    local reveal=DS.createSurface(footer,{x=0,y=FOOTER_H,w=innerW,h=104})
+    reveal:SetClipsChildren(true)
+    local details=DS.createSurface(reveal,{x=14,y=2,w=258,h=96})
     label(details,0,0,258,16,R.L("TAGLINE").."  ·  SoaringLabs","caption","accent")
     local function info(y,key,value)
         label(details,0,y,42,18,key,"caption","textMuted")
@@ -3490,6 +3422,8 @@ local function buildSettings()
     local function render(value)
         progress=value
         footer:SetHeight(FOOTER_H+104*value)
+        reveal:SetHeight(math.max(1,104*value))
+        reveal:SetShown(value>0)
         details:SetShown(value>0)
         details:SetAlpha(value)
         scene:SetShown(value<1)
@@ -3514,13 +3448,16 @@ local function buildSettings()
         end)
     end
     about=DS.createButton(footer,{
-        x=1,y=1,w=284,h=30,variant="ghost",align="RIGHT",padRight=28,textStyle="caption",
+        x=1,y=1,w=284,h=30,variant="segment",align="RIGHT",padRight=28,textStyle="caption",
+        onEnter=function(self) self.arrow:SetColor("textPrimary") end,
+        onLeave=function(self) self.arrow:SetColor("textMuted") end,
         label=R.L("ABOUT_HELP"),onClick=toggleAbout,
     })
     DS.createLogo(DS.createSurface(about,{x=13,y=6,w=18,h=18}),18)
     label(about,37,0,english and 56 or 40,30,R.L("RALLYCALL"))
     DS.createText(about,{x=english and 97 or 81,y=0,w=64,h=30,text=version,style="micro",color="textMuted"})
     about.arrow=DS.createIcon(about,"chevron",{point="RIGHT",ox=-12,size=10,direction="up"})
+    about:HookScript("OnHide",function(self) self.arrow:SetColor("textMuted") end)
     drawer:HookScript("OnHide",settle)
     render(0)
 end
@@ -3530,6 +3467,7 @@ drawer:SetScript("OnHide", function()
     settingsOpen = false
     settingsShade:SetScript("OnUpdate", nil)
     settingsShade:Hide()
+    bar.closeButton:Show()
     settingsButton:SetState("default")
 end)
 settingsButton = DS.createButton(bar, {
@@ -3553,7 +3491,7 @@ frame:SetScript("OnEvent", function(_,event)
         return
     end
     if not frame:IsShown() then return end
-    if blockMenu and blockMenu:IsShown() and not blockMenu:IsMouseOver() then blockMenu:Hide() end
+    if blockMenu and blockMenu:IsOpen() and not blockMenu:IsMouseOver() then blockMenu:Close() end
     if blockedModal and blockedModal:IsOpen()
         and not blockedModal.dialog:IsMouseOver()
         and not blockedEntry:IsMouseOver() then
@@ -3568,8 +3506,8 @@ frame:SetScript("OnEvent", function(_,event)
 end)
 
 function R.dismiss()
-    if blockMenu then blockMenu:Hide() end
-    closeBlockedLeaders()
+    if blockMenu and (blockMenu:IsOpen() or not frame:IsShown()) then blockMenu:Hide() end
+    if blockedModal then blockedModal.shade:Hide() end
     if undoBlock and not frame:IsShown() then undoBlock:Hide() end
     if classMenu then classMenu:SetOpen(false, not frame:IsShown()) end
     drawer:Hide()
@@ -3624,5 +3562,4 @@ function R.initPanel()
     launcher=createLauncher(db)
     launcher:SetShown(db.showLauncher)
     if db.showMinimap then mini:Show() else mini:Hide() end
-    table.insert(UISpecialFrames, "RallyCallPanel")
 end
