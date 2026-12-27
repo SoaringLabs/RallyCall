@@ -182,9 +182,13 @@ function methods:GetUnboundedStringWidth() return self.naturalWidth or self:GetS
 RAID_CLASS_COLORS.MAGE={colorStr="ff69ccf0"}
 RAID_CLASS_COLORS.DRUID={colorStr="ffff7d0a"}
 RAID_CLASS_COLORS.PRIEST={colorStr="ffffffff"}
+local addonVersion
+for line in io.lines(root.."RallyCall.toc") do
+    addonVersion = line:match("^## Version: (.+)$") or addonVersion
+end
 C_AddOns={GetAddOnMetadata=function(name, field)
     assert(name=="RallyCall" and field=="Version")
-    return "test-version"
+    return addonVersion
 end}
 CLASS_ICON_TCOORDS={DRUID={.75,1,0,.25}}
 local active
@@ -266,9 +270,51 @@ do
     print=original
     assert(hints==(firstLogin and 1 or 0))
     assert(R.db.showIntro==true and R.db.directIntro==false and R.introduction()=="")
+    assert(R.updateVersion==addonVersion:gsub("%-dev$","") and not R.updateNotice)
+    if firstLogin then
+        assert(R.db.lastUpdateVersion==R.updateVersion and not R.updatePending)
+    else
+        assert(not R.db.lastUpdateVersion and R.updatePending)
+    end
+end
+local function testUpgrade()
+    -- An existing account without a marker still needs the first announcement.
+    fire("PLAYER_REGEN_DISABLED")
+    RallyCall_Toggle()
+    assert(R.panel:IsShown() and not R.updateNotice and R.updatePending)
+    fire("PLAYER_REGEN_ENABLED")
+    assert(not R.updateNotice and not R.db.lastUpdateVersion)
+    R.panel:Hide()
+    SlashCmdList.RALLYCALL()
+    animate(.2)
+    local notice=assert(R.updateNotice)
+    assert(notice:IsShown() and notice.mouseEnabled and not R.updatePending)
+    assert(R.db.lastUpdateVersion==R.updateVersion and #requests==0)
+    assert(hasText(R.L("UPDATE_TEXT_1")) and hasText(R.L("UPDATE_TEXT_2")))
+    local escape,ok
+    for _,widget in ipairs(frames) do
+        if widget.name=="RallyCallPanelEscape" then escape=widget end
+        if widget.caption and widget.caption.text==R.L("UPDATE_OK") then ok=widget end
+    end
+    assert(ok.parent.parent==notice)
+    escape:Hide()
+    animate(.05)
+    assert(notice:IsShown() and notice:GetAlpha()<1)
+    animate(.2)
+    assert(not notice:IsShown() and escape:IsShown() and R.panel:IsShown())
+    R.panel:Hide()
+    RallyCall_Toggle()
+    assert(not notice:IsShown())
+    R.showUpdateNotice()
+    animate(.2)
+    ok:OnClick()
+    animate(.2)
+    assert(not notice:IsShown() and R.panel:IsShown())
+    print("PASS legacy update notice, combat deferral, Escape, acknowledgment and repeat opens")
 end
 if arg[2]=="release" then
-    R.panel:Show()
+    testUpgrade()
+    assert(hasText("更新公告"))
     assert(hasText("查找队伍") and R.locale=="zhCN")
     assert(R.activityName(812,"客户端原名")=="客户端原名")
     assert(R.activityName(812,"")=="黑石塔下层")
@@ -284,7 +330,8 @@ end
 if arg[2]=="preview" then
     C_CurrencyInfo={GetCurrencyInfo=function() return {quantity=9} end}
     C_QuestLog={IsQuestFlaggedCompleted=function(id) return id==83971 end}
-    R.panel:Show()
+    testUpgrade()
+    assert(hasText("What's New"))
     assert(hasText("Find Groups") and hasText("Dungeons") and not hasText("地下城"))
     -- Exercise the English controls with their real frame widths.
     for _,widget in ipairs(frames) do
@@ -517,6 +564,7 @@ end
 local entry=findWidget(function(w) return w.name=="RallyCallLauncher" end)
 entry:OnMouseDown()
 entry:OnClick()
+assert(not R.updateNotice,"a new install should only see the welcome hint")
 assert(#requests==0 and R.panel:IsShown() and R.sortMode=="latest" and not hasText("显示单人"))
 assert(_G.settingsButton==nil,"settings button must stay local to RallyCall")
 checkArtwork()
@@ -1302,7 +1350,7 @@ assert(R.panel:GetWidth()==972 and hasText("团队"))
 local summary=findWidget(function(w) return w.text=="共 1 条" end)
 local order=findWidget(function(w) return w.text=="人数多优先" end)
 do
-    local version=findWidget(function(w) return w.text=="vtest-version" end)
+    local version=findWidget(function(w) return w.text=="v"..addonVersion end)
     assert(version.parent==summary.parent and version.point[2]+version.w==R.panel:GetWidth()-16)
     assert(version.fontSize<order.fontSize)
     local function checkFooterGaps()
@@ -2637,7 +2685,7 @@ do
         assert(R.panel:IsShown() and R.panel:GetAlpha()==1)
     end
     gear:OnClick()
-    assert(drawer:IsShown() and hasText("test-version"))
+    assert(drawer:IsShown() and hasText(addonVersion))
     local shade=drawer.parent
     assert(shade:IsShown() and shade.mouseEnabled and shade:GetFrameStrata()=="HIGH")
     assert(drawer:GetFrameLevel()>shade:GetFrameLevel() and shade:GetFrameLevel()>action:GetFrameLevel())
@@ -2732,6 +2780,23 @@ do
         local details=find(function(w) return w.text=="github.com/SoaringLabs/RallyCall" end).parent
         assert(details:IsShown() and not common:IsShown() and not appearance:IsShown())
         assert(about._state=="active" and about.accentBar:IsShown() and about.icon._kind=="info")
+        local replay=button("更新公告")
+        replay:OnClick()
+        animate(.2)
+        local notice=assert(R.updateNotice)
+        assert(notice:IsShown() and notice:GetFrameLevel()>drawer:GetFrameLevel())
+        R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+        notice:OnMouseDown()
+        animate(.2)
+        assert(not notice:IsShown() and drawer:IsShown() and details:IsShown())
+        replay:OnClick()
+        animate(.2)
+        local close=find(function(w)
+            return w.icon and w.icon._kind=="xRegular" and w.parent.parent.parent==notice
+        end)
+        close:OnClick()
+        animate(.2)
+        assert(not notice:IsShown() and R.updateNotice==notice and R.db.lastUpdateVersion==addonVersion)
         button("界面外观"):OnClick()
         assert(appearance:IsShown() and not details:IsShown())
     end
@@ -3167,6 +3232,7 @@ do
     print=function(msg) assert(not msg:find("/rally",1,true)) end
     login:OnEvent("PLAYER_LOGIN")
     print=originalPrint
+    assert(not restored.updatePending and not restored.updateNotice)
     restored.panel:Show()
     assert(restored.db.delay==60 and restored.auto and restored.sortMode==R.sortMode)
     assert(restored.panel.scale==1.1 and restored.db.locked and restored.db.transparency==40)
@@ -3910,4 +3976,35 @@ do
     api.GetSearchResults, api.GetSearchResultInfo, api.GetSearchResultMemberCounts, api.GetSearchResultPlayerInfo = oldResults, oldResInfo, oldCounts, oldPlayer
     C_Map, C_SuperTrack, CreateVector2D, WorldMapFrame, GetCVarBool = oldMap, oldTrack, oldVector, oldWorldMap, oldCVar
     print("PASS RALLYCALL-32 multi-select, draft lifecycle, row entrance pins, map return, multi-hit UI, dedup, invalidation and shared tab results")
+end
+
+do
+    -- Simulate updates and rollbacks using the same account across UI reloads.
+    RallyCallDB={lastUpdateVersion="0.1.9"}
+    local function login(version,content)
+        local addon={}
+        addonVersion=version
+        for line in io.lines(root.."RallyCall.toc") do
+            local path=line:match("^([%w_/]+%.lua)%s*$")
+            if path then assert(loadfile(root..path))("RallyCall",addon) end
+        end
+        addon.LOCALE.zhCN.UPDATE_VERSION=content
+        frames[#frames]:OnEvent("PLAYER_LOGIN")
+        assert(not addon.updateNotice)
+        RallyCall_Toggle()
+        return addon
+    end
+    local upgraded=login("0.1.10","0.1.10")
+    assert(upgraded.updateNotice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.10")
+    upgraded.panel:Hide()
+    assert(not upgraded.updateNotice:IsShown() and not upgraded.updateNotice.OnUpdate)
+    assert(not login("0.1.10-dev","0.1.10").updateNotice)
+    local rollback=login("0.1.9","0.1.9")
+    assert(not rollback.updateNotice)
+    rollback.showUpdateNotice()
+    assert(rollback.updateNotice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.10")
+    local stale=login("0.2.0","0.1.10")
+    assert(not stale.updateVersion and not stale.updateNotice and RallyCallDB.lastUpdateVersion=="0.1.10")
+    assert(login("0.2.0","0.2.0").updateNotice:IsShown())
+    print("PASS update notice version ordering, panel close, dev parity, rollback and stale highlights")
 end

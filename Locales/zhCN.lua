@@ -482,6 +482,13 @@ R.LOCALE.zhCN = {
     FEEDBACK = "反馈",
     GITHUB_ISSUES_FEEDBACK = "GitHub Issues",
     ABOUT_HELP = "关于与帮助",
+    UPDATE_NOTICE = "更新公告",
+    UPDATE_OK = "知道了",
+    UPDATE_VERSION = "0.1.5",
+    UPDATE_TITLE_1 = "角色自荐",
+    UPDATE_TEXT_1 = "点「密语」旁的「自荐」，为当前角色写一段介绍。下次点击就能填入密语框，按回车发送。右键可修改。",
+    UPDATE_TITLE_2 = "自选发送方式",
+    UPDATE_TEXT_2 = "在「设置 → 自荐」里，可以改为直接发送，也可以隐藏自荐按钮。",
     -- Entrance zones, raid encounter fallbacks.
     ZONE_1413 = "贫瘠之地",
     ZONE_1422 = "西瘟疫之地",

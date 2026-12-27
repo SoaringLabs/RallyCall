@@ -66,7 +66,13 @@ function R.closePanel()
     R.DS.disappear(frame, "panel")
 end
 escape:SetScript("OnHide",function(self)
-    if not self:IsShown() then R.closePanel() end
+    if self:IsShown() or not frame:IsShown() or closing:IsShown() then return end
+    if R.updateNotice and R.updateNotice:IsShown() then
+        R.updateNotice:Close()
+        self:Show()
+    else
+        R.closePanel()
+    end
 end)
 
 function RallyCall_Toggle()
@@ -79,6 +85,7 @@ function RallyCall_Toggle()
         R.closePanel()
     else
         frame:Show()
+        if R.updatePending and not paused() then R.showUpdateNotice() end
     end
 end
 SLASH_RALLYCALL1="/rally"
@@ -766,6 +773,22 @@ local function resumeSearch()
     end
 end
 
+-- Keep the highest version seen across characters, including after a rollback.
+local function versionParts(version)
+    if type(version)~="string" then return end
+    local major,minor,patch=version:match("^(%d+)%.(%d+)%.(%d+)$")
+    return tonumber(major),tonumber(minor),tonumber(patch)
+end
+local function newerVersion(current, previous)
+    local major,minor,patch=versionParts(current)
+    local a,b,c=versionParts(previous)
+    if not major then return false end
+    if not a then return true end
+    if major~=a then return major>a end
+    if minor~=b then return minor>b end
+    return patch>c
+end
+
 local events=CreateFrame("Frame")
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_REGEN_ENABLED","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
     "LFG_LIST_ENTRY_EXPIRED_TIMEOUT","LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS",
@@ -784,6 +807,12 @@ events:SetScript("OnEvent",function(_,event,first,second)
         R.db.directIntro = R.db.directIntro == true
         if type(R.db.blockedLeaders)~="table" then R.db.blockedLeaders={} end
         R.initLocale()
+        local version=R.version:gsub("^[vV]",""):gsub("%-dev$","")
+        if version==R.L("UPDATE_VERSION") then
+            R.updateVersion=version
+            if firstLogin then R.db.lastUpdateVersion=version end
+            R.updatePending=newerVersion(version,R.db.lastUpdateVersion)
+        end
         BINDING_HEADER_RALLYCALL=R.L("RALLYCALL")
         BINDING_NAME_RALLYCALL_TOGGLE=R.L("MAIN_WINDOW_TOGGLE_BINDING")
         if R.db.delay~=60 then R.db.delay=30 end

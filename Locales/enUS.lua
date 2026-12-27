@@ -482,6 +482,13 @@ R.LOCALE.enUS = {
     FEEDBACK = "Issues",
     GITHUB_ISSUES_FEEDBACK = "GitHub Issues",
     ABOUT_HELP = "About & Help",
+    UPDATE_NOTICE = "What's New",
+    UPDATE_OK = "Got it",
+    UPDATE_VERSION = "0.1.5",
+    UPDATE_TITLE_1 = "Character introductions",
+    UPDATE_TEXT_1 = "Click Intro next to Whisper to save an introduction for your character. Click again to fill in a whisper, then press Enter to send. Right-click to edit.",
+    UPDATE_TITLE_2 = "Choose how to send",
+    UPDATE_TEXT_2 = "In Settings → Intro, you can send introductions directly or hide the Intro button.",
     -- Entrance zones, raid encounter fallbacks.
     ZONE_1413 = "The Barrens",
     ZONE_1422 = "Western Plaguelands",

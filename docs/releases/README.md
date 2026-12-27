@@ -15,7 +15,11 @@ the same changes, compatibility information, and a direct link to the versioned 
    The two languages are separated by a horizontal rule. Use only category headings, never language headings.
 3. Update `support` for this release. Distinguish UI language support from regions tested in game.
    Include upgrade steps or known limitations when they affect players.
-4. Run the generator from the repository root, replacing the example version as needed.
+4. For a new version, update `UPDATE_VERSION` in both locale files to match the TOC and
+   write two short in-game highlights in `UPDATE_TITLE_1/2` and `UPDATE_TEXT_1/2`.
+   Check both languages under Settings → About & Help → What's New. A mismatched version
+   hides the notice so old highlights cannot appear under a new version number.
+5. Run the generator from the repository root, replacing the example version as needed.
 
 ```sh
 python3 scripts/release_notes.py docs/releases/v0.1.3.json

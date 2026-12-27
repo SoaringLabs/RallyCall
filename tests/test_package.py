@@ -101,6 +101,12 @@ class PackageTests(unittest.TestCase):
                 tables[Path(name).stem] = dict(entries)
             en, zh = tables["enUS"], tables["zhCN"]
             self.assertEqual(en.keys(), zh.keys())
+            toc = archive.read("RallyCall/RallyCall.toc").decode("utf-8-sig")
+            version = re.search(r"^## Version: (.+)$", toc, re.MULTILINE)[1]
+            for strings in (en, zh):
+                self.assertEqual(strings["UPDATE_VERSION"], version)
+                for key in ("NOTICE", "OK", "TITLE_1", "TEXT_1", "TITLE_2", "TEXT_2"):
+                    self.assertTrue(strings["UPDATE_" + key].strip())
             for key, value in en.items():
                 self.assertNotRegex(value, r"[\u3400-\u9fff、，。]", key)
                 fmt = r"%[.0-9]*[sdf%]"

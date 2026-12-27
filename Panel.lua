@@ -1,5 +1,6 @@
 local addonName, R = ...
 local DS = R.DS
+R.version = C_AddOns and C_AddOns.GetAddOnMetadata(addonName, "Version") or ""
 
 local PANEL_W = 972
 local ROW_H, NOTE_INSET = 36, 1
@@ -691,16 +692,21 @@ local function characterLabel()
     return UnitName("player").."  ·  "..level.." "..classLabel(token)
 end
 
-local function createIntroEditor(parent, overlay, onSaved)
+local function createDialogShell(parent, overlay, height)
     local shade = DS.createSurface(parent,{x=0,y=0,w=BODY_W,h=BODY_H,bg="bgShadow"})
     shade:SetFrameLevel(overlay:GetFrameLevel()+20)
     shade:EnableMouse(true)
     shade:EnableMouseWheel(true)
     shade:Hide()
-    local dialog = DS.createSurface(shade,{w=420,h=296,bg="bgFrame",border="borderFrame",corners=true})
+    local dialog = DS.createSurface(shade,{w=420,h=height,bg="bgFrame",border="borderFrame",corners=true})
     dialog:EnableMouse(true)
     local header = DS.createSurface(dialog,{x=1,y=1,w=418,h=36,bg="bgTitlebar"})
     DS.addDivider(header,"HORIZONTAL",{})
+    return shade,dialog,header
+end
+
+local function createIntroEditor(parent, overlay, onSaved)
+    local shade,dialog,header = createDialogShell(parent,overlay,296)
     local title = DS.createText(header,{x=14,y=0,w=214,h=36,style="body",color="accentBright"})
     DS.createText(header,{x=230,y=0,w=140,h=36,style="caption",align="RIGHT",text=R.L("INTRO_CHARACTER")})
     local banner = DS.createSurface(dialog,{x=16,y=49,w=388,h=44,bg="accentTint",border="accentBorder"})
@@ -774,6 +780,42 @@ local function createIntroEditor(parent, overlay, onSaved)
         end
         DS.transitionDialog(self,dialog,self:IsShown() and self:GetAlpha() or 0,1)
         edit:SetFocus()
+    end
+    return shade
+end
+
+local function createUpdateNotice(parent, overlay)
+    local shade,dialog,header = createDialogShell(parent,overlay,1)
+    DS.createText(header,{x=14,y=0,w=232,h=36,style="body",color="accentBright",text=R.L("UPDATE_NOTICE")})
+    DS.createText(header,{x=250,y=0,w=124,h=36,style="caption",color="accent",align="RIGHT",text="v"..R.updateVersion})
+
+    local y = 53
+    for i=1,2 do
+        DS.createText(dialog,{x=18,y=y,w=384,h=20,style="body",color="accent",text=R.L("UPDATE_TITLE_"..i)})
+        local text = DS.createText(dialog,{x=18,y=y+24,style="meta",wrap=true,spacing=4,
+            valign="TOP",text=R.L("UPDATE_TEXT_"..i)})
+        text:SetWidth(384)
+        local height = math.max(16,math.ceil(text:GetStringHeight() or 0))
+        y = y+24+height+14
+    end
+    y = y+4
+    DS.addDivider(dialog,"HORIZONTAL",{y=y})
+    dialog:SetHeight(y+54)
+
+    local closing
+    local function close()
+        if closing then return end
+        closing = true
+        DS.transitionDialog(shade,dialog,shade:GetAlpha(),0,function() shade:Hide() end)
+    end
+    DS.createButton(header,{x=386,y=6,w=24,h=24,variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=close})
+    DS.createButton(dialog,{x=320,y=y+12,w=84,h=28,variant="primary",label=R.L("UPDATE_OK"),onClick=close})
+    shade:SetScript("OnMouseDown",close)
+    shade:SetScript("OnHide",function(self) self:SetScript("OnUpdate",nil) end)
+    shade.Close = close
+    function shade:Open()
+        closing = false
+        DS.transitionDialog(self,dialog,self:IsShown() and self:GetAlpha() or 0,1)
     end
     return shade
 end
@@ -1418,7 +1460,7 @@ local footerBar = DS.createSurface(body, {
 })
 DS.addDivider(footerBar, "HORIZONTAL", { edge = "TOP", color = "borderSubtle" })
 
-local version = C_AddOns and C_AddOns.GetAddOnMetadata(addonName, "Version") or ""
+local version = R.version
 local versionLabel, versionDivider
 if version ~= "" then
     versionLabel = DS.createText(footerBar, {
@@ -3688,6 +3730,16 @@ function R.editIntroduction()
     introEditor:Open(settingsOpen)
 end
 
+function R.showUpdateNotice()
+    tip:Hide()
+    R.updateNotice = R.updateNotice or createUpdateNotice(body,settingsShade)
+    R.updateNotice:Open()
+    if R.updatePending then
+        R.db.lastUpdateVersion = R.updateVersion
+        R.updatePending = false
+    end
+end
+
 local function buildSettings()
     local db = R.db
     local function label(parent,x,y,w,h,text,style,color,align)
@@ -3927,6 +3979,10 @@ local function buildSettings()
     info(197,R.L("HOTKEY"),R.L("KEYBINDING_PATH"))
     info(228,R.L("OPEN_SOURCE"),"github.com/SoaringLabs/RallyCall")
     info(259,R.L("FEEDBACK"),R.L("GITHUB_ISSUES_FEEDBACK"))
+    if R.updateVersion then
+        DS.createButton(about,{x=15,y=306,w=110,h=28,variant="secondary",
+            label=R.L("UPDATE_NOTICE"),onClick=R.showUpdateNotice})
+    end
     drawer:HookScript("OnShow",function() selectPage(1) end)
 end
 
@@ -3959,6 +4015,7 @@ frame:SetScript("OnEvent", function(_,event)
         return
     end
     if not frame:IsShown() then return end
+    if R.updateNotice and R.updateNotice:IsShown() then return end
     if blockMenu and blockMenu:IsOpen() and not blockMenu:IsMouseOver() then blockMenu:Close() end
     if blockedModal and blockedModal:IsOpen()
         and not blockedModal.dialog:IsMouseOver()
@@ -3976,6 +4033,7 @@ end)
 
 function R.dismiss()
     R.cancelResend()
+    if R.updateNotice and not frame:IsShown() then R.updateNotice:Hide() end
     if introEditor then introEditor:Hide() end
     if blockMenu and (blockMenu:IsOpen() or not frame:IsShown()) then blockMenu:Hide() end
     if blockedModal then blockedModal.shade:Hide() end
