@@ -5,11 +5,7 @@
     "url": "https://www.wclbox.com/games/1/PluginItem/47738?version=9"
   },
   "curseforge": {
-    "version": "0.1.4",
+    "version": "0.1.5",
     "url": "https://www.curseforge.com/wow/addons/rallycall-group-finder-for-wow-forever"
-  },
-  "wowup": {
-    "status": "testing",
-    "guide": "https://wowup.io/guide/get-addons/overview"
   }
 }

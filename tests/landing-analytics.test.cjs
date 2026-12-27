@@ -62,7 +62,7 @@ test('early clicks follow a single pageview and preserve the language at click t
   ]);
 });
 
-test('channel cards distinguish direct listings from the WowUp guide', () => {
+test('channel clicks identify the three published install destinations', () => {
   const { document, events, click } = page();
   document.sdk.onload();
   for (const [, channel, destination] of html.matchAll(/data-channel="([^"]+)" data-destination="([^"]+)"/g)) {
@@ -73,7 +73,7 @@ test('channel cards distinguish direct listings from the WowUp guide', () => {
     return [data.channel, data.destination];
   }), [
     ['curseforge', 'curseforge'], ['github', 'github_release'],
-    ['newbeebox', 'newbeebox'], ['wowup', 'wowup_guide'],
+    ['newbeebox', 'newbeebox'],
   ]);
 });
 
