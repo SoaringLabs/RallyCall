@@ -1,7 +1,7 @@
 local addonName, R = ...
 local DS = R.DS
 
-local PANEL_W = 940
+local PANEL_W = 972
 local ROW_H, NOTE_INSET = 36, 1
 local TITLE_H, HEAD_H, LIST_H, FOOTER_H = 38, 24, 13 * ROW_H, 32
 local QUERY_H = TITLE_H
@@ -13,7 +13,9 @@ local BODY_W, BODY_H = PANEL_W - 2, PANEL_H - 2
 local LIST_W = BODY_W - 10
 
 -- Shared column geometry guarantees pixel-aligned header and rows.
-local actionX = LIST_W - DS.space.lg - 138
+local contactW = 58
+local actionW = 2 * contactW + DS.space.sm
+local actionX = LIST_W - DS.space.lg - actionW
 local activityW = 120
 local numberW, numberGap, leaderW = 58, 8, 118
 local numberX = 14 + activityW + numberGap
@@ -26,13 +28,14 @@ local COLS = {
     leader      = { x = leaderX, w = leaderW },
     composition = { x = teamX, w = teamW },
     note        = { x = noteX, w = actionX - noteX - DS.space.lg },
-    action      = { x = actionX, w = 138 },
+    action      = { x = actionX, w = actionW },
 }
 
 local players = false
+local playerActionX = LIST_W - DS.space.lg - 134
 local PLAYER = {
     activity={x=14,w=110}, leader={x=126,w=146}, number={x=272,w=48},
-    composition={x=320,w=78}, note={x=398,w=374}, action={x=782,w=134},
+    composition={x=320,w=78}, note={x=398,w=playerActionX-398-10}, action={x=playerActionX,w=134},
 }
 local ROLES = {}
 -- Initialized after the client or development locale is selected.
@@ -306,8 +309,9 @@ local function rowWidget(parent,solo)
         style = "partySize", size = 14,
     })
 
+    b.statusX = cols.action.x + cols.action.w/2 - 28
     b.statusTag = DS.createText(b, {
-        x = solo and 837 or actionX + 59, y = 0, w = 43, h = ROW_H,
+        x = b.statusX + 18, y = 0, w = 43, h = ROW_H,
         style = "caption", color = "delistedStatus", text = R.L("DELISTED"),
     })
 
@@ -384,8 +388,8 @@ local function rowWidget(parent,solo)
             textStyle = "caption",
             label = label,
             icon = "check",
-            iconSize = 10,
-            iconGap = 4,
+            iconSize = solo and 10 or 9,
+            iconGap = solo and 4 or 3,
             iconShown = false,
             fallbackTextW = 22,
             onMouseDown = function(self)
@@ -413,11 +417,11 @@ local function rowWidget(parent,solo)
             end,
         })
     end
-    b.action=actionButton(solo and 784 or actionX,solo and (english and 64 or 54) or 66,R.L("WHISPER"),function(row) R.tell(row) end)
+    b.action=actionButton(solo and playerActionX+2 or actionX,solo and (english and 64 or 54) or contactW,R.L("WHISPER"),function(row) R.tell(row) end)
     if solo then
-        b.invite=actionButton(english and 854 or 844,english and 60 or 70,R.L("INVITE"),R.invite)
+        b.invite=actionButton(playerActionX+(english and 72 or 62),english and 60 or 70,R.L("INVITE"),R.invite)
     else
-        b.intro=actionButton(actionX+72,66,R.L("INTRO"),function(row,_,button)
+        b.intro=actionButton(actionX+contactW+DS.space.sm,contactW,R.L("INTRO"),function(row,_,button)
             R.introduce(row,button)
         end)
         b.intro:SetVariant("introAction")
@@ -507,6 +511,9 @@ local function paint(b, row, showTeam, descriptionX)
     b:Show()
 
     local current = row.pinned == true
+    if b.intro and b.action:GetWidth() ~= (current and actionW or contactW) then
+        b.action:SetButtonWidth(current and actionW or contactW)
+    end
     b._kind = current and "pinned" or (row.fresh and "fresh" or "normal")
 
     local muted = row.delisted == true
@@ -522,7 +529,7 @@ local function paint(b, row, showTeam, descriptionX)
     DS.setTextColor(b.number, muted and "delistedText" or "countText")
     if muted and not b.statusIcon then
         b.statusIcon = DS.createIcon(b, "delisted", {
-            x = b.invite and 819 or actionX + 41, y = (b:GetHeight() - 14) / 2, size = 14, color = "delistedStatus",
+            x = b.statusX, y = (b:GetHeight() - 14) / 2, size = 14, color = "delistedStatus",
         })
     end
     if b.statusIcon then b.statusIcon:SetShown(muted) end

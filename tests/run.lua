@@ -358,6 +358,11 @@ if arg[2]=="preview" then
         end
         local owner=button("Whisper").parent
         assert(owner.intro.caption.text=="Intro" and hasText("General") and hasText("Interface"))
+        assert(owner.action.w==58 and owner.intro.w==58 and owner.note.w==329)
+        assert(owner.intro.point[2]+owner.intro.w==owner.w-R.DS.space.lg)
+        owner.action:SetIconShown(true)
+        assert(owner.action.caption.w>=owner.action.caption:GetStringWidth())
+        owner.action:SetIconShown(false)
         owner.intro:OnMouseDown("RightButton")
         owner.intro:OnClick("RightButton")
         assert(hasText("Add introduction") and hasText("Saving does not send a whisper"))
@@ -881,12 +886,12 @@ assert(R.results(a)[1].comment=="｜Ku6｜k｜Tfake｜t")
 info.comment="|Tfake|t"
 assert(R.results(a)[1].comment=="｜Tfake｜t")
 info.comment=original
-assert(R.panel:GetWidth()==940 and hasText("团队"))
+assert(R.panel:GetWidth()==972 and hasText("团队"))
 local summary=findWidget(function(w) return w.text=="共 1 条" end)
 local order=findWidget(function(w) return w.text=="人数多优先" end)
 do
     local version=findWidget(function(w) return w.text=="vtest-version" end)
-    assert(version.parent==summary.parent and version.point[2]+version.w==924)
+    assert(version.parent==summary.parent and version.point[2]+version.w==R.panel:GetWidth()-16)
     assert(version.fontSize<order.fontSize)
     local function checkFooterGaps()
         local button=R.blockedEntry
@@ -905,7 +910,7 @@ do
     displayHeight=720
     R.panel:OnEvent("DISPLAY_SIZE_CHANGED")
     advance(.25)
-    assert(version.w>=version.naturalWidth and version.point[2]+version.w==924,"stale version width")
+    assert(version.w>=version.naturalWidth and version.point[2]+version.w==R.panel:GetWidth()-16,"stale version width")
     checkFooterGaps()
     order.naturalWidth=nil
     local badge=findWidget(function(w) return w.parent==summary.parent and w.label and w.SetStatus end)
@@ -1046,7 +1051,7 @@ bg.activity,bg.n=bgActivity,12
 local teamHeader=findWidget(function(w) return w.text=="团队" end)
 local noteHeader=findWidget(function(w) return w.text=="说明" end)
 local dungeonWidth=owner.note:GetWidth()
-assert(dungeonWidth==281 and owner.intro.point[2]==action.point[2]+72,"reserve a separate introduction button")
+assert(dungeonWidth==329 and owner.intro.point[2]==action.point[2]+64,"reserve a separate introduction button")
 R.selected,R.rows=c,{}
 R.draw()
 assert(teamHeader:IsShown() and noteHeader.point[2]>comp.point[2])
@@ -1134,7 +1139,7 @@ do
     R.draw()
     assert(owner.row==mine and clear:GetParent():IsShown() and summary.text:find("另置顶 1"))
     assert(action.caption.text=="当前队伍" and not action._enabled)
-    assert(action.caption.w==66 and not action.icon:IsShown())
+    assert(action.caption.w==122 and not action.icon:IsShown())
     assert(owner.activity:GetHeight()==owner:GetHeight())
     R.pin=pin
     R.selected,R.rows=c,{raid}
@@ -1424,7 +1429,8 @@ for _,cell in ipairs({owner.activity,owner.number,owner.leader,owner.composition
     assert(cell.point[2]>=edge)
     edge=cell.point[2]+cell:GetWidth()
 end
-assert(edge<=owner:GetWidth() and owner.note:GetWidth()>=281)
+assert(action.w==58 and owner.intro.w==58 and edge==owner:GetWidth()-R.DS.space.lg)
+assert(edge<=owner:GetWidth() and owner.note:GetWidth()>=329)
 for text,cell in pairs({["活动"]=owner.activity,["队长"]=owner.leader,["团队"]=owner.composition,["说明"]=owner.note,["联系"]=action}) do
     local header=findWidget(function(w) return w.text==text end)
     assert(header.point[2]==cell.point[2])
@@ -2129,12 +2135,12 @@ do
         UIParent:SetSize(wh[1],wh[2])
         advance(.25)
         local scale=R.panel:GetScale()
-        assert(scale*940<=wh[1]+.001 and scale*604<=wh[2]+.001)
+        assert(scale*R.panel:GetWidth()<=wh[1]+.001 and scale*604<=wh[2]+.001)
         assert(R.db.scale==125 and R.db.x==savedX and R.db.y==savedY)
     end
     UIParent:SetSize(800,900)
     advance(.25)
-    assert(R.panel:GetScale()*940<=800 and R.db.scale==125)
+    assert(R.panel:GetScale()*R.panel:GetWidth()<=800 and R.db.scale==125)
     UIParent:SetSize(1440,900)
     R.panel:OnEvent("UI_SCALE_CHANGED")
     advance(.25)
