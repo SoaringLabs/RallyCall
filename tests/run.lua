@@ -266,51 +266,51 @@ do
     local original, hints = print, 0
     print=function(msg) if msg:find("/rally",1,true) then hints=hints+1 end end
     local firstLogin = RallyCallDB == nil
+    fire("ADDON_LOADED","SomeOtherAddon")
+    assert(not R.db and not R.startupNotice)
+    fire("ADDON_LOADED","RallyCall")
+    assert(R.updateVersion==addonVersion:gsub("%-dev$",""))
+    assert(R.db.lastUpdateVersion==R.updateVersion)
+    assert(not R.panel:IsShown() and R.buildPanel and #requests==0)
+    local notice=R.startupNotice
+    if firstLogin then
+        assert(not notice)
+    else
+        -- This assertion precedes login, world entry and any panel interaction.
+        assert(notice:IsShown() and notice.parent==UIParent and notice.strata=="DIALOG")
+        assert(not notice.mouseEnabled and notice.point[1]=="CENTER")
+        -- Hiding an ancestor fires OnHide without changing the child's shown flag.
+        notice:OnHide()
+        assert(notice.OnUpdate and notice:IsShown())
+        assert(hasText(R.L("UPDATE_TEXT_1")) and hasText(R.L("UPDATE_TEXT_2")))
+    end
     fire("PLAYER_LOGIN")
     print=original
     assert(hints==(firstLogin and 1 or 0))
     assert(R.db.showIntro==true and R.db.directIntro==false and R.introduction()=="")
-    assert(R.updateVersion==addonVersion:gsub("%-dev$","") and not R.updateNotice)
-    if firstLogin then
-        assert(R.db.lastUpdateVersion==R.updateVersion and not R.updatePending)
-    else
-        assert(not R.db.lastUpdateVersion and R.updatePending)
-    end
+    assert(R.startupNotice==notice and not R.panel:IsShown() and R.buildPanel)
 end
 local function testUpgrade()
-    -- An existing account without a marker still needs the first announcement.
-    fire("PLAYER_REGEN_DISABLED")
-    RallyCall_Toggle()
-    assert(R.panel:IsShown() and not R.updateNotice and R.updatePending)
-    fire("PLAYER_REGEN_ENABLED")
-    assert(not R.updateNotice and not R.db.lastUpdateVersion)
-    R.panel:Hide()
-    SlashCmdList.RALLYCALL()
+    local notice=assert(R.startupNotice)
     animate(.2)
-    local notice=assert(R.updateNotice)
-    assert(notice:IsShown() and notice.mouseEnabled and not R.updatePending)
-    assert(R.db.lastUpdateVersion==R.updateVersion and #requests==0)
-    assert(hasText(R.L("UPDATE_TEXT_1")) and hasText(R.L("UPDATE_TEXT_2")))
     local escape,ok
     for _,widget in ipairs(frames) do
-        if widget.name=="RallyCallPanelEscape" then escape=widget end
+        if widget.name=="RallyCallUpdateEscape" then escape=widget end
         if widget.caption and widget.caption.text==R.L("UPDATE_OK") then ok=widget end
     end
-    assert(ok.parent.parent==notice)
+    assert(ok.parent.parent==notice and ok.parent.mouseEnabled and notice:GetAlpha()==1)
+    assert(escape.parent==notice and escape:IsShown())
     escape:Hide()
     animate(.05)
     assert(notice:IsShown() and notice:GetAlpha()<1)
     animate(.2)
-    assert(not notice:IsShown() and escape:IsShown() and R.panel:IsShown())
-    R.panel:Hide()
-    RallyCall_Toggle()
-    assert(not notice:IsShown())
-    R.showUpdateNotice()
+    assert(not notice:IsShown() and not R.panel:IsShown() and R.buildPanel)
+    fire("PLAYER_REGEN_ENABLED")
+    SlashCmdList.RALLYCALL()
     animate(.2)
-    ok:OnClick()
-    animate(.2)
-    assert(not notice:IsShown() and R.panel:IsShown())
-    print("PASS legacy update notice, combat deferral, Escape, acknowledgment and repeat opens")
+    assert(R.panel:IsShown() and not notice:IsShown() and not R.updateNotice)
+    assert(#requests==0)
+    print("PASS standalone upgrade notice at addon load, Escape and lazy panel open")
 end
 if arg[2]=="release" then
     testUpgrade()
@@ -564,7 +564,7 @@ end
 local entry=findWidget(function(w) return w.name=="RallyCallLauncher" end)
 entry:OnMouseDown()
 entry:OnClick()
-assert(not R.updateNotice,"a new install should only see the welcome hint")
+assert(not R.startupNotice and not R.updateNotice,"a new install should only see the welcome hint")
 assert(#requests==0 and R.panel:IsShown() and R.sortMode=="latest" and not hasText("显示单人"))
 assert(_G.settingsButton==nil,"settings button must stay local to RallyCall")
 checkArtwork()
@@ -3230,9 +3230,10 @@ do
     local login=frames[#frames]
     local originalPrint=print
     print=function(msg) assert(not msg:find("/rally",1,true)) end
+    login:OnEvent("ADDON_LOADED","RallyCall")
     login:OnEvent("PLAYER_LOGIN")
     print=originalPrint
-    assert(not restored.updatePending and not restored.updateNotice)
+    assert(not restored.startupNotice and not restored.updateNotice)
     restored.panel:Show()
     assert(restored.db.delay==60 and restored.auto and restored.sortMode==R.sortMode)
     assert(restored.panel.scale==1.1 and restored.db.locked and restored.db.transparency==40)
@@ -3989,22 +3990,37 @@ do
             if path then assert(loadfile(root..path))("RallyCall",addon) end
         end
         addon.LOCALE.zhCN.UPDATE_VERSION=content
-        frames[#frames]:OnEvent("PLAYER_LOGIN")
-        assert(not addon.updateNotice)
-        RallyCall_Toggle()
-        return addon
+        local events=frames[#frames]
+        events:OnEvent("ADDON_LOADED","RallyCall")
+        assert(not addon.panel:IsShown() and addon.buildPanel)
+        return addon,events
     end
-    local upgraded=login("0.1.10","0.1.10")
-    assert(upgraded.updateNotice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.10")
+    local upgraded,events=login("0.1.10","0.1.10")
+    local notice=assert(upgraded.startupNotice)
+    assert(notice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.10")
+    animate(.2)
+    local ok=findWidget(function(w)
+        return w.caption and w.caption.text==upgraded.L("UPDATE_OK") and w.parent.parent==notice
+    end)
+    ok:OnClick()
+    animate(.2)
+    assert(not notice:IsShown() and not notice.OnUpdate)
+    local escape=findWidget(function(w) return w.name=="RallyCallUpdateEscape" and w.parent==notice end)
+    assert(not escape:IsShown())
+    events:OnEvent("PLAYER_LOGIN")
+    RallyCall_Toggle()
+    assert(not notice:IsShown() and not upgraded.updateNotice)
     upgraded.panel:Hide()
-    assert(not upgraded.updateNotice:IsShown() and not upgraded.updateNotice.OnUpdate)
-    assert(not login("0.1.10-dev","0.1.10").updateNotice)
-    local rollback=login("0.1.9","0.1.9")
-    assert(not rollback.updateNotice)
+    assert(not login("0.1.10","0.1.10").startupNotice)
+    assert(not login("0.1.10-dev","0.1.10").startupNotice)
+    local rollback,rollbackEvents=login("0.1.9","0.1.9")
+    assert(not rollback.startupNotice)
+    rollbackEvents:OnEvent("PLAYER_LOGIN")
+    RallyCall_Toggle()
     rollback.showUpdateNotice()
     assert(rollback.updateNotice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.10")
     local stale=login("0.2.0","0.1.10")
-    assert(not stale.updateVersion and not stale.updateNotice and RallyCallDB.lastUpdateVersion=="0.1.10")
-    assert(login("0.2.0","0.2.0").updateNotice:IsShown())
-    print("PASS update notice version ordering, panel close, dev parity, rollback and stale highlights")
+    assert(not stale.updateVersion and not stale.startupNotice and RallyCallDB.lastUpdateVersion=="0.1.10")
+    assert(login("0.2.0","0.2.0").startupNotice:IsShown())
+    print("PASS update notice at addon load, acknowledgment, reload, version ordering, dev parity, rollback and stale highlights")
 end

@@ -486,9 +486,9 @@ R.LOCALE.enUS = {
     UPDATE_OK = "Got it",
     UPDATE_VERSION = "0.1.5",
     UPDATE_TITLE_1 = "Character introductions",
-    UPDATE_TEXT_1 = "Click Intro next to Whisper to save an introduction for your character. Click again to fill in a whisper, then press Enter to send. Right-click to edit.",
-    UPDATE_TITLE_2 = "Choose how to send",
-    UPDATE_TEXT_2 = "In Settings → Intro, you can send introductions directly or hide the Intro button.",
+    UPDATE_TEXT_1 = "Click Intro next to Whisper to save an introduction. Click again to fill in a whisper, then press Enter to send. Right-click to edit. In Settings → Intro, hide the button or send directly. Sending directly to the same group again requires confirmation.",
+    UPDATE_TITLE_2 = "Settings and group listings",
+    UPDATE_TEXT_2 = "Settings now has four sections — General, Intro, Interface and About & Help. The wider group list shows more of each note. Search and recruitment hints are shorter, and the main window and menus fade out when closed.",
     -- Entrance zones, raid encounter fallbacks.
     ZONE_1413 = "The Barrens",
     ZONE_1422 = "Western Plaguelands",

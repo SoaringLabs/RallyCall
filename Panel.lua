@@ -693,10 +693,19 @@ local function characterLabel()
 end
 
 local function createDialogShell(parent, overlay, height)
-    local shade = DS.createSurface(parent,{x=0,y=0,w=BODY_W,h=BODY_H,bg="bgShadow"})
-    shade:SetFrameLevel(overlay:GetFrameLevel()+20)
-    shade:EnableMouse(true)
-    shade:EnableMouseWheel(true)
+    local shade
+    if overlay then
+        shade = DS.createSurface(parent,{x=0,y=0,w=BODY_W,h=BODY_H,bg="bgShadow"})
+        shade:SetFrameLevel(overlay:GetFrameLevel()+20)
+        shade:EnableMouse(true)
+        shade:EnableMouseWheel(true)
+    else
+        -- Center the standalone notice without covering or blocking the game.
+        shade = CreateFrame("Frame",nil,parent)
+        shade:SetFrameStrata("DIALOG")
+        shade:SetPoint("CENTER",parent,"CENTER")
+        shade:SetSize(1,1)
+    end
     shade:Hide()
     local dialog = DS.createSurface(shade,{w=420,h=height,bg="bgFrame",border="borderFrame",corners=true})
     dialog:EnableMouse(true)
@@ -810,14 +819,32 @@ local function createUpdateNotice(parent, overlay)
     end
     DS.createButton(header,{x=386,y=6,w=24,h=24,variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=close})
     DS.createButton(dialog,{x=320,y=y+12,w=84,h=28,variant="primary",label=R.L("UPDATE_OK"),onClick=close})
-    shade:SetScript("OnMouseDown",close)
-    shade:SetScript("OnHide",function(self) self:SetScript("OnUpdate",nil) end)
+    if overlay then shade:SetScript("OnMouseDown",close) end
+    -- A temporary UIParent hide during loading must not freeze the fade at zero.
+    shade:SetScript("OnHide",function(self)
+        if not self:IsShown() then self:SetScript("OnUpdate",nil) end
+    end)
     shade.Close = close
     function shade:Open()
         closing = false
         DS.transitionDialog(self,dialog,self:IsShown() and self:GetAlpha() or 0,1)
     end
     return shade
+end
+
+function R.showStartupNotice()
+    local notice = createUpdateNotice(UIParent)
+    R.startupNotice = notice
+    local escape = CreateFrame("Frame","RallyCallUpdateEscape",notice)
+    table.insert(UISpecialFrames,"RallyCallUpdateEscape")
+    escape:SetScript("OnHide",function(self)
+        if not self:IsShown() and notice:IsShown() then notice:Close() end
+    end)
+    notice:HookScript("OnHide",function(self)
+        if not self:IsShown() then escape:Hide() end
+    end)
+    escape:Show()
+    notice:Open()
 end
 
 local Reals = R.Reals
@@ -3732,12 +3759,9 @@ end
 
 function R.showUpdateNotice()
     tip:Hide()
+    if R.startupNotice then R.startupNotice:Hide() end
     R.updateNotice = R.updateNotice or createUpdateNotice(body,settingsShade)
     R.updateNotice:Open()
-    if R.updatePending then
-        R.db.lastUpdateVersion = R.updateVersion
-        R.updatePending = false
-    end
 end
 
 local function buildSettings()
