@@ -367,6 +367,7 @@ if arg[2]=="preview" then
         owner.intro:OnMouseDown("RightButton")
         owner.intro:OnClick("RightButton")
         assert(hasText("Add introduction") and hasText("Saving does not send a whisper"))
+        assert(hasText("Settings → Intro: switch to Send directly or hide the button."))
         R.dismiss()
         local original=owner.row.leader
         owner.row.leader="Alpha River"
@@ -1612,6 +1613,8 @@ do
         return findWidget(function(w) return w.parent==dialog and w.caption and w.caption.text==text end)
     end
     assert(shade:IsShown() and edit:GetText()=="" and edit.maxLetters==80 and edit.maxBytes==255)
+    local guide=findWidget(function(w) return w.text=="在「设置 → 自荐」中可改为直接发送，或隐藏自荐按钮。" end)
+    assert(guide:IsShown() and guide.point[3]==-23 and guide.fontSize==R.DS.type.caption.size)
     edit:SetText("  奶牧\n还缺治疗吗？  ")
     control("保存"):OnClick()
     animate(.2)
@@ -1684,6 +1687,9 @@ do
     assert(action.point[2]+action.w==owner.w-R.DS.space.lg)
     R.db.showIntro=true
     R.db.directIntro=true
+    click("RightButton");animate(.2)
+    assert(guide:IsShown() and guide.text:find("改为回车发送",1,true))
+    control("取消"):OnClick();animate(.2)
     R.draw()
     assert(intro:IsShown() and owner.note.w==329 and action.point[2]==header.point[2] and header.w==122)
     local send=C_ChatInfo.SendChatMessage
@@ -2127,6 +2133,8 @@ do
         button("添加自我介绍"):OnClick()
         animate(.2)
         assert(dialog.parent:IsShown() and dialog.parent:GetFrameLevel()>drawer:GetFrameLevel())
+        local guide=find(function(w) return w.text and w.text:find("设置 → 自荐",1,true) end)
+        assert(not guide:IsShown())
         edit:SetText("已编辑")
         R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
         find(function(w) return w.parent==dialog and w.caption and w.caption.text=="保存" end):OnClick()

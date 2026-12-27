@@ -338,6 +338,7 @@ R.LOCALE.zhCN = {
     INTRO_DIRECT = "直接发送",
     INTRO_DRAFT_BUSY = "请先发送或取消聊天框中的草稿",
     INTRO_DRAFT_TIP = "左键预填密语  ·  右键编辑介绍",
+    INTRO_SETTINGS_HINT = "在「设置 → 自荐」中可改为%s，或隐藏自荐按钮。",
     INTRO_DRAFT_HELP = "点击「自荐」将介绍填入密语框，可修改后按回车发送。",
     INTRO_HIDDEN = "自荐按钮已隐藏。开启后可在队伍列表中使用。",
     INTRO_HELP = "点击「自荐」会立即向队长发送这段介绍。",

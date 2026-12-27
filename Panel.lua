@@ -703,6 +703,7 @@ local function createIntroEditor(parent, overlay, onSaved)
     DS.createText(header,{x=230,y=0,w=140,h=36,style="caption",align="RIGHT",text=R.L("INTRO_CHARACTER")})
     local banner = DS.createSurface(dialog,{x=16,y=49,w=388,h=44,bg="accentTint",border="accentBorder"})
     local help = DS.createText(banner,{x=10,y=3,w=368,h=38,wrap=true,spacing=2,style="control",color="accentBright"})
+    local settingsHint = DS.createText(banner,{x=10,y=23,w=368,h=16,style="caption",color="textSecondary"})
     local identity = DS.createText(dialog,{x=16,y=96,w=388,h=24,style="caption",color="accent"})
     local hint = DS.createText(dialog,{x=16,y=211,w=294,h=26,style="caption"})
     local count = DS.createText(dialog,{x=312,y=211,w=92,h=26,style="caption",color="accent",align="RIGHT"})
@@ -745,13 +746,19 @@ local function createIntroEditor(parent, overlay, onSaved)
         self:SetScript("OnKeyDown",nil)
         edit:ClearFocus()
     end)
-    function shade:Open()
+    function shade:Open(fromSettings)
         local text = R.introduction()
         closing = false
         title:SetText(R.L(text=="" and "INTRO_ADD" or "INTRO_EDIT"))
         local helpKey = not R.db.showIntro and "INTRO_HIDDEN" or not R.db.directIntro and "INTRO_DRAFT_HELP"
             or text=="" and "INTRO_FIRST" or "INTRO_HELP"
+        help:SetHeight(fromSettings and 38 or 19)
         help:SetText(R.L(helpKey))
+        settingsHint:SetShown(not fromSettings)
+        if not fromSettings then
+            local alternative = R.L(R.db.directIntro and "INTRO_ENTER" or "INTRO_DIRECT")
+            settingsHint:SetText(R.L("INTRO_SETTINGS_HINT"):format(alternative))
+        end
         identity:SetText(characterLabel())
         edit:SetText(text)
         if not InCombatLockdown() then
@@ -3419,7 +3426,7 @@ function R.editIntroduction()
             end
         end)
     end
-    introEditor:Open()
+    introEditor:Open(settingsOpen)
 end
 
 local function buildSettings()
