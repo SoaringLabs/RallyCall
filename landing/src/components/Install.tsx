@@ -52,18 +52,7 @@ export function Install({ v }: PageProps) {
               <span>{v.chBoxBtn}</span>
             </a>
           </article>
-
-          <article class="channel-card mock">
-            <div class="channel-head">
-              <span class="channel-icon" aria-hidden="true">WU</span>
-              <span class="badge-pill badge-mock">{v.statusLabels[v.channels.wowup.status]}</span>
-            </div>
-            <h3>WowUp</h3>
-            <p>{v.chWuDesc}</p>
-            <a data-channel="wowup" data-destination="wowup_guide" class="channel-btn placeholder" href={v.channels.wowup.guide} target="_blank" rel="noreferrer">{v.wuGuide}</a>
-          </article>
         </div>
-
 
         <div class="compact-status" aria-label={v.gameStatus}>
           <div>

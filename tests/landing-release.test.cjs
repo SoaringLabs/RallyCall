@@ -21,10 +21,12 @@ test('both locales use the published GitHub version and independent channel stat
   const { default: app } = await import('../landing/src/routes.ts');
   for (const version of [channels.github, channels.newbeebox.version, channels.curseforge.version]) assert.match(version, /^\d+\.\d+\.\d+$/);
   assert.equal(channels.curseforge.url, 'https://www.curseforge.com/wow/addons/rallycall-group-finder-for-wow-forever');
-  assert.equal(channels.wowup.status, 'testing');
   for (const path of ['/', '/zh-cn']) {
     const html = await (await app.request(path)).text();
     assert.doesNotMatch(html, /\{(tag|boxTag|zip)\}/);
+    assert.doesNotMatch(html, /wowup/i);
+    assert.deepEqual(Array.from(html.matchAll(/data-channel="([^"]+)"/g), m => m[1]),
+      ['curseforge', 'github', 'newbeebox']);
     assert.ok(html.includes('name="google-site-verification"'));
     assert.ok(html.includes('href="' + channels.newbeebox.url + '"'));
     assert.ok(html.includes(' · v' + channels.newbeebox.version + '</div>'));

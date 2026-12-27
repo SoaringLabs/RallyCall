@@ -20,8 +20,6 @@
     --ok-light-bg: rgba(22, 121, 66, 0.11);
     --ok-dark: #63D98C;
     --ok-dark-bg: rgba(99, 217, 140, 0.13);
-    --mock-ink: #7A5414;
-    --mock-bg: rgba(199, 146, 46, 0.11);
     --gutter: clamp(20px, 4vw, 64px);
     --max-w: 1440px;
     --nav-h: 68px;
@@ -1872,7 +1870,7 @@
   /* ───────── SECTION 02: Install Channels (Light Paper Spread) ───────── */
   .channels-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: clamp(16px, 2vw, 24px);
   }
 
@@ -1890,12 +1888,6 @@
   .channel-card.available {
     box-shadow: 7px 7px 0 rgba(18, 17, 16, 0.12);
     border-width: 2px;
-  }
-
-  .channel-card.mock {
-    border-style: dashed;
-    border-color: rgba(18, 17, 16, 0.36);
-    background: rgba(250, 247, 239, 0.65);
   }
 
   .channel-head {
@@ -1920,11 +1912,6 @@
     flex-shrink: 0;
   }
 
-  .channel-card.mock .channel-icon {
-    background: #3D3832;
-    color: #E7DFD2;
-  }
-
   .badge-pill {
     display: inline-flex;
     align-items: center;
@@ -1943,12 +1930,6 @@
     background: var(--ok-light-bg);
     color: var(--ok-light);
     border: 1px solid rgba(22, 121, 66, 0.35);
-  }
-
-  .badge-mock {
-    background: var(--mock-bg);
-    color: var(--mock-ink);
-    border: 1px dashed rgba(122, 84, 20, 0.45);
   }
 
   .channel-card h3 {
@@ -2002,19 +1983,6 @@
   }
 
   .channel-btn.live:hover { background: var(--verm-dark); }
-
-  .channel-btn.placeholder {
-    border: 1.5px dashed rgba(18, 17, 16, 0.36);
-    background: rgba(18, 17, 16, 0.04);
-    color: var(--ink-muted);
-  }
-
-  .channel-btn.placeholder:hover {
-    border-color: var(--mock-ink);
-    color: var(--mock-ink);
-    background: var(--mock-bg);
-  }
-
 
   .manual-strip {
     margin-top: 26px;
@@ -2245,7 +2213,6 @@
     .addon-toolbar { gap: 6px; padding: 0 10px; }
     .dungeon-select { min-width: 124px; }
     .seg-btn { padding: 0 6px; font-size: 10.5px; }
-    .channels-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .stage-row-select {
       grid-template-columns: minmax(98px, 1.05fr) 38px minmax(68px, 0.7fr) 118px minmax(0, 1.15fr);
       gap: 6px;
@@ -2317,6 +2284,10 @@
   @media (max-width: 920px) {
     .nav-links, .nav-gh { display: none; }
     .menu-toggle { display: inline-flex; }
+  }
+
+  @media (min-width: 721px) and (max-width: 920px) {
+    .channel-card { padding: 18px 14px; }
   }
 
   @media (max-width: 720px) {
