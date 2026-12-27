@@ -14,6 +14,7 @@ Locale.lua
 DesignSystem.lua
 Model.lua
 Client.lua
+Reals.lua
 Panel.lua
 Recruit.lua
 Main.lua

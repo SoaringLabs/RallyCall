@@ -84,7 +84,7 @@ class PackageTests(unittest.TestCase):
                                 for n in archive.namelist()))
             self.assertEqual({n for n in archive.namelist() if n.endswith(".lua")},
                              {"RallyCall/" + n + ".lua" for n in
-                              ("Locale", "Locales/enUS", "Locales/zhCN", "DesignSystem", "Model", "Client", "Panel", "Recruit", "Main")})
+                              ("Locale", "Locales/enUS", "Locales/zhCN", "DesignSystem", "Model", "Client", "Reals", "Panel", "Recruit", "Main")})
 
     def test_localization(self):
         with zipfile.ZipFile(self.package) as archive:

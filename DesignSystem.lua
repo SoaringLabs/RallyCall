@@ -588,6 +588,15 @@ function DS.createIcon(parent, kind, opts)
         local ext = t * 0.32
         addLineSegment(holder, lines, layer, t, -s * 0.38, s * 0.04, vx + ext, vy - ext)
         addLineSegment(holder, lines, layer, t, vx - ext, vy - ext, s * 0.40, s * 0.30)
+    elseif kind == "ring" then
+        local r = (s-1)/2
+        local x,y = r,0
+        for i=1,8 do
+            local angle = i*math.pi/4
+            local nx,ny = math.cos(angle)*r, math.sin(angle)*r
+            addLineSegment(holder,lines,layer,1,x,y,nx,ny)
+            x,y = nx,ny
+        end
     elseif kind == "star" then
         local x,y = 0,s*.46
         for i=1,10 do

@@ -904,6 +904,16 @@ frame:SetScript("OnUpdate",function(_,dt)
     if paused() then return end
     R.layoutPanel()
     local now=GetTime()
+    local reals=R.Reals
+    local dueReset = reals.resetAt and now>=reals.resetAt
+    local dueRetry = reals.retryAt and now>=reals.retryAt
+    local dueRefresh = reals.refreshAt and now>=reals.refreshAt
+    if dueReset or dueRetry or dueRefresh then
+        if dueRefresh then reals.refreshAt=nil end
+        if dueRetry then reals.retryAt=nil end
+        if dueReset then reals.resetAt=nil end
+        R.refreshReals()
+    end
     if redrawPending then reconcileOwn() end
     if dirty and now>=dirty and not pending then
         local changes=changed

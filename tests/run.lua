@@ -241,7 +241,7 @@ end
 -- Fallback must not mask a missing translation or a mismatched format string.
 for locale,strings in pairs(R.LOCALE) do
     for key,value in pairs(strings) do
-        if key:find("BLOCK",1,true) or key:match("^INTRO") or key:match("^SETTINGS") then
+        if key:find("BLOCK",1,true) or key:match("^INTRO") or key:match("^SETTINGS") or key:match("^REALS_") then
             local other=assert(R.LOCALE[locale=="zhCN" and "enUS" or "zhCN"][key],key)
             local function placeholders(text)
                 local out={}
@@ -282,6 +282,8 @@ if arg[2]=="release" then
     return
 end
 if arg[2]=="preview" then
+    C_CurrencyInfo={GetCurrencyInfo=function() return {quantity=9} end}
+    C_QuestLog={IsQuestFlaggedCompleted=function(id) return id==83971 end}
     R.panel:Show()
     assert(hasText("Find Groups") and hasText("Dungeons") and not hasText("地下城"))
     -- Exercise the English controls with their real frame widths.
@@ -315,15 +317,53 @@ if arg[2]=="preview" then
         for _,w in ipairs(frames) do
             if w.SetItemsEnabled and w.footer and w:IsOpen() then menuEn = w; break end
         end
-        assert(menuEn and menuEn.footer:IsShown())
-        local scholoRow
+        assert(menuEn and menuEn.w==540 and menuEn.footer:IsShown())
+        local scholoRow, lbrsRow
         for _,w in ipairs(frames) do
-            if w.activity and w.activity.id == 797 and w.pinBtn then scholoRow = w; break end
+            if w.activity and w.activity.id == 797 and w.pinBtn then scholoRow = w end
+            if w.activity and w.activity.id == 812 and w.pinBtn then lbrsRow = w end
         end
-        assert(scholoRow and scholoRow.pinBtn:IsShown())
+        assert(scholoRow and scholoRow.pinBtn:IsShown() and lbrsRow)
         scholoRow.levelLabel:Show() -- Mock font strings start with no visibility flag.
         scholoRow:OnEnter()
         assert(scholoRow.levelLabel:IsShown())
+        assert(menuEn.realHeader:IsShown() and hasText("Currency") and not R.realButton)
+        assert(scholoRow.progress.text=="1/13" and menuEn.details.idLabel.text=="1 recorded · 12 missing")
+        assert(not menuEn.details.coins:IsShown() and menuEn.details.idLabel.w==232)
+        assert(menuEn.details.rows[1].status.text=="Recorded")
+        assert(menuEn.details.rows[2].status.text=="No record" and menuEn.details.rows[1].name.text=="Kirtonos")
+        lbrsRow:OnEnter()
+        assert(menuEn.details.coins:IsShown() and menuEn.details.coins.label.text=="10 Reals")
+        assert(menuEn.details.idLabel.text=="No records today" and menuEn.details.coins.point[3]==-32)
+        assert(menuEn.details.coins.point[2]+menuEn.details.coins.w==244)
+        assert(menuEn.details.idLabel.point[2]+menuEn.details.idLabel.w+8==menuEn.details.coins.point[2])
+        assert(menuEn.details.idLabel:GetUnboundedStringWidth()<=menuEn.details.idLabel.w)
+        lbrsRow:OnLeave()
+        menuEn.realHeader.cell:OnEnter()
+        assert(not menuEn.details:IsShown() and not menuEn.details.owner)
+        assert(R.DS.getTooltip():IsOwned(menuEn.realHeader.cell))
+        menuEn.realHeader.cell:OnLeave()
+        do
+            local oldFlag = C_QuestLog.IsQuestFlaggedCompleted
+            local dmnState = false
+            C_QuestLog.IsQuestFlaggedCompleted = function(id)
+                if id == 83964 then
+                    if dmnState == "err" then error("unavailable") end
+                    return dmnState
+                end
+                return oldFlag(id)
+            end
+            for _,case in ipairs({{false,"No records today"},{true,"All recorded today"},{"err","Records unavailable: 1"}}) do
+                dmnState = case[1]
+                R.Reals.refresh()
+                local dmn = R.Reals.progress({id=815, category=2})
+                local summary = R.Reals.summary(dmn)
+                assert(summary == case[2] and not summary:find("1 bosses", 1, true), summary)
+            end
+            C_QuestLog.IsQuestFlaggedCompleted = oldFlag
+            R.Reals.refresh()
+        end
+        scholoRow:OnEnter()
         scholoRow.pinBtn:OnEnter()
         assert(scholoRow.levelLabel:IsShown() and hasText("Mark entrance on map") and not hasText("Keeps current draft"))
         scholoRow.pinBtn:OnLeave()
@@ -506,7 +546,7 @@ do
     local start,art,recent
     for _,w in ipairs(frames) do
         if w.caption and w.caption.text=="选择活动" and w.w==126 then start=w end
-        if w.texture and w.texture:find("RallyValley.blp",1,true) then art=w end
+        if type(w.texture)=="string" and w.texture:find("RallyValley.blp",1,true) then art=w end
         if w.text=="最近查看" then recent=w.parent end
     end
     assert(art.parent:IsShown() and art:GetAlpha()==.5 and hasText("寻找同行的队伍"))
@@ -790,6 +830,366 @@ do
     assert(not count:IsShown() and requestsForLocks==1)
     RequestRaidInfo,GetNumSavedInstances,GetSavedInstanceInfo,C_RaidLocks=nil,nil,nil,nil
     print("PASS raid lock expiry, active and extended kills, difficulty matching, live tooltip and pooled rows")
+    -- Recreate a character snapshot without coupling rewards to kills or wallet changes.
+    do
+        local savedNow = now
+        assert(#timers == 0)
+        local api, oldAvailable = C_LFGList, C_LFGList.GetAvailableActivities
+        local before, oldSelected, oldList = #requests, R.selected, R.selectedActivities
+        local qty, reads, currencyReads, unreadable = 118, 0, 0, nil
+        local weeklyQuest, ownedItem = 96087, 272025
+        local flags = {[83985]=true,[83987]=true,[83988]=true,[83991]=true,[83992]=true}
+        for id=83993,83998 do flags[id]=true end
+        for id=83973,83983 do flags[id]=true end
+        C_CurrencyInfo={GetCurrencyInfo=function(id)
+            assert(id==3469)
+            currencyReads=currencyReads+1
+            return {quantity=qty,iconFileID=133799}
+        end}
+        C_QuestLog={
+            IsOnQuest=function(id) return weeklyQuest~=nil and id==weeklyQuest end,
+            IsQuestFlaggedCompleted=function(id)
+                reads=reads+1
+                if id==unreadable then error("unavailable") end
+                return flags[id]==true
+            end,
+        }
+        C_Item={GetItemCount=function(id) return ownedItem~=nil and id==ownedItem and 1 or 0 end}
+        C_DateAndTime={GetSecondsUntilDailyReset=function() return 1000 end}
+
+        -- Activity-ID support check must not touch quest or currency APIs.
+        assert(R.Reals.supports({id=816,category=2}) and not R.Reals.supports({id=809,category=2}))
+        assert(not R.Reals.supports({id=816,category=114}) and not R.Reals.supports(nil))
+        assert(not R.Reals.hasSupported({}) and not R.Reals.hasSupported({{id=800,category=2},{id=809,category=2}}))
+        assert(R.Reals.hasSupported({{id=809,category=2},{id=810,category=2}}))
+        assert(reads==0 and currencyReads==0)
+
+        -- Low-level dungeon catalog (no supported IDs) and empty dungeon catalog hide the header
+        -- and skip Reals queries/retries while keeping weekly and raids working.
+        local availDungeons = {800,809}
+        api.GetAvailableActivities=function(cat)
+            if cat==2 then return availDungeons end
+            return oldAvailable(cat)
+        end
+        R.dismiss()
+        R.invalidateCatalog()
+        R.menu()
+        assert(menu:IsOpen() and menu.category==2 and not menu.realHeader:IsShown() and menu.scroll.view.point[3]==-4)
+        assert(reads==0 and currencyReads==0 and not R.Reals.refreshAt and not R.Reals.retryAt and not R.Reals.resetAt)
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        menu:OnEvent("CURRENCY_DISPLAY_UPDATE",3469)
+        menu:OnEvent("LOOT_CLOSED")
+        menu:OnEvent("PLAYER_ENTERING_WORLD")
+        advance(0.6)
+        assert(reads==0 and currencyReads==0 and not R.Reals.refreshAt and not R.Reals.retryAt and not R.Reals.resetAt)
+        availDungeons = {}
+        R.dismiss()
+        R.invalidateCatalog()
+        R.menu()
+        category("地下城")
+        assert(not menu.realHeader:IsShown() and menu.scroll.view.point[3]==-4 and hasText("暂无可选活动"))
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        menu:OnEvent("CURRENCY_DISPLAY_UPDATE",3469)
+        menu:OnEvent("LOOT_CLOSED")
+        advance(0.6)
+        assert(reads==0 and currencyReads==0 and not R.Reals.refreshAt and not R.Reals.retryAt and not R.Reals.resetAt)
+
+        -- Full 12-dungeon data verification.
+        availDungeons = {809,810,816,1603,797}
+        R.Reals.refresh()
+        local slots,coins,unique = 0,0,{}
+        for _,id in ipairs({797,810,811,812,813,814,815,816,837,1603,1978,1979}) do
+            local d=R.Reals.progress({id=id,category=2})
+            for _,boss in ipairs(d) do
+                assert(not unique[boss.quest] and R.LOCALE.zhCN["REALS_BOSS_"..boss.quest])
+                assert((boss.inferred or false)==(boss.quest==100489))
+                unique[boss.quest]=true
+                slots,coins=slots+1,coins+boss.coins
+            end
+        end
+        assert(slots==83 and coins==91 and reads==83)
+        assert(not R.Reals.progress({id=816,category=114}) and not R.Reals.progress({id=1980,category=2}))
+
+        -- English and Chinese single-boss (Dire Maul North) summary branches must avoid "1 bosses".
+        do
+            local oldLocale = R.locale
+            for _,spec in ipairs({
+                {"enUS", false, "No records today"},
+                {"enUS", true, "All recorded today"},
+                {"enUS", "err", "Records unavailable: 1"},
+                {"zhCN", false, "今日暂无记录"},
+                {"zhCN", true, "今日已全部记录"},
+                {"zhCN", "err", "记录暂不可读：1"},
+            }) do
+                R.locale = spec[1]
+                flags[83964] = spec[2] == true or nil
+                unreadable = spec[2] == "err" and 83964 or nil
+                R.Reals.refresh()
+                local dmn = R.Reals.progress({id=815,category=2})
+                local summary = R.Reals.summary(dmn)
+                assert(summary == spec[3] and not summary:find("1 bosses",1,true), summary)
+            end
+            flags[83964], unreadable, R.locale = nil, nil, oldLocale
+        end
+
+        R.dismiss()
+        R.invalidateCatalog()
+        R.selected=R.activity(816,"斯坦索姆（主门）",2)
+        assert(not R.realButton)
+        R.menu()
+        local main,side,scholo=item("副本816"),item("副本1603"),item("副本797")
+        assert(menu:IsOpen() and menu.category==2 and menu.realHeader:IsShown() and menu.scroll.view.point[3]==-28)
+        assert(menu.w==498)
+        assert(menu.realHeader.icon.texture==133799 and hasText("货币") and not hasText("今日首领"))
+        local header=menu.realHeader
+        local currency=findWidget(function(w) return w.parent==header.cell and w.text=="货币" end)
+        local level=findWidget(function(w) return w.parent==header and w.text=="等级" end)
+        assert(header.point[2]+header.w==menu.w-1, "header must reach the inner border")
+        assert(currency.point[2]==header.icon.w+2 and header.cell.w==currency.point[2]+currency.w)
+        local entrance=findWidget(function(w) return w.parent==header and w.text=="入口" end)
+        assert(header.cell.point[1]=="TOPRIGHT")
+        assert(entrance.point[2]+entrance.w/2==main.pinBtn.point[2]+main.pinBtn.w/2)
+        assert(level.align=="CENTER" and level.point[2]+level.w==main.levelLabel.point[2]+main.levelLabel.w)
+        assert(not item("副本809").progress:IsShown() and item("副本810").progress.text=="0/6")
+        assert(main.progress.text=="5/8" and side.progress.text=="6/6" and scholo.progress.text=="11/13")
+        assert(main.weeklyDone and main.weeklyBadge.point[2]==main.progress and main.pinBtn:IsShown())
+        for _,entry in ipairs({main,side,scholo,item("副本810")}) do
+            local right=entry.w+entry.progress.point[4]
+            assert(right==header.cell.point[4], "currency progress must align with its header")
+            local pin=entry.pinBtn
+            local range=entry.levelLabel
+            local rangeLeft=range.point[2]+range.w-range:GetUnboundedStringWidth()
+            assert(math.abs(level.point[2]-rangeLeft)<=1, "center the level heading over the visible range")
+            assert(math.abs((pin.point[2]-right)-(rangeLeft-pin.point[2]-pin.w))<=1,
+                "the entrance pin needs equal visible space on both sides")
+        end
+
+        -- Moving from a hovered row into the currency header clears details and old highlight (no double tooltip).
+        local normalBg, normalColor = main.bg.fill, main.caption.textColor
+        main:OnEnter()
+        assert(pane.owner==main and pane:IsShown() and pane.idLabel.text=="已记录 5 · 无记录 3")
+        assert(pane.rows[6].name.text=="炮手威利" and pane.rows[6].status.text=="无记录")
+        assert(pane.rows[2].status.text=="已记录" and pane.rows[2].check:IsShown() and not pane.rows[2].dot:IsShown())
+        local hlBg, hlColor = main.bg.fill, main.caption.textColor
+        main:OnLeave()
+        assert(pane:IsShown() and pane.owner==main and main.bg.fill==hlBg and main.caption.textColor==hlColor)
+        menu.realHeader.cell:OnEnter()
+        assert(not pane:IsShown() and not pane.owner, "moving into currency header must close details")
+        assert(main.bg.fill==normalBg and main.caption.textColor==normalColor, "old row highlight must clear")
+        assert(R.DS.getTooltip():IsOwned(menu.realHeader.cell) and hasText("褪色的安德麦雷亚尔") and hasText(R.L("REALS_RATIO")))
+        menu.realHeader.cell:OnLeave()
+        assert(not R.DS.getTooltip():IsShown())
+        main:OnEnter(); main:OnLeave()
+        assert(pane:IsShown() and pane.owner==main)
+        menu.realHeader:OnEnter()
+        assert(not pane:IsShown() and not pane.owner and main.bg.fill==normalBg)
+
+        -- Multi-coin details measure actual width, hug icon to text, right-align, stack on overflow,
+        -- and cleanly restore single-coin and raid layouts.
+        side:OnEnter()
+        assert(pane.rows[6].name.text=="瑞文戴尔男爵" and pane.rows[6].badge.label.text=="×2" and pane.count.text=="6/6" and pane.note:IsShown())
+        assert(pane.coins:IsShown() and pane.coins.label.text=="共 7 枚" and pane.idLabel.text=="今日已全部记录")
+        assert(pane.coins.label.w==math.ceil(pane.coins.label:GetUnboundedStringWidth()))
+        assert(pane.coins.icon.point[4]==0 and pane.coins.label.point[2]==pane.coins.icon.w+2)
+        assert(pane.coins.w==pane.coins.label.point[2]+pane.coins.label.w)
+        assert(pane.coins.point[2]+pane.coins.w==244 and pane.coins.point[3]==-32)
+        assert(pane.idLabel.point[2]+pane.idLabel.w+8==pane.coins.point[2])
+        assert(pane.idLabel:GetUnboundedStringWidth()<=pane.idLabel.w)
+        assert(pane.rule.point[3]==-56 and pane.body.view.point[3]==-63)
+        pane.idLabel.naturalWidth = 210
+        side:OnLeave(); side:OnEnter()
+        assert(pane.coins:IsShown() and pane.coins.point[3]==-50 and pane.coins.point[2]+pane.coins.w==244)
+        assert(pane.idLabel.w==232 and pane.rule.point[3]==-74 and pane.body.view.point[3]==-81)
+        pane.idLabel.naturalWidth = nil
+        side:OnLeave()
+        scholo:OnEnter()
+        assert(not pane.coins:IsShown() and pane.idLabel.w==232 and pane.rule.point[3]==-56 and pane.body.view.point[3]==-63)
+        assert(not pane.rows[6].badge:IsShown() and pane.body.view.h==13*22)
+        scholo:OnLeave()
+
+        -- Raid reuse after multi-coin dungeon restores dot/widths/note/coins cleanly.
+        do
+            side:OnEnter(); side:OnLeave()
+            function GetNumSavedInstances() return 1 end
+            function GetSavedInstanceInfo() return "奥妮克希亚", 88, 0, 9, true, false, 0, true, 40, "40人", 1, 1, false, 123 end
+            function GetSavedInstanceEncounterInfo() return "奥妮克希亚", 0, true end
+            category("团队副本")
+            local raidRow = item("副本838")
+            raidRow:OnEnter()
+            assert(pane:IsShown() and not pane.coins:IsShown() and not pane.note:IsShown() and not pane.noteRule:IsShown())
+            assert(pane.idLabel.w==232 and pane.idLabel.text=="副本 ID　88" and pane.rule.point[3]==-56)
+            assert(pane.rows[1].dot:IsShown() and not pane.rows[1].check:IsShown() and not pane.rows[1].ring:IsShown())
+            raidRow:OnLeave()
+            GetNumSavedInstances, GetSavedInstanceInfo, GetSavedInstanceEncounterInfo = nil, nil, nil
+            category("地下城")
+            main, side, scholo = item("副本816"), item("副本1603"), item("副本797")
+        end
+
+        -- Real-tick coalescing, 0.5s delayed retry, unknown, multi-select and daily reset.
+        main:OnEnter()
+        local shownBosses = 6 + 8 + 6 + 13
+        local firstReads = reads
+        menu:OnEvent("CURRENCY_DISPLAY_UPDATE",123)
+        assert(reads==firstReads and not R.Reals.refreshAt and not R.Reals.retryAt)
+        qty=119
+        menu:OnEvent("CURRENCY_DISPLAY_UPDATE",3469)
+        menu:OnEvent("LOOT_CLOSED")
+        for _=1,5 do menu:OnEvent("QUEST_LOG_UPDATE") end
+        assert(reads==firstReads and R.Reals.refreshAt and R.Reals.retryAt==now+0.5)
+        advance(0.25)
+        assert(reads==firstReads+shownBosses and main.progress.text=="5/8")
+        assert(not R.Reals.refreshAt and R.Reals.retryAt~=nil, "0.5s retry must survive the first coalesced refresh")
+        flags[83990]=true
+        advance(0.25)
+        assert(reads==firstReads+2*shownBosses and main.progress.text=="6/8" and pane.rows[6].status.text=="已记录")
+        assert(not R.Reals.retryAt)
+        advance(0.5)
+        assert(reads==firstReads+2*shownBosses)
+
+        -- A second notification can arrive before the first retry. Its flag may settle later.
+        menu:OnEvent("LOOT_CLOSED")
+        advance(0.25)
+        menu:OnEvent("CURRENCY_DISPLAY_UPDATE",3469)
+        advance(0.25)
+        assert(main.progress.text=="6/8")
+        flags[83986]=true
+        advance(0.25)
+        assert(main.progress.text=="7/8" and pane.count.text=="7/8" and not R.Reals.retryAt)
+        flags[83986]=nil
+        unreadable=83990
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        advance(0.25)
+        assert(main.progress.text=="—" and pane.idLabel.text=="记录暂不可读：1" and pane.rows[6].status.text==R.L("UNKNOWN"))
+        unreadable=nil
+        main:OnLeave()
+        R.selectedActivities={R.selected,side.activity}
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        advance(0.25)
+        assert(main.progress.text=="6/8" and side.progress.text=="6/6")
+
+        -- Bag updates and checkbox/clear interactions must not re-query Reals, while weekly updates stay immediate.
+        local beforeBag = reads
+        main:OnClick()
+        assert(reads==beforeBag)
+        menu.footer.clearBtn:OnClick()
+        assert(reads==beforeBag)
+        ownedItem = nil
+        menu:OnEvent("BAG_UPDATE_DELAYED")
+        assert(not main.weeklyDone and not main.weeklyBadge.check:IsShown() and reads==beforeBag)
+        assert(not R.Reals.refreshAt and not R.Reals.retryAt)
+        ownedItem = 272025
+        menu:OnEvent("BAG_UPDATE_DELAYED")
+        assert(main.weeklyDone and main.weeklyBadge.check:IsShown() and reads==beforeBag)
+        advance(0.5)
+        assert(reads==beforeBag)
+        weeklyQuest = nil
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        assert(not main.weekly and not main.weeklyBadge:IsShown() and reads==beforeBag, "weekly removal must be immediate")
+        weeklyQuest = 96087
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        assert(main.weekly and main.weeklyBadge:IsShown() and reads==beforeBag, "weekly acceptance must be immediate")
+        advance(0.25)
+        assert(reads==beforeBag+shownBosses)
+
+        -- 20x QUEST_LOG_UPDATE burst across all 12 supported dungeons reads 83 flags (1 refresh), not 1660,
+        -- and a continuous stream does not starve.
+        availDungeons = {797,810,811,812,813,814,815,816,837,1603,1978,1979}
+        R.dismiss()
+        R.invalidateCatalog()
+        R.menu()
+        local burstStart = reads
+        for _=1,20 do menu:OnEvent("QUEST_LOG_UPDATE") end
+        assert(reads==burstStart)
+        advance(0.25)
+        assert(reads==burstStart+83, "20 events across 12 dungeons must coalesce to 83 flag reads, got "..(reads-burstStart))
+        advance(0.5)
+        assert(reads==burstStart+83)
+        local streamStart = reads
+        for _=1,6 do
+            menu:OnEvent("QUEST_LOG_UPDATE")
+            advance(0.05)
+        end
+        assert(reads==streamStart+83, "continuous event stream must not starve coalesced refresh")
+        advance(0.25) -- Drain any residual scheduled refresh after the stream ended.
+
+        -- Real daily reset tick.
+        flags = {}
+        local resetWait = R.Reals.resetAt - now
+        assert(resetWait > 0)
+        advance(resetWait)
+        assert(item("副本816").progress.text=="0/8" and item("副本1603").progress.text=="0/6")
+
+        -- Closing menu or switching away cancels pending Reals refresh/retry; reopening reads immediately.
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        menu:OnEvent("CURRENCY_DISPLAY_UPDATE",3469)
+        assert(R.Reals.refreshAt and R.Reals.retryAt)
+        category("团队副本")
+        assert(not menu.realHeader:IsShown() and menu.scroll.view.point[3]==-4 and not pane:IsShown())
+        assert(not R.Reals.refreshAt and not R.Reals.retryAt and not R.Reals.resetAt)
+        local afterSwitch = reads
+        advance(1.0)
+        assert(reads==afterSwitch)
+        category("地下城")
+        assert(reads==afterSwitch+83)
+        menu:OnEvent("QUEST_LOG_UPDATE")
+        menu:OnEvent("LOOT_CLOSED")
+        R.dismiss()
+        assert(not R.Reals.refreshAt and not R.Reals.retryAt and not R.Reals.resetAt)
+        local afterClose = reads
+        advance(1.0)
+        assert(reads==afterClose)
+        flags[83985] = true
+        R.menu()
+        assert(reads==afterClose+83 and item("副本816").progress.text=="1/8", "reopening must read immediately")
+        R.dismiss()
+
+        -- First-render zero measurement fallback on realHeader (labelW and rangeW measuring 0) in zhCN and enUS.
+        do
+            local oldUnbounded, oldStrWidth, oldGetLocale = methods.GetUnboundedStringWidth, methods.GetStringWidth, GetLocale
+            local savedFrames = #frames
+            for _,spec in ipairs({
+                {"zhCN", 24, 42, 30, 35},
+                {"enUS", 48, 44, 40, 35},
+            }) do
+                GetLocale = function() return spec[1] end
+                methods.GetUnboundedStringWidth = function() return 0 end
+                methods.GetStringWidth = function() return 0 end
+                local fresh = {}
+                for _,mod in ipairs({"Locales/enUS","Locales/zhCN","Locale","DesignSystem","Model","Client","Reals","Panel"}) do
+                    assert(loadfile(root..mod..".lua"))("RallyCall", fresh)
+                end
+                fresh.db = {scale=100, transparency=2, blockedLeaders={}}
+                fresh.activeSelection = function() return {} end
+                fresh.cancelResend = function() end
+                fresh.buildPanel()
+                local freshMenu
+                for i=#frames,savedFrames+1,-1 do
+                    if frames[i].realHeader and frames[i].footer then freshMenu = frames[i]; break end
+                end
+                local fh = freshMenu.realHeader
+                assert(fh.label.w==spec[2] and fh.cell.w==13+2+spec[2])
+                assert(fh.level.w==spec[3] and fh.level.point[2]+fh.level.w==freshMenu.w-134-8-8)
+                assert(fh.entrance.point[2]>fh.cell.point[4]-4 and fh.entrance.point[2]+fh.entrance.w<=fh.level.point[2]+4)
+                methods.GetUnboundedStringWidth, methods.GetStringWidth = oldUnbounded, oldStrWidth
+                fresh.menu()
+                assert(fh.label.w==spec[4] and fh.level.w==spec[5])
+                for i=#frames,savedFrames+1,-1 do frames[i]=nil end
+            end
+            GetLocale = oldGetLocale
+            methods.GetUnboundedStringWidth, methods.GetStringWidth = oldUnbounded, oldStrWidth
+        end
+
+        assert(#requests==before and #timers==0)
+        R.selected,R.selectedActivities=oldSelected,oldList
+        api.GetAvailableActivities=oldAvailable
+        C_QuestLog,C_CurrencyInfo,C_DateAndTime,C_Item=nil,nil,nil,nil
+        now = savedNow
+        R.invalidateCatalog()
+        R.menu()
+        assert(not menu.realHeader:IsShown())
+        print("PASS 83 daily rewards, low/empty catalog, header hover, multi-coin layout, coalescing, retry, reset and zero-width fallback")
+    end
+
 end
 do
     local button=findWidget(function(w) return w.parent==selector and w.caption and w.caption.text=="入口" end)

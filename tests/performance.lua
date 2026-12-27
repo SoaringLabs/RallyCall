@@ -69,7 +69,7 @@ assert(not R.selected and not R.searchStart and #requests==1)
 assert(R.db.recentActivities[1]==838)
 local welcome
 for _,w in ipairs(frames) do
-    if w.texture and w.texture:find("RallyValley.blp",1,true) then welcome=w.parent end
+    if type(w.texture)=="string" and w.texture:find("RallyValley.blp",1,true) then welcome=w.parent end
 end
 assert(welcome and welcome:IsShown(), "sleep must reopen on the welcome page")
 R.select(raid)
@@ -292,3 +292,51 @@ assert(#R.rows == 0 and #R.activeSelection() == 0)
 api.Search = oldSearch
 api.GetSearchResultInfo = oldInfoFn
 print("PASS multi-activity 5x100 pooled rows, zero member reads, stable pool and sleep cleanup")
+
+-- Reals burst coalescing across all 12 supported dungeons (83 flags) keeps queries bounded.
+do
+    local oldAvail, oldCurrency, oldQuest, oldDate = api.GetAvailableActivities, C_CurrencyInfo, C_QuestLog, C_DateAndTime
+    local all12 = {797,810,811,812,813,814,815,816,837,1603,1978,1979}
+    local flagReads = 0
+    api.GetAvailableActivities = function(cat) return cat == 2 and all12 or oldAvail(cat) end
+    C_CurrencyInfo = { GetCurrencyInfo = function() return { quantity = 10, iconFileID = 133799 } end }
+    C_QuestLog = { IsQuestFlaggedCompleted = function() flagReads = flagReads + 1; return false end }
+    C_DateAndTime = { GetSecondsUntilDailyReset = function() return 3600 end }
+    RallyCall_Toggle()
+    R.invalidateCatalog()
+    R.menu()
+    local menu
+    for _,w in ipairs(frames) do
+        if w.realHeader and w.footer and w:IsOpen() then menu = w; break end
+    end
+    assert(menu and menu.realHeader:IsShown() and flagReads == 83)
+    for _=1,20 do menu:OnEvent("QUEST_LOG_UPDATE") end
+    assert(flagReads == 83)
+    advance(0.25)
+    assert(flagReads == 166, "20 QUEST_LOG_UPDATE events must coalesce to 83 flag reads")
+    for _=1,5 do
+        menu:OnEvent("CURRENCY_DISPLAY_UPDATE", 3469)
+        menu:OnEvent("LOOT_CLOSED")
+    end
+    advance(0.25)
+    assert(flagReads == 249)
+    advance(0.25)
+    assert(flagReads == 332, "0.5s delayed retry after loot/currency")
+    advance(1.0)
+    assert(flagReads == 332)
+    for _=1,10 do menu:OnEvent("BAG_UPDATE_DELAYED") end
+    assert(flagReads == 332)
+    local row
+    for _,w in ipairs(frames) do
+        if w.activity and w.activity.id == 816 and w.checkBox then row = w; break end
+    end
+    for _=1,10 do row:OnClick() end
+    assert(flagReads == 332)
+    R.dismiss()
+    for _=1,20 do menu:OnEvent("QUEST_LOG_UPDATE") end
+    advance(1.0)
+    assert(flagReads == 332)
+    RallyCall_Toggle()
+    api.GetAvailableActivities, C_CurrencyInfo, C_QuestLog, C_DateAndTime = oldAvail, oldCurrency, oldQuest, oldDate
+    print("PASS Reals 12-dungeon 20-event burst coalescing, 0.5s retry, bag/check silence and close cancel")
+end
