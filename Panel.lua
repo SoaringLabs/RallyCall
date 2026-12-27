@@ -122,6 +122,7 @@ local function showRowTooltip(b)
         tip:AddDivider(6,6)
         local state = R.introState(row)
         local hint = text=="" and "INTRO_WRITE" or state=="pending" and "INTRO_PENDING"
+            or not R.db.directIntro and "INTRO_DRAFT_TIP"
             or state=="sent" and "INTRO_AGAIN" or "INTRO_TIP"
         tip:AddLine(R.L(hint),"accent",{style="caption"})
         tip:Finish()
@@ -479,12 +480,17 @@ local function showsTeam(activity)
     return activity ~= nil and (activity.category == 2 or activity.raid)
 end
 
+local function contactLeft()
+    return R.db.showIntro and actionX or actionX + contactW + DS.space.sm
+end
+
 local function positionNote(label, x, inset)
-    if label.noteX == x then return end
+    local right = contactLeft()
+    if label.noteX == x and label.noteRight == right then return end
     label:ClearAllPoints()
     label:SetPoint("TOPLEFT", x, -inset)
-    label:SetWidth(actionX - x - DS.space.lg)
-    label.noteX = x
+    label:SetWidth(right - x - DS.space.lg)
+    label.noteX, label.noteRight = x, right
 end
 
 local function paint(b, row, showTeam, descriptionX)
@@ -510,8 +516,17 @@ local function paint(b, row, showTeam, descriptionX)
     b:Show()
 
     local current = row.pinned == true
-    if b.intro and b.action:GetWidth() ~= (current and actionW or contactW) then
-        b.action:SetButtonWidth(current and actionW or contactW)
+    if b.intro then
+        local width = current and R.db.showIntro and actionW or contactW
+        if b.action:GetWidth()~=width then b.action:SetButtonWidth(width) end
+        if b.showIntro~=R.db.showIntro then
+            b.showIntro=R.db.showIntro
+            local left = contactLeft()
+            b.action:SetPoint("TOPLEFT",left,-(ROW_H-DS.size.controlSm)/2)
+            b.statusX = left + (b.showIntro and actionW or contactW)/2 - 28
+            b.statusTag:SetPoint("TOPLEFT",b.statusX+18,0)
+            if b.statusIcon then b.statusIcon:SetPoint("TOPLEFT",b.statusX,-(ROW_H-14)/2) end
+        end
     end
     b._kind = current and "pinned" or (row.fresh and "fresh" or "normal")
 
@@ -574,7 +589,7 @@ local function paint(b, row, showTeam, descriptionX)
     if b.intro then
         local state = R.introState(row)
         local enabled = canWhisper and not row.own and not row.gone
-        b.intro:SetShown(not muted and not current)
+        b.intro:SetShown(R.db.showIntro and not muted and not current)
         b.intro:SetControlEnabled(enabled)
         b.intro:SetIconShown(state=="sent")
         b.intro:SetLabel(R.L(state=="confirm" and "INTRO_CONFIRM" or state=="pending" and "INTRO_PENDING" or "INTRO"))
@@ -734,7 +749,9 @@ local function createIntroEditor(parent, overlay, onSaved)
         local text = R.introduction()
         closing = false
         title:SetText(R.L(text=="" and "INTRO_ADD" or "INTRO_EDIT"))
-        help:SetText(R.L(text=="" and "INTRO_FIRST" or "INTRO_HELP"))
+        local helpKey = not R.db.showIntro and "INTRO_HIDDEN" or not R.db.directIntro and "INTRO_DRAFT_HELP"
+            or text=="" and "INTRO_FIRST" or "INTRO_HELP"
+        help:SetText(R.L(helpKey))
         identity:SetText(characterLabel())
         edit:SetText(text)
         if not InCombatLockdown() then
@@ -1718,6 +1735,8 @@ local function draw(reset)
     local descriptionX = showTeam and COLS.note.x or COLS.composition.x
     teamHeader:SetShown(showTeam)
     positionNote(noteHeader, descriptionX, 0)
+    actionHeader:SetPoint("TOPLEFT",contactLeft(),0)
+    actionHeader:SetWidth(R.db.showIntro and actionW or contactW)
     local active = next(filters) ~= nil
     local showFilters = not players and R.selected ~= nil and R.selected.category == 2
     controls:SetShown(showFilters)
@@ -3429,7 +3448,6 @@ local function buildSettings()
             page:SetShown(i==index)
         end
         DS.appear(pages[index],"panel")
-        if index==1 then refreshIntroCard() end
     end
     local function category(key,icon,y)
         local index = #pages+1
@@ -3446,7 +3464,8 @@ local function buildSettings()
         return page
     end
     local common = category("SETTINGS_GENERAL","star",10)
-    local appearance = category("SETTINGS_UI","window",46)
+    local introPage = category("INTRO","user",46)
+    local appearance = category("SETTINGS_UI","window",82)
     local about = category("ABOUT_HELP","info",nav:GetHeight()-62)
     DS.addDivider(nav,"HORIZONTAL",{y=nav:GetHeight()-70,insetLeft=8,insetRight=8})
     label(nav,14,nav:GetHeight()-27,120,20,"RallyCall "..version,"caption","textFaint")
@@ -3454,31 +3473,64 @@ local function buildSettings()
         local title = label(page,15,y,246,18,R.L(key),"caption","accent")
         DS.addDivider(page,"HORIZONTAL",{y=y+9,insetLeft=24+math.ceil(measureWidth(title)),insetRight=15,color="borderFrame"})
     end
-    section(common,52,"INTRO_TITLE")
-    local card = DS.createSurface(common,{x=15,y=78,w=284,h=165,bg="bgInput",border="borderControl"})
+    section(introPage,52,"INTRO_TITLE")
+    local card = DS.createSurface(introPage,{x=15,y=78,w=284,h=165,bg="bgInput",border="borderControl"})
     local who = label(card,10,7,198,22,"","caption","accentBright")
     local badge = DS.createSurface(card,{x=211,y=8,w=63,h=20,bg="accentTint",border="accentBorder"})
     local count = label(badge,0,0,63,20,"","caption","accent","CENTER")
     local quote = DS.createSurface(card,{x=10,y=35,w=264,h=82,bg="bgFrame"})
     DS.addAccentBar(quote,2):SetAccent("accent")
-    local preview = DS.createText(quote,{x=10,y=6,w=244,h=70,wrap=true,spacing=2,style="control"})
-    label(card,10,127,165,26,R.L("INTRO_RIGHT"),"caption","textMuted")
+    local preview = DS.createText(quote,{x=10,y=8,w=244,h=66,wrap=true,spacing=2,style="control",align="LEFT",valign="TOP"})
+    local editHint = label(card,10,127,165,26,"","caption","textMuted")
     local edit = DS.createButton(card,{x=180,y=127,w=94,h=26,variant="primary",onClick=R.editIntroduction})
     refreshIntroCard = function()
         local value = R.introduction()
         who:SetText(characterLabel())
+        editHint:SetText(R.L(db.showIntro and "INTRO_RIGHT" or "INTRO_CHARACTER"))
         count:SetText(R.introLength(value).." / "..R.introLimit)
         preview:SetText(value=="" and R.L("INTRO_EMPTY") or value)
         DS.setTextColor(preview,value=="" and "textMuted" or "textPrimary")
         edit:SetLabel(R.L(value=="" and "INTRO_ADD" or "INTRO_EDIT_SHORT"))
     end
-    section(common,260,"AUTO_REFRESH")
+    introPage:SetScript("OnShow",refreshIntroCard)
+    section(introPage,260,"INTRO_LIST")
+    local visible
+    visible = DS.createToggleChip(introPage,{
+        x=15,y=286,w=284,h=DS.size.controlMd,label=R.L("INTRO_SHOW"),
+        onClick=function()
+            db.showIntro = not db.showIntro
+            visible:SetChecked(db.showIntro)
+            R.cancelResend()
+            refreshIntroCard()
+            if not players then R.draw() end
+        end,
+    })
+    visible:SetChecked(db.showIntro)
+    section(introPage,332,"INTRO_MODE")
+    local modeHint = DS.createText(introPage,{x=15,y=390,w=284,h=42,wrap=true,valign="TOP",style="caption"})
+    local mode
+    local function syncMode()
+        mode:Select(db.directIntro and 2 or 1)
+        modeHint:SetText(R.L(db.directIntro and "INTRO_HELP" or "INTRO_DRAFT_HELP"))
+    end
+    mode = DS.createSlidingSegments(introPage,{
+        x=15,y=358,widths={140,140},h=DS.size.controlSm,neutralFirst=false,
+        labels={R.L("INTRO_ENTER"),R.L("INTRO_DIRECT")},
+        onSelect=function(index)
+            db.directIntro = index==2
+            R.cancelResend()
+            syncMode()
+        end,
+    })
+    syncMode()
+
+    section(common,52,"AUTO_REFRESH")
     local intervals=DS.createSlidingSegments(common,{
-        x=15,y=286,widths={94,94,92},h=DS.size.controlSm,labels={R.L("OFF"),R.L("SECONDS_30"),R.L("SECONDS_60")},neutralFirst=false,
+        x=15,y=78,widths={94,94,92},h=DS.size.controlSm,labels={R.L("OFF"),R.L("SECONDS_30"),R.L("SECONDS_60")},neutralFirst=false,
         onSelect=function(index) R.setAutoRefresh((index-1)*30) end,
     })
-    local current = label(common,15,314,177,22,"","caption","textMuted")
-    label(common,192,314,107,22,R.L("REFRESH_PAUSE"),"caption","textMuted","RIGHT")
+    local current = label(common,15,106,177,22,"","caption","textMuted")
+    label(common,192,106,107,22,R.L("REFRESH_PAUSE"),"caption","textMuted","RIGHT")
     function R.syncAuto()
         intervals:Select(not R.auto and 1 or db.delay==30 and 2 or 3, not drawer:IsShown())
         current:SetText(R.auto and R.L("REFRESH_CURRENT"):format(db.delay) or "")

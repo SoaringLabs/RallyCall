@@ -150,7 +150,42 @@ function R.introState(row)
     if introSent[row.key] == row.leader then return "sent" end
 end
 
+-- Keep the full character name separate from the message. Splitting a /w
+-- command on spaces would turn part of a Forever name into message text.
+local watchedBoxes = setmetatable({}, {__mode="k"})
+local function openIntroDraft(name, text)
+    local chat = ChatFrameUtil
+    local box = chat.ChooseBoxForSend()
+    if chat.GetActiveWindow()==box then
+        local existing = R.clean(box:GetText())
+        if existing~="" and existing~=text then return nil,"INTRO_DRAFT_BUSY" end
+    end
+    if not watchedBoxes[box] then
+        box:HookScript("OnEscapePressed",function(self)
+            if whisperTarget and whisperTarget.box==self then whisperTarget=nil end
+        end)
+        box:HookScript("OnEditFocusLost",function(self)
+            local draft = whisperTarget
+            if not draft or draft.box~=self then return end
+            -- Enter normally clears focus before the server acknowledges the whisper.
+            C_Timer.After(8,function()
+                if whisperTarget==draft then whisperTarget=nil end
+            end)
+        end)
+        watchedBoxes[box]=true
+    end
+    box:SetTellTarget(name)
+    box:SetChatType("WHISPER")
+    chat.ActivateChat(box)
+    if chat.GetActiveWindow()~=box or R.clean(box:GetChatType())~="WHISPER"
+        or R.clean(box:GetTellTarget())~=name then return end
+    box:SetText(text)
+    box:SetCursorPosition(#text)
+    return box
+end
+
 function R.introduce(row, button)
+    if not R.db.showIntro then return end
     if row.pinned or row.own or row.gone or row.delisted or not row.leader or row.leader=="" then return end
     local text = R.introduction()
     if button=="RightButton" or text=="" then
@@ -159,6 +194,19 @@ function R.introduce(row, button)
     end
     if button~="LeftButton" or sending[row.leader] then return end
     if not R.currentListing(row) then message(R.L("LISTING_CHANGED_REFRESH_AND_TRY_AGAIN")); return end
+    if not R.db.directIntro then
+        R.dismiss()
+        local ok,box,reason=pcall(openIntroDraft,row.leader,text)
+        if not ok or not box then
+            message(R.L(reason or "UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER"))
+            return
+        end
+        if R.message==R.L("INTRO_DRAFT_BUSY") or R.message==R.L("UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER") then
+            message("")
+        end
+        whisperTarget={key=row.key,leader=row.leader,box=box}
+        return
+    end
     if R.introState(row)=="sent" then
         R.cancelResend()
         local request = {key=row.key,leader=row.leader}
@@ -203,7 +251,8 @@ local function sent(name,text)
     end
     if whisperTarget and whisperTarget.leader==name then
         local key=whisperTarget.key
-        R.remember(contacted,key,name)
+        -- Editable drafts may differ from the saved introduction.
+        R.remember(whisperTarget.box and introSent or contacted,key,name)
         whisperTarget=nil
         if frame:IsShown() then R.repaint(key) end
         return
@@ -561,6 +610,8 @@ events:SetScript("OnEvent",function(_,event,first,second)
         local firstLogin = RallyCallDB == nil
         RallyCallDB=RallyCallDB or {}
         R.db=RallyCallDB
+        R.db.showIntro = R.db.showIntro ~= false
+        R.db.directIntro = R.db.directIntro == true
         if type(R.db.blockedLeaders)~="table" then R.db.blockedLeaders={} end
         R.initLocale()
         BINDING_HEADER_RALLYCALL=R.L("RALLYCALL")

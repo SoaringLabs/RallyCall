@@ -32,7 +32,7 @@ Click **Size** to put the fullest parties first. `+N` after the activity name co
 
 **Whisper** opens chat. The check mark appears once you send a message. Click a row to dim a group you’ve ruled out. It stays dim when the list refreshes.
 
-Click **Intro** to whisper the group leader a short introduction. The first click opens an editor for your character. Save, then click **Intro** again to send. Hover to preview, right-click to edit, or go to **Settings → General**. A check mark appears when the game confirms the outgoing whisper. Click again to confirm a resend.
+Click **Intro** to write an introduction for your character. Saving it won’t send a message. The next click fills in a whisper to the leader. Edit the text and press Enter to send. Hover to preview or right-click to edit. Under **Settings → Intro**, you can hide the button or enable direct sending. Direct resends require confirmation.
 
 Right-click a group and choose **Block leader** to hide groups led by that exact full name across characters on this account. Click **Undo** in the footer within 8 seconds. To unblock someone, open **Blocked** in the footer or right-click a group and choose **Manage blocked leaders**. With 10 or more names, you can search by any part of a name. **Unblock all** clears the entire list, including names outside the search results. You can undo this within 8 seconds. Your own group and Find Players are unaffected.
 

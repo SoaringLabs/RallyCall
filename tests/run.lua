@@ -358,6 +358,7 @@ if arg[2]=="preview" then
         end
         local owner=button("Whisper").parent
         assert(owner.intro.caption.text=="Intro" and hasText("General") and hasText("Interface"))
+        assert(hasText("Show Intro in the group list") and hasText("Press Enter") and hasText("Send directly"))
         assert(owner.action.w==58 and owner.intro.w==58 and owner.note.w==329)
         assert(owner.intro.point[2]+owner.intro.w==owner.w-R.DS.space.lg)
         owner.action:SetIconShown(true)
@@ -1640,6 +1641,51 @@ do
     click("LeftButton")
     info.numMembers=4
     assert(#sent==0)
+    assert(R.db.showIntro and not R.db.directIntro)
+    local previousChat=ChatFrameUtil
+    local box=CreateFrame("EditBox")
+    function box:SetTellTarget(name) self.nameTarget=name end
+    function box:GetTellTarget() return self.nameTarget end
+    function box:SetChatType(kind) self.chatType=kind end
+    function box:GetChatType() return self.chatType end
+    function box:SetCursorPosition(offset) self.cursor=offset end
+    local activeBox
+    ChatFrameUtil={
+        ChooseBoxForSend=function() return box end,
+        ActivateChat=function(chosen) activeBox=chosen end,
+        GetActiveWindow=function() return activeBox end,
+    }
+    click("LeftButton")
+    assert(#sent==0 and activeBox==box and box:GetChatType()=="WHISPER")
+    assert(box:GetTellTarget()=="风行者 小雨" and box:GetText()==R.introduction() and box.cursor==#R.introduction())
+    assert(not R.introState(team) and not intro.icon:IsShown())
+    box:OnEscapePressed()
+    fire("CHAT_MSG_WHISPER_INFORM","unrelated",team.leader)
+    assert(not R.introState(team))
+    click("LeftButton")
+    box:SetText("手动补充说明")
+    click("LeftButton")
+    assert(box:GetText()=="手动补充说明" and R.message==R.L("INTRO_DRAFT_BUSY") and #sent==0)
+    activeBox=nil
+    box:OnEditFocusLost()
+    fire("CHAT_MSG_WHISPER_INFORM",box:GetText(),team.leader)
+    assert(R.introState(team)=="sent" and intro.icon:IsShown() and #sent==0)
+    click("LeftButton")
+    assert(box:GetText()==R.introduction() and R.introState(team)=="sent" and #sent==0)
+    box:OnEscapePressed()
+    ChatFrameUtil=previousChat
+    info.partyGUID,team.key="direct-test","direct-test"
+    click("LeftButton")
+    assert(#sent==0 and R.message==R.L("UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER"))
+    R.db.showIntro=false
+    R.draw()
+    local header=findWidget(function(w) return w.text=="联系" end)
+    assert(not intro:IsShown() and owner.note.w==393 and action.point[2]==header.point[2] and header.w==58)
+    assert(action.point[2]+action.w==owner.w-R.DS.space.lg)
+    R.db.showIntro=true
+    R.db.directIntro=true
+    R.draw()
+    assert(intro:IsShown() and owner.note.w==329 and action.point[2]==header.point[2] and header.w==122)
     local send=C_ChatInfo.SendChatMessage
     C_ChatInfo.SendChatMessage=function() error("send rejected") end
     click("LeftButton")
@@ -1662,6 +1708,7 @@ do
     assert(#sent==2)
     advance(8)
     assert(R.introState(team)=="sent" and #sent==2)
+    R.db.directIntro=false
     C_ChatInfo,info.leaderName,team.leader=originalChat,originalName,originalName
     info.partyGUID,team.key=originalKey,originalKey
     R.message=""
@@ -2062,6 +2109,21 @@ do
     do
         local edit=find(function(w) return w.kind=="EditBox" and w.multiLine end)
         local dialog=edit.parent.parent
+        local tab=find(function(w) return w._variant=="menuItem" and w.caption.text=="自荐" end)
+        assert(tab._state=="default")
+        tab:OnClick()
+        local visible=button("在列表中显示自荐按钮")
+        local manual=button("回车发送")
+        assert(tab._state=="active" and visible.parent:IsShown() and visible._checked and manual.parent.selected==1)
+        local preview=find(function(w) return w.text=="尚未填写自我介绍" and w.valign=="TOP" end)
+        assert(preview.align=="LEFT" and preview.wrap)
+        visible:OnClick()
+        assert(not visible._checked and not R.db.showIntro)
+        visible:OnClick()
+        button("直接发送"):OnClick()
+        assert(R.db.showIntro and R.db.directIntro and manual.parent.selected==2)
+        manual:OnClick()
+        assert(not R.db.directIntro and manual.parent.selected==1)
         button("添加自我介绍"):OnClick()
         animate(.2)
         assert(dialog.parent:IsShown() and dialog.parent:GetFrameLevel()>drawer:GetFrameLevel())
@@ -2070,6 +2132,7 @@ do
         find(function(w) return w.parent==dialog and w.caption and w.caption.text=="保存" end):OnClick()
         animate(.2)
         assert(drawer:IsShown() and not dialog.parent:IsShown() and R.introduction()=="已编辑")
+        assert(preview.text=="已编辑" and preview.valign=="TOP")
         button("编辑介绍"):OnClick()
         animate(.2)
         edit:SetText("不保存")
