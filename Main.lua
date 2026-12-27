@@ -25,7 +25,22 @@ function R.remember(map,key,value)
     end
     map[key]=value
 end
-local whisperTarget
+
+-- A short name can refer only to this realm. Keep spaces within a character name.
+local function sameLeader(a,b)
+    a,b=R.clean(a),R.clean(b)
+    if type(a)~="string" or a=="" or type(b)~="string" or b=="" then return false end
+    if a==b then return true end
+    if not GetNormalizedRealmName then return false end
+    if #a>#b then a,b=b,a end
+    if a:find("-",1,true) or b:sub(1,#a+1)~=a.."-" then return false end
+    local ok,realm=pcall(GetNormalizedRealmName)
+    realm=ok and R.clean(realm)
+    return type(realm)=="string" and realm~="" and b:sub(#a+2)==realm
+end
+
+local whisperTarget, introDraft
+local submittedDrafts={}
 local epoch=0
 local frame=R.panel
 local function message(s)
@@ -70,7 +85,7 @@ SLASH_RALLYCALL1="/rally"
 SlashCmdList.RALLYCALL=RallyCall_Toggle
 
 function R.contacted(row)
-    return row.leader and contacted[row.key]==row.leader
+    return row.leader and sameLeader(contacted[row.key], row.leader)
 end
 local invited, cooldown={},{}
 function R.inviteState(row)
@@ -103,27 +118,324 @@ function R.tell(row)
     R.dismiss()
     whisperTarget={key=row.key,leader=row.leader}
     local ok=pcall(ChatFrameUtil.SendTell,row.leader)
-    if not ok then whisperTarget=nil; message(R.L("UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER")) end
-end
-local function sent(name)
-    name=R.clean(name)
-    if type(name)~="string" or name=="" then return end
-    if whisperTarget and whisperTarget.leader==name then
-        local key=whisperTarget.key
-        R.remember(contacted,key,name)
+    if not ok then
         whisperTarget=nil
+        message(R.L("UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER"))
+    else
+        introDraft=nil
+    end
+end
+
+-- Track the pending whisper separately from the native chat edit box.
+local introSent, sending = {}, {}
+local confirm
+function R.cancelResend()
+    if not confirm then return end
+    local key = confirm.key
+    confirm = nil
+    if frame:IsShown() then R.repaint(key) end
+end
+
+R.introLimit, R.introBytes = 80, 255
+function R.introLength(text)
+    return select(2, text:gsub("[^\128-\191]", ""))
+end
+
+local function normalizeIntro(text)
+    if type(text) ~= "string" then return "" end
+    text = text:gsub("%c"," "):gsub("|","｜"):match("^%s*(.-)%s*$")
+    return (text:gsub("^/","／"))
+end
+
+function R.introduction()
+    local id = R.clean(UnitGUID("player"))
+    local entries = R.db.introductions
+    local text = normalizeIntro(type(entries)=="table" and id and entries[id])
+    if #text > R.introBytes or R.introLength(text) > R.introLimit then return "" end
+    return text
+end
+
+function R.saveIntroduction(value)
+    local id = R.clean(UnitGUID("player"))
+    local text = normalizeIntro(value)
+    if not id or #text > R.introBytes or R.introLength(text) > R.introLimit then return false end
+    if type(R.db.introductions) ~= "table" then R.db.introductions = {} end
+    R.db.introductions[id] = text ~= "" and text or nil
+    return true
+end
+
+local function pendingSend(name)
+    if sending[name] then return name,sending[name] end
+    if not next(sending) then return end
+    for leader,request in pairs(sending) do
+        if sameLeader(leader,name) then return leader,request end
+    end
+end
+
+function R.introState(row)
+    if not row.leader then return end
+    local _, pendingReq = pendingSend(row.leader)
+    if pendingReq and pendingReq.key == row.key then return "pending" end
+    if confirm and confirm.key == row.key and sameLeader(confirm.leader, row.leader) then return "confirm" end
+    if sameLeader(introSent[row.key], row.leader) then return "sent" end
+end
+
+local function boxText(edit)
+    local text=R.clean(edit:GetText())
+    if type(text)=="string" then return text end
+end
+
+local function sameDraftMessage(a,b)
+    if type(a)~="string" or type(b)~="string" then return false end
+    if a==b then return true end
+    local trimmed=a:match("^%s*(.-)%s*$")
+    return trimmed~="" and trimmed==b:match("^%s*(.-)%s*$")
+end
+
+local function markIntroduced(request)
+    R.remember(introSent,request.key,request.leader)
+    if frame:IsShown() then R.repaint(request.key) end
+end
+
+-- Keep the full character name separate from the message. Splitting a /w
+-- command on spaces would turn part of a Forever name into message text.
+local watchedBoxes = setmetatable({}, {__mode="k"})
+local preparingDraft = false
+
+local function isWhisperTo(box,leader)
+    return R.clean(box:GetChatType())=="WHISPER" and sameLeader(box:GetTellTarget(),leader)
+end
+
+local function isReusableIntroDraft(box,existing)
+    local draft=introDraft
+    return draft and draft.box==box and existing==draft.initialText and isWhisperTo(box,draft.leader)
+end
+
+-- Enter can clear the native edit and drop focus before our Enter hook runs.
+-- Keep the last valid whisper just for this frame. Focus loss alone never submits.
+local function watchChatBox(box)
+    if watchedBoxes[box] then return end
+    local function currentDraft(self)
+        if not preparingDraft and introDraft and introDraft.box==self then return introDraft end
+    end
+    box:HookScript("OnTextChanged",function(self)
+        local draft=currentDraft(self)
+        if not draft then return end
+        local text=boxText(self)
+        if text=="" then
+            C_Timer.After(0,function()
+                if introDraft==draft and boxText(self)=="" then draft.lastText=nil end
+            end)
+        elseif text and isWhisperTo(self,draft.leader) then
+            draft.lastText=text
+        else
+            introDraft=nil
+        end
+    end)
+    box:HookScript("OnEscapePressed",function(self)
+        if currentDraft(self) then introDraft=nil end
+    end)
+    box:HookScript("OnEditFocusLost",function(self)
+        local draft=currentDraft(self)
+        if not draft then return end
+        C_Timer.After(0,function()
+            if introDraft==draft then introDraft=nil end
+        end)
+    end)
+    box:HookScript("OnEnterPressed",function(self)
+        local draft=currentDraft(self)
+        if not draft then return end
+        introDraft=nil
+        local text=boxText(self)
+        if text=="" then
+            text=draft.lastText
+        elseif not isWhisperTo(self,draft.leader) then
+            return
+        end
+        if not text or text:match("^%s*/") or not text:find("%S") then return end
+        if sameDraftMessage(draft.receipt,text) then
+            draft.receipt=nil
+            markIntroduced(draft)
+            return
+        end
+        local submitted={key=draft.key,leader=draft.leader,text=text}
+        submittedDrafts[#submittedDrafts+1]=submitted
+        C_Timer.After(8,function()
+            for i,item in ipairs(submittedDrafts) do
+                if item==submitted then table.remove(submittedDrafts,i); break end
+            end
+        end)
+    end)
+    watchedBoxes[box]=true
+end
+
+local function openIntroDraft(name, text)
+    local chat = ChatFrameUtil
+    if not chat or not chat.ChooseBoxForSend or not chat.ActivateChat or not chat.GetActiveWindow then
+        return nil
+    end
+    local active = chat.GetActiveWindow()
+    local box = chat.ChooseBoxForSend()
+    if not box then return nil end
+    if active and active~=box and boxText(active)~="" then return nil,"INTRO_DRAFT_BUSY" end
+    local existing = boxText(box)
+    if existing == nil or (existing ~= "" and not isReusableIntroDraft(box, existing)) then
+        return nil,"INTRO_DRAFT_BUSY"
+    end
+    local prevType = box.GetChatType and R.clean(box:GetChatType())
+    local prevTarget = box.GetTellTarget and R.clean(box:GetTellTarget())
+    local prevCursor = box.GetCursorPosition and R.clean(box:GetCursorPosition())
+    local wasActive = active == box
+    local function restore()
+        if not wasActive and chat.GetActiveWindow() == box then
+            if chat.DeactivateChat then
+                pcall(chat.DeactivateChat, box)
+            elseif box.ClearFocus then
+                pcall(box.ClearFocus, box)
+            end
+        end
+        if box.SetTellTarget then
+            local restored = pcall(box.SetTellTarget, box, prevTarget)
+            if not restored and prevTarget == nil then
+                pcall(box.SetTellTarget, box, "")
+            end
+        end
+        if box.SetChatType then
+            pcall(box.SetChatType, box, prevType)
+        end
+        if box.SetText then
+            pcall(box.SetText, box, existing)
+        end
+        if type(prevCursor) == "number" and box.SetCursorPosition then
+            pcall(box.SetCursorPosition, box, prevCursor)
+        end
+        if wasActive and chat.UpdateHeader then
+            pcall(chat.UpdateHeader, box)
+        end
+    end
+    preparingDraft=true
+    local ok,ready=pcall(function()
+        box:SetTellTarget(name)
+        box:SetChatType("WHISPER")
+        chat.ActivateChat(box)
+        if chat.GetActiveWindow()~=box or not isWhisperTo(box,name) then return false end
+        box:SetText(text)
+        if box.SetCursorPosition then box:SetCursorPosition(#text) end
+        if wasActive and chat.UpdateHeader then chat.UpdateHeader(box) end
+        watchChatBox(box)
+        return chat.GetActiveWindow()==box and isWhisperTo(box,name) and boxText(box)==text
+    end)
+    if not ok or not ready then pcall(restore) end
+    preparingDraft=false
+    if ok and ready then return box end
+end
+
+function R.introduce(row, button)
+    if not R.db.showIntro then return end
+    if row.pinned or row.own or row.gone or row.delisted or not row.leader or row.leader=="" then return end
+    local text = R.introduction()
+    if button=="RightButton" or text=="" then
+        R.editIntroduction()
+        return
+    end
+    if button~="LeftButton" or pendingSend(row.leader) then return end
+    if not R.currentListing(row) then message(R.L("LISTING_CHANGED_REFRESH_AND_TRY_AGAIN")); return end
+    if not R.db.directIntro then
+        R.dismiss()
+        local ok,box,reason=pcall(openIntroDraft,row.leader,text)
+        if not ok or not box then
+            message(R.L(reason or "UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER"))
+            return
+        end
+        if R.message==R.L("INTRO_DRAFT_BUSY") or R.message==R.L("UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER") then
+            message("")
+        end
+        whisperTarget=nil
+        introDraft={key=row.key,leader=row.leader,box=box,initialText=text,lastText=text}
+        return
+    end
+    if R.introState(row)=="sent" then
+        R.cancelResend()
+        local request = {key=row.key,leader=row.leader}
+        confirm = request
+        R.repaint(row.key)
+        C_Timer.After(4,function()
+            if confirm == request then R.cancelResend() end
+        end)
+        return
+    end
+    local send = C_ChatInfo and C_ChatInfo.SendChatMessage
+    if not send then message(R.L("NATIVE_WHISPER_UNAVAILABLE")); return end
+    local name, key = row.leader, row.key
+    local request = {key=key,leader=name,text=text}
+    sending[name] = request
+    R.cancelResend()
+    if R.message==R.L("INTRO_FAILED") or R.message==R.L("INTRO_TIMEOUT") then message("") end
+    -- One hardware click, one whisper. Never retry an unconfirmed send.
+    local ok, result = pcall(send,text,"WHISPER",nil,name)
+    if not ok or result==false then
+        if sending[name] == request then sending[name]=nil end
+        message(R.L("INTRO_FAILED"))
+    else
+        C_Timer.After(8,function()
+            if sending[name] ~= request then return end
+            sending[name]=nil
+            if frame:IsShown() then R.repaint(key); message(R.L("INTRO_TIMEOUT")) end
+        end)
+    end
+    R.repaint(key)
+end
+
+local function markContacted(name)
+    if whisperTarget and sameLeader(whisperTarget.leader, name) then
+        local key, leader = whisperTarget.key, whisperTarget.leader
+        whisperTarget = nil
+        R.remember(contacted, key, leader)
         if frame:IsShown() then R.repaint(key) end
         return
     end
     if not frame:IsShown() or paused() then return end
     local match
     for _,r in ipairs(R.rows) do
-        if r.leader and (r.leader==name or (not name:find("-",1,true) and r.leader:match("^[^-]+")==name)) then
-            if match and match.leader~=r.leader then return end
+        if sameLeader(r.leader, name) then
+            if match and match.key~=r.key then return end
             match=r
         end
     end
     if match then R.remember(contacted,match.key,match.leader); R.repaint(match.key) end
+end
+
+local function sent(name,text)
+    name=R.clean(name)
+    if type(name)~="string" or name=="" then return end
+    local cleanText = R.clean(text)
+    local leader,request=pendingSend(name)
+    if request and cleanText==request.text then
+        sending[leader]=nil
+        markIntroduced(request)
+        return
+    end
+    for i,item in ipairs(submittedDrafts) do
+        if sameLeader(item.leader,name) and sameDraftMessage(cleanText,item.text) then
+            table.remove(submittedDrafts,i)
+            markIntroduced(item)
+            return
+        end
+    end
+    -- Some clients acknowledge during the native Enter handler. Only the
+    -- originating draft may claim that receipt before the next frame.
+    local draft=introDraft
+    if draft and not draft.receipt and sameLeader(draft.leader,name) and sameDraftMessage(cleanText,draft.lastText) then
+        draft.receipt=cleanText
+        C_Timer.After(0,function()
+            if draft.receipt then
+                draft.receipt=nil
+                markContacted(name)
+            end
+        end)
+        return
+    end
+    markContacted(name)
 end
 
 function R.activeSelection()
@@ -468,6 +780,8 @@ events:SetScript("OnEvent",function(_,event,first,second)
         local firstLogin = RallyCallDB == nil
         RallyCallDB=RallyCallDB or {}
         R.db=RallyCallDB
+        R.db.showIntro = R.db.showIntro ~= false
+        R.db.directIntro = R.db.directIntro == true
         if type(R.db.blockedLeaders)~="table" then R.db.blockedLeaders={} end
         R.initLocale()
         BINDING_HEADER_RALLYCALL=R.L("RALLYCALL")
@@ -491,7 +805,7 @@ events:SetScript("OnEvent",function(_,event,first,second)
             if dirty then dirty=GetTime()+0.35 end
             resumeSearch()
         end
-    elseif event=="CHAT_MSG_WHISPER_INFORM" then sent(second)
+    elseif event=="CHAT_MSG_WHISPER_INFORM" then sent(second,first)
     elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then finish(nil,true)
     elseif event=="LFG_LIST_SEARCH_FAILED" then finish(R.L("SEARCH_FAILED"),true)
     elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" or event=="LFG_LIST_UPDATE_SEARCH_RESULTS" then
@@ -538,7 +852,8 @@ local function cleanup()
     end
     if age>=120 then
         clearResults()
-        contacted,invited={},{}
+        contacted,invited,introSent={},{},{}
+        introDraft,submittedDrafts=nil,{}
         R.releaseList()
         -- Return home without drawing the hidden panel or resuming a timed-out search.
         epoch=epoch+1

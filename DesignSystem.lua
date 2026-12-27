@@ -588,7 +588,22 @@ function DS.createIcon(parent, kind, opts)
         local ext = t * 0.32
         addLineSegment(holder, lines, layer, t, -s * 0.38, s * 0.04, vx + ext, vy - ext)
         addLineSegment(holder, lines, layer, t, vx - ext, vy - ext, s * 0.40, s * 0.30)
-    elseif kind == "delisted" then
+    elseif kind == "star" then
+        local x,y = 0,s*.46
+        for i=1,10 do
+            local angle, radius = i*math.pi/5, s*(i%2==0 and .46 or .23)
+            local nx,ny = math.sin(angle)*radius, math.cos(angle)*radius
+            addLineSegment(holder,lines,layer,1.1,x,y,nx,ny)
+            x,y = nx,ny
+        end
+    elseif kind == "window" then
+        local w,h = s*.42,s*.36
+        addLineSegment(holder,lines,layer,1,-w,h,w,h)
+        addLineSegment(holder,lines,layer,1,-w,-h,w,-h)
+        for _,x in ipairs({-w,w}) do addLineSegment(holder,lines,layer,1,x,-h,x,h) end
+        addLineSegment(holder,lines,layer,1,-w,h*.32,w,h*.32)
+        addLineSegment(holder,lines,layer,1,-w*.3,h*.32,-w*.3,-h)
+    elseif kind == "delisted" or kind == "info" then
         local r = s * 0.42
         local step = math.pi / 8
         for i = 0, 15 do
@@ -596,8 +611,13 @@ function DS.createIcon(parent, kind, opts)
             addLineSegment(holder, lines, layer, 1.2,
                 r * math.cos(a), r * math.sin(a), r * math.cos(b), r * math.sin(b))
         end
-        local d = r / math.sqrt(2)
-        addLineSegment(holder, lines, layer, 1.2, -d, -d, d, d)
+        if kind=="info" then
+            addLineSegment(holder,lines,layer,1.2,0,-s*.2,0,s*.02)
+            addLineSegment(holder,lines,layer,1.4,-.5,s*.18,.5,s*.18)
+        else
+            local d = r / math.sqrt(2)
+            addLineSegment(holder, lines, layer, 1.2, -d, -d, d, d)
+        end
     elseif kind == "list" then
         local t = opts.thickness or 1.3
         local ys = { s * 0.30, 0, -s * 0.30 }
@@ -725,6 +745,7 @@ local BUTTON_STYLES = {
         disabled = { bg = "transparent",     border = "transparent",        text = "textDisabled" },
     },
     rowAction = {
+        active         = { bg = "accentSoft",  border = "borderFocus",        text = "accentBright" },
         default        = { bg = "transparent", border = "borderSubtle",       text = "textMuted" },
         parentHover    = { bg = "accentTint",  border = "accentBorder",       text = "accentBright" },
         hover          = { bg = "accentSoft",  border = "borderFocus",        text = "textPrimary" },
@@ -1766,6 +1787,53 @@ function DS.createContextMenu(parent, opts)
     end
 
     return menu
+end
+
+-- A single chat message that wraps visually and normalizes pasted line breaks.
+function DS.createTextArea(parent, opts)
+    local box = DS.createSurface(parent, {
+        x=opts.x, y=opts.y, w=opts.w, h=opts.h, bg="bgInput", border="borderControl",
+    })
+    local hint = DS.createText(box, {
+        x=10, y=9, w=opts.w-20, h=opts.h-18, wrap=true, valign="TOP",
+        text=opts.placeholder, style="body", color="textFaint",
+    })
+    local edit = CreateFrame("EditBox", nil, box)
+    edit:SetPoint("TOPLEFT", 10, -9)
+    edit:SetSize(opts.w-20, opts.h-18)
+    edit:SetAutoFocus(false)
+    edit:SetMultiLine(true)
+    edit:SetMaxLetters(opts.maxLetters)
+    edit:SetMaxBytes(opts.maxBytes)
+    edit:SetFont(FONT_PATH, DS.type.body.size, "")
+    DS.setTextColor(edit, "textPrimary")
+    box:EnableMouse(true)
+    box:SetScript("OnMouseDown",function() edit:SetFocus() end)
+    edit:SetScript("OnEditFocusGained",function() box:SetSurface(nil,"borderFocus") end)
+    edit:SetScript("OnEditFocusLost",function() box:SetSurface(nil,"borderControl") end)
+    local normalizing, lastText = false, nil
+    edit:SetScript("OnTextChanged",function(self)
+        if normalizing then return end
+        local text = self:GetText() or ""
+        if text:find("[\r\n]") then
+            local pos = self.GetCursorPosition and self:GetCursorPosition()
+            -- Cursor offsets are bytes. A pasted CRLF collapses to one space.
+            if pos then pos = #(text:sub(1,pos):gsub("[\r\n]+"," ")) end
+            normalizing = true
+            local ok, err = pcall(self.SetText, self, (text:gsub("[\r\n]+"," ")))
+            normalizing = false
+            if not ok then error(err, 0) end
+            text = self:GetText() or ""
+            if pos and self.SetCursorPosition then self:SetCursorPosition(math.min(#text,pos)) end
+        end
+        hint:SetShown(text=="")
+        if text == lastText then return end
+        lastText = text
+        if opts.onChange then opts.onChange(text) end
+    end)
+    edit:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    edit:SetScript("OnEscapePressed",opts.onEscape)
+    return edit
 end
 
 -- Compact search input with icon, placeholder, inline clear button and focus framing
