@@ -9,7 +9,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ("Locales/enUS.lua", "Locales/zhCN.lua", "Locale.lua",
-    "DesignSystem.lua", "Model.lua", "Client.lua", "Panel.lua", "Recruit.lua", "Main.lua")
+    "DesignSystem.lua", "Model.lua", "Client.lua", "Reals.lua", "Panel.lua", "Recruit.lua", "Main.lua")
 FILES = (
     "RallyCall.toc", "Bindings.xml", "Refresh.tga", "RallyCall.tga", "LICENSE",
     "RallyPlate.tga", "RallyValley.blp", "RallyHorn.tga", "UsersThree.tga",

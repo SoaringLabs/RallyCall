@@ -778,6 +778,25 @@ local function createIntroEditor(parent, overlay, onSaved)
     return shade
 end
 
+local Reals = R.Reals
+local function coinTexture(parent, x, size)
+    local icon = parent:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("LEFT", parent, "LEFT", x, 0)
+    icon:SetSize(size, size)
+    icon:SetTexture(Reals.icon)
+    return icon
+end
+
+local function realTooltip(owner)
+    tip:Begin(owner,{anchor="BOTTOM",minWidth=220,maxWidth=310,gap=5})
+    tip:AddTitle(R.L("REALS_TITLE"), "accentBright")
+    tip:AddDivider(5,5)
+    tip:AddLine(R.L("REALS_RATIO"), "textPrimary",{wrap=true})
+    tip:AddLine(R.L("REALS_MULTI"), "textMuted",{style="caption",wrap=true})
+    tip:AddLine(R.L("REALS_NOTE"),"textMuted",{style="caption",wrap=true})
+    tip:Finish()
+end
+
 function R.buildPanel()
 R.buildPanel=nil
 english = R.locale ~= "zhCN"
@@ -1946,7 +1965,7 @@ end
 
 -- Activity Dropdown Popover (shared by Find Groups and Find Players)
 local MENU_ROW_H = 28
-local MENU_W, MENU_MAX_H, CATEGORY_W = english and 516 or 474, 12 * MENU_ROW_H, 134
+local MENU_W, MENU_MAX_H, CATEGORY_W = english and 540 or 498, 12 * MENU_ROW_H, 134
 local MENU_FOOTER_H = 42
 local LEVEL_W = english and 60 or 56
 local PIN_W, PIN_H, PIN_GAP = 22, 20, 6
@@ -1960,6 +1979,72 @@ menu = DS.createPopover(body, {
 })
 
 local ITEM_W = MENU_W - CATEGORY_W - 8
+
+-- Paint through the scrollbar gutter, but keep the columns on the row grid.
+local REAL_HEADER_H = 24
+local CURRENCY_RIGHT = ITEM_W - 8 - LEVEL_W - PIN_GAP - PIN_W - 11
+local PIN_X
+local details
+local menuItems = {}
+local realHeader = DS.createSurface(menu,{x=CATEGORY_W,y=1,w=MENU_W-CATEGORY_W-1,h=REAL_HEADER_H,bg="bgColHead"})
+menu.realHeader=realHeader
+local headerMeasured = false
+local layoutRealHeader
+do
+    DS.addDivider(realHeader,"HORIZONTAL",{color="borderSubtle"})
+    local iconSize, iconGap = 13, 2
+    local cell = DS.createSurface(realHeader,{kind="Button"})
+    local label = DS.createText(cell,{x=iconSize+iconGap,y=0,size=11,text=R.L("REALS_HEADER"),color="accent"})
+    local level = DS.createText(realHeader,{style="caption",align="CENTER",color="textMuted"})
+    local entrance = DS.createText(realHeader,{y=0,w=PIN_W+6,h=REAL_HEADER_H,
+        size=11,text=R.L("ENTRANCE"),align="CENTER",color="textMuted"})
+    realHeader.cell=cell
+    realHeader.icon=coinTexture(cell,0,iconSize)
+    realHeader.label=label
+    realHeader.level=level
+    realHeader.entrance=entrance
+    layoutRealHeader = function()
+        label:SetWidth(200)
+        local measuredLabel = math.ceil(measureWidth(label))
+        local labelW = measuredLabel > 0 and measuredLabel or (english and 48 or 24)
+        label:SetSize(labelW,REAL_HEADER_H)
+        cell:SetSize(iconSize+iconGap+labelW,REAL_HEADER_H)
+        cell:ClearAllPoints()
+        cell:SetPoint("TOPRIGHT",realHeader,"TOPLEFT",CURRENCY_RIGHT,0)
+        -- LEVEL_W includes unused space to the left of the right-aligned text.
+        -- Measure a two-digit range once so the whole pin column stays straight.
+        level:SetWidth(LEVEL_W)
+        level:SetText(R.activityLevelLabel({suggestedMin=58,suggestedMax=60}))
+        local measuredRange = math.ceil(measureWidth(level))
+        local rangeW = math.min(LEVEL_W, measuredRange > 0 and measuredRange or (english and 44 or 42))
+        local rangeX = ITEM_W - 8 - rangeW
+        level:SetText(R.L("LEVEL"))
+        level:SetSize(rangeW,REAL_HEADER_H)
+        level:ClearAllPoints()
+        level:SetPoint("TOPLEFT",rangeX,0)
+        PIN_X = math.floor((CURRENCY_RIGHT + rangeX - PIN_W)/2 + 0.5)
+        entrance:ClearAllPoints()
+        entrance:SetPoint("TOPLEFT",PIN_X-3,0)
+        for _,btn in ipairs(menuItems) do
+            if btn.pinBtn then
+                btn.pinBtn:ClearAllPoints()
+                btn.pinBtn:SetPoint("TOPLEFT",PIN_X,-(MENU_ROW_H-PIN_H)/2)
+            end
+        end
+        headerMeasured = measuredLabel > 0 and measuredRange > 0
+    end
+    layoutRealHeader()
+    realHeader:EnableMouse(true)
+    realHeader:SetScript("OnEnter",function()
+        if details then details:Clear() end
+    end)
+    cell:SetScript("OnEnter",function(self)
+        if details then details:Clear() end
+        realTooltip(self)
+    end)
+    cell:SetScript("OnLeave",function(self) tip:HideFor(self) end)
+end
+realHeader:Hide()
 
 local showCategory
 local draftCat, draftIds, viewingCat = nil, {}, nil
@@ -2044,7 +2129,7 @@ menuFooter.cancelBtn:SetPoint("RIGHT", menuFooter.applyBtn, "LEFT", -6, 0)
 menuFooter:Hide()
 menu.footer = menuFooter
 
-local menuItems, categoryButtons = {}, {}
+local categoryButtons = {}
 local catalog,catalogAt
 function R.invalidateCatalog()
     catalogAt=nil
@@ -2057,7 +2142,8 @@ local function progressColor(lock)
     return lock.killed == lock.total and "success" or "accent"
 end
 
-local details = DS.createSurface(menu, {w=256, h=36, bg="bgTooltip", border="borderDropdown"})
+local COIN_ICON, COIN_GAP, SUB_GAP = 12, 2, 8
+details = DS.createSurface(menu, {w=256, h=36, bg="bgTooltip", border="borderDropdown"})
 menu.details = details
 details:SetPoint("TOPLEFT", menu, "TOPRIGHT", -1, 0)
 details:EnableMouse(true)
@@ -2068,6 +2154,13 @@ details.idLabel = DS.createText(details, {x=12,y=32,w=232,h=16,style="caption"})
 details.rule = DS.createSurface(details, {w=232,h=1,bg="borderSubtle"})
 details.body = DS.createScrollArea(details, {x=12,w=232,h=22,step=22})
 details.rows = {}
+details.coins=DS.createSurface(details,{x=182,y=32,w=62,h=16})
+details.coins.icon=coinTexture(details.coins,0,COIN_ICON)
+details.coins.label=DS.createText(details.coins,{x=COIN_ICON+COIN_GAP,y=0,w=48,h=16,size=10,color="textSecondary",align="RIGHT"})
+details.note=DS.createText(details,{w=232,h=english and 40 or 30,size=10,wrap=true,color="textMuted"})
+details.note:SetPoint("BOTTOMLEFT",details,"BOTTOMLEFT",12,0)
+details.noteRule=DS.createSurface(details,{w=232,h=1,bg="borderSubtle"})
+details.noteRule:SetPoint("BOTTOMLEFT",details.note,"TOPLEFT",0,0)
 
 function details:Clear()
     if self.owner then
@@ -2082,38 +2175,68 @@ function details:Highlight()
     DS.setTextColor(self.owner.caption, "accentBright")
 end
 
--- Keep the last hovered raid highlighted across the scrollbar gutter and into the panel.
+-- Keep the last hovered activity highlighted across the scrollbar gutter and into the panel.
 details.edge = DS.createSurface(details, {w=2,h=MENU_ROW_H,bg="accent"})
 details:SetScript("OnUpdate", function(self)
     if not menu:IsMouseOver() and not self:IsMouseOver() then self:Clear() end
 end)
 
-function details:ShowRaid(btn)
+function details:ShowActivity(btn)
     local changed = self.owner ~= btn
     if changed then self:Clear() end
-    local lock = btn.lock
-    if not lock or not menu:IsOpen() then self:Clear(); return end
+    local lock, daily = btn.lock, btn.daily
+    if not (lock or daily) or not menu:IsOpen() then self:Clear(); return end
+    tip:HideFor(realHeader.cell)
     self.owner = btn
     self:Highlight()
-    local offset = (btn.menuY or ((btn.menuIndex-1)*MENU_ROW_H)) - menuScroll.view:GetVerticalScroll()
-    self.edge:SetPoint("TOPRIGHT", self, "TOPLEFT", 0, -4-offset)
     self.title:SetText(btn.activity.name)
     self.count:SetText(btn.progress:GetText())
-    DS.setTextColor(self.count, progressColor(lock))
-    local id = lock.killed>0 and lock.id and lock.id>0 and lock.id
-    self.idLabel:SetText(id and R.L("INSTANCE_ID_VALUE"):format(R.L("DUNGEON_ID"), id) or "")
-    self.idLabel:SetShown(not not id)
-    local header = id and 56 or 36
+    DS.setTextColor(self.count,btn.progressColor)
+    local id = lock and lock.killed>0 and lock.id and lock.id>0 and lock.id
+    self.idLabel:SetWidth(232)
+    self.idLabel:SetText(daily and Reals.summary(daily) or id and R.L("INSTANCE_ID_VALUE"):format(R.L("DUNGEON_ID"), id) or "")
+    self.idLabel:SetShown(not not (daily or id))
+    local header = (daily or id) and 56 or 36
+    local multi = daily and daily.coins>daily.total
+    self.coins:SetShown(not not multi)
+    if multi then
+        self.coins.icon:SetTexture(Reals.icon)
+        self.coins.label:SetWidth(232)
+        self.coins.label:SetText(R.L("REALS_COINS"):format(daily.coins))
+        local coinTextW = math.ceil(measureWidth(self.coins.label))
+        if coinTextW <= 0 then coinTextW = english and 44 or 38 end
+        coinTextW = math.min(232 - COIN_ICON - COIN_GAP, coinTextW)
+        local coinsW = COIN_ICON + COIN_GAP + coinTextW
+        local availSummaryW = 232 - coinsW - SUB_GAP
+        local summaryW = math.ceil(measureWidth(self.idLabel))
+        local stacked = availSummaryW < 40 or summaryW > availSummaryW
+        self.coins:SetSize(coinsW, 16)
+        self.coins.label:SetSize(coinTextW, 16)
+        self.coins:ClearAllPoints()
+        self.coins:SetPoint("TOPLEFT", 244 - coinsW, stacked and -50 or -32)
+        self.idLabel:SetWidth(stacked and 232 or availSummaryW)
+        if stacked then header = 74 end
+    end
     self.rule:SetPoint("TOPLEFT", 12, -header)
-    local bosses = R.raidBosses(lock) or {{name=R.L("BOSS_DETAILS_UNAVAILABLE")}}
-    local height = math.min(#bosses*22, 384-header-15)
-    self:SetHeight(header+15+height)
+    local bosses = daily or R.raidBosses(lock) or {{name=R.L("BOSS_DETAILS_UNAVAILABLE")}}
+    local footer = daily and (english and 40 or 30) or 0
+    local height = math.min(#bosses*22, (daily and 408 or 384)-header-15-footer)
+    local paneH = header+15+height+footer
+    self:SetHeight(paneH)
+    self.note:SetShown(daily~=nil)
+    self.noteRule:SetShown(daily~=nil)
+    if daily then self.note:SetText(R.L(multi and "REALS_MULTI" or "REALS_NOTE")) end
+
+    local offset = 4 + (daily and REAL_HEADER_H or 0) + btn.menuY - menuScroll:GetScroll()
+    local top = daily and math.max(0,offset+MENU_ROW_H-paneH) or 0
+    self:SetPoint("TOPLEFT",menu,"TOPRIGHT",-1,-top)
+    self.edge:SetPoint("TOPRIGHT",self,"TOPLEFT",0,top-offset)
     local body = self.body
     body.view:SetPoint("TOPLEFT", 12, -header-7)
     body.track:SetPoint("TOPLEFT", 246, -header-7)
     body:SetViewportHeight(height)
     body:SetContentHeight(#bosses*22)
-    body:ScrollTo(changed and 0 or body.view:GetVerticalScroll())
+    body:ScrollTo(changed and 0 or body:GetScroll())
     for i,boss in ipairs(bosses) do
         local line = self.rows[i]
         if not line then
@@ -2123,14 +2246,59 @@ function details:ShowRaid(btn)
             line.status = DS.createText(line, {x=english and 180 or 190,y=0,w=english and 52 or 42,h=22,style="caption",align="RIGHT"})
             self.rows[i] = line
         end
-        local dead = boss.dead
-        local color = dead==nil and "textMuted" or dead and "raidDefeated" or "raidAvailable"
-        line.dot:SetSurface(color)
-        line.dot:SetAlpha(dead and 0.65 or 1)
-        line.name:SetText(boss.name)
-        DS.setTextColor(line.name, dead==false and "textPrimary" or "textMuted")
-        line.status:SetText(dead==nil and R.L("UNKNOWN") or dead and R.L("DEFEATED") or R.L("AVAILABLE_TO_KILL"))
-        DS.setTextColor(line.status, color)
+        local badge = daily and Reals.badge(boss)
+        if line.badge then line.badge:Hide() end
+        if daily then
+            if not line.check then
+                line.check=DS.createIcon(line,"check",{size=9,point="LEFT",color="success"})
+                line.ring=DS.createIcon(line,"ring",{size=6,point="LEFT",ox=1,color="accentBright"})
+            end
+            local recorded = boss.recorded
+            local color = recorded==nil and "textMuted" or recorded and "success" or "accentBright"
+            line.dot:Hide()
+            line.check:SetShown(recorded==true)
+            line.ring:SetShown(recorded==false)
+            local maxWidth=english and 158 or 176
+            line.name:SetWidth(maxWidth)
+            line.name:SetText(Reals.name(boss))
+            if badge then
+                if not line.badge then
+                    line.badge=DS.createSurface(line,{h=14,w=20,bg="accentTint",border="accentBorder"})
+                    line.badge.label=DS.createText(line.badge,{x=0,y=0,w=20,h=14,size=10,align="CENTER",color="accentBright"})
+                end
+                local tag=line.badge
+                tag.label:SetText(badge)
+                local w=math.ceil(measureWidth(tag.label))+8
+                tag:SetWidth(w)
+                tag.label:SetWidth(w)
+                line.name:SetWidth(maxWidth-w-4)
+                tag:SetPoint("LEFT",line,"LEFT",14+math.min(line.name:GetWidth(),math.ceil(measureWidth(line.name))),0)
+                DS.setTextColor(tag.label,recorded and "success" or "accentBright")
+                tag:Show()
+            end
+            line.status:SetWidth(english and 62 or 42)
+            line.status:SetPoint("TOPLEFT",english and 170 or 190,0)
+            line.status:SetText(R.L(recorded==nil and "UNKNOWN" or recorded and "REALS_RECORDED" or "REALS_MISSING"))
+            DS.setTextColor(line.name,recorded==false and "textPrimary" or "textMuted")
+            DS.setTextColor(line.status,color)
+        else
+            if line.check then
+                line.check:Hide()
+                line.ring:Hide()
+                line.name:SetWidth(english and 166 or 176)
+                line.status:SetWidth(english and 52 or 42)
+                line.status:SetPoint("TOPLEFT",english and 180 or 190,0)
+            end
+            line.dot:Show()
+            local dead = boss.dead
+            local color = dead==nil and "textMuted" or dead and "raidDefeated" or "raidAvailable"
+            line.dot:SetSurface(color)
+            line.dot:SetAlpha(dead and 0.65 or 1)
+            line.name:SetText(boss.name)
+            DS.setTextColor(line.name, dead==false and "textPrimary" or "textMuted")
+            line.status:SetText(dead==nil and R.L("UNKNOWN") or dead and R.L("DEFEATED") or R.L("AVAILABLE_TO_KILL"))
+            DS.setTextColor(line.status, color)
+        end
         line:Show()
     end
     for i=#bosses+1,#self.rows do self.rows[i]:Hide() end
@@ -2316,38 +2484,53 @@ end
 local function updateProgress(btn, locks, weekly)
     local a = btn.activity
     btn.lock = R.raidProgress(a, locks)
+    btn.daily = realHeader:IsShown() and Reals.progress(a) or nil
     local status = a.category==2 and weekly and weekly[a.id]
     btn.weekly = not not status
     btn.weeklyDone = status=="complete"
-    btn.progress:SetShown(btn.lock ~= nil)
+    btn.progress:SetShown(btn.lock ~= nil or btn.daily ~= nil)
     local leftX = a.group and 44 or 32
     local right = 8 + LEVEL_W + 6
-    if btn.hasPin then
-        right = right + PIN_W + PIN_GAP
+    if btn.daily then
+        right = ITEM_W - CURRENCY_RIGHT
+    elseif btn.hasPin then
+        right = ITEM_W - PIN_X + PIN_GAP
+    end
+    if btn.lock or btn.daily then
+        local score,color
+        if btn.daily then
+            score,color=Reals.fraction(btn.daily)
+        else
+            score,color=("%d/%d"):format(btn.lock.killed, btn.lock.total),progressColor(btn.lock)
+        end
+        btn.progress:ClearAllPoints()
+        btn.progress:SetPoint("RIGHT",btn,"RIGHT",-right,0)
+        btn.progress:SetText(score)
+        btn.progressColor=color
+        DS.setTextColor(btn.progress,color)
+        right=right+44
     end
     if btn.weekly then
         if not btn.weeklyBadge then addWeeklyBadge(btn) end
         btn.weeklyBadge:SetComplete(btn.weeklyDone)
         btn.weeklyBadge:ClearAllPoints()
-        if btn.hasPin then
+        if btn.daily then
+            btn.weeklyBadge:SetPoint("RIGHT",btn.progress,"LEFT",-6,0)
+        elseif btn.hasPin then
             btn.weeklyBadge:SetPoint("RIGHT", btn.pinBtn, "LEFT", -6, 0)
         else
             btn.weeklyBadge:SetPoint("RIGHT", btn.levelLabel, "LEFT", -2, 0)
         end
         right = right + btn.weeklyBadge:GetWidth() + 6
     end
-    btn.caption:SetWidth(math.max(40, ITEM_W - leftX - right - (btn.lock and 44 or 0)))
+    btn.caption:SetWidth(math.max(40, ITEM_W - leftX - right))
+    -- A completed weekly and the currency column can share a long wing name.
+    btn.caption:SetWordWrap(english or (btn.weekly and btn.daily~=nil))
     if btn.weeklyBadge then
         btn.weeklyBadge:SetShown(btn.weekly)
         btn:ApplyStyle()
     end
-    if btn.lock then
-        btn.progress:ClearAllPoints()
-        btn.progress:SetPoint("RIGHT", btn, "RIGHT", -right, 0)
-        btn.progress:SetText(("%d/%d"):format(btn.lock.killed, btn.lock.total))
-        DS.setTextColor(btn.progress, progressColor(btn.lock))
-    end
-    if details.owner==btn or btn._hovered then details:ShowRaid(btn) end
+    if details.owner==btn or btn._hovered then details:ShowActivity(btn) end
 end
 
 local function toggleDraft(a)
@@ -2383,7 +2566,7 @@ local function acquireItem(idx)
             accentInset = 4,
             onEnter = function(self)
                 syncRowExtras(self)
-                details:ShowRaid(self)
+                details:ShowActivity(self)
             end,
             onLeave = function(self)
                 syncRowExtras(self)
@@ -2399,8 +2582,6 @@ local function acquireItem(idx)
             if not self.activity then return end
             R.select(self.activity, { force = true })
         end)
-        if english then btn.caption:SetWordWrap(true) end
-        btn.menuIndex = idx
 
         btn.checkBox = DS.createSurface(btn, {
             x = 10, y = (MENU_ROW_H - CHECK_W) / 2, w = CHECK_W, h = CHECK_W,
@@ -2419,7 +2600,7 @@ local function acquireItem(idx)
 
         btn.pinBtn = DS.createSurface(btn, {
             kind = "Button",
-            x = ITEM_W - 8 - LEVEL_W - PIN_GAP - PIN_W,
+            x = PIN_X,
             y = (MENU_ROW_H - PIN_H) / 2,
             w = PIN_W, h = PIN_H,
             bg = "pinBg", border = "pinBorder",
@@ -2464,15 +2645,71 @@ end
 menu:RegisterEvent("UPDATE_INSTANCE_INFO")
 menu:RegisterEvent("QUEST_LOG_UPDATE")
 menu:RegisterEvent("BAG_UPDATE_DELAYED")
-menu:SetScript("OnEvent", function(self,event)
-    if not self:IsOpen() then return end
-    if event~="UPDATE_INSTANCE_INFO" and self.category~=2 then return end
-    if event=="UPDATE_INSTANCE_INFO" and self.category~=114 then return end
-    local locks = self.category==114 and R.raidLocks()
-    local weekly = self.category==2 and R.weeklyActivities()
+menu:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
+menu:RegisterEvent("LOOT_CLOSED")
+menu:RegisterEvent("PLAYER_ENTERING_WORLD")
+local REALS_COALESCE = 0.15
+local function applyProgress(locks, weekly)
     for _,btn in ipairs(menuItems) do
         if btn:IsShown() then updateProgress(btn, locks, weekly) end
     end
+end
+
+local function weeklyChanged(weekly)
+    for _,btn in ipairs(menuItems) do
+        if btn:IsShown() and btn.activity and btn.activity.category==2 then
+            local status = weekly and weekly[btn.activity.id]
+            if (not not status) ~= (not not btn.weekly) or (status == "complete") ~= (not not btn.weeklyDone) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function scheduleReals(retry)
+    local now = GetTime()
+    -- Keep the first refresh bounded, but allow the last loot flag time to settle.
+    if not Reals.refreshAt then Reals.refreshAt = now + REALS_COALESCE end
+    if retry then Reals.retryAt = now + 0.5 end
+end
+
+function menu:RefreshProgress(event)
+    if not self:IsOpen() then return end
+    if event~="UPDATE_INSTANCE_INFO" and self.category~=2 then return end
+    if event=="UPDATE_INSTANCE_INFO" and self.category~=114 then return end
+    applyProgress(self.category==114 and R.raidLocks(), self.category==2 and R.weeklyActivities())
+end
+
+function R.refreshReals()
+    if not frame:IsShown() or not menu:IsOpen() or menu.category~=2 or not realHeader:IsShown() or not Reals.enabled() then
+        Reals.refreshAt, Reals.retryAt, Reals.resetAt = nil, nil, nil
+        return
+    end
+    Reals.refresh()
+    realHeader.icon:SetTexture(Reals.icon)
+    menu:RefreshProgress()
+end
+
+menu:SetScript("OnEvent", function(self,event,id)
+    if not frame:IsShown() or not self:IsOpen() then return end
+    if event=="UPDATE_INSTANCE_INFO" or event=="BAG_UPDATE_DELAYED" then
+        self:RefreshProgress(event)
+        return
+    end
+    if self.category~=2 then return end
+    if not realHeader:IsShown() or not Reals.enabled() then
+        if event=="QUEST_LOG_UPDATE" then self:RefreshProgress(event) end
+        return
+    end
+    local cleanId = R.clean(id)
+    if event=="CURRENCY_DISPLAY_UPDATE" and cleanId~=nil and cleanId~=Reals.currencyID then return end
+    if event=="QUEST_LOG_UPDATE" then
+        local weekly = R.weeklyActivities()
+        if weeklyChanged(weekly) then applyProgress(nil, weekly) end
+    end
+    -- Coalesce event bursts without starving, and keep a 0.5s retry after loot or currency changes.
+    scheduleReals(event=="CURRENCY_DISPLAY_UPDATE" or event=="LOOT_CLOSED")
 end)
 
 local groupButtons, collapsed = {}, {}
@@ -2587,6 +2824,21 @@ showCategory = function(category, keepScroll)
     tip:Hide()
     viewingCat = category
     menu.category = category
+    if category == 2 and not headerMeasured then layoutRealHeader() end
+    local hasReals = category==2 and Reals.enabled() and Reals.hasSupported(catalog)
+    if hasReals then
+        if not keepScroll or not menu:IsOpen() then
+            Reals.refreshAt, Reals.retryAt = nil, nil
+            Reals.refresh()
+        end
+    else
+        Reals.refreshAt, Reals.retryAt, Reals.resetAt = nil, nil, nil
+    end
+    local headerH = hasReals and REAL_HEADER_H or 0
+    realHeader:SetShown(hasReals)
+    if hasReals then realHeader.icon:SetTexture(Reals.icon) end
+    menuScroll.view:SetPoint("TOPLEFT",CATEGORY_W,-4-headerH)
+    menuScroll.track:SetPoint("TOPLEFT",CATEGORY_W+ITEM_W+2,-4-headerH)
     local locks = category == 114 and R.raidLocks()
     local weekly = category==2 and R.weeklyActivities()
     for id, button in pairs(categoryButtons) do
@@ -2672,7 +2924,7 @@ showCategory = function(category, keepScroll)
     menuScroll:SetContentHeight(math.max(height, y))
     menuScroll:ScrollTo(keepScroll ~= nil and keepScroll or (firstCheckedScroll or scroll))
 
-    local totalH = height + 8 + footerH
+    local totalH = height + 8 + footerH + headerH
     menu:SetHeight(totalH)
     catDivider:ClearAllPoints()
     catDivider:SetPoint("TOPLEFT", CATEGORY_W - 1, 0)
@@ -2721,7 +2973,10 @@ function menu:SetItemsEnabled(enabled)
     if not enabled then
         details:Clear()
         tip:Hide()
+        Reals.refreshAt, Reals.retryAt, Reals.resetAt = nil, nil, nil
     end
+    realHeader:EnableMouse(enabled)
+    realHeader.cell:EnableMouse(enabled)
     menuScroll.view:EnableMouseWheel(enabled)
     menuFooter.clearBtn:EnableMouse(enabled)
     menuFooter.cancelBtn:EnableMouse(enabled)
@@ -2747,7 +3002,7 @@ function R.releaseList()
     for _,pool in ipairs({groupWidgets,playerWidgets}) do
         for _,b in ipairs(pool) do if b.row then paint(b,nil) end end
     end
-    for _,b in ipairs(menuItems) do b.activity,b.lock=nil,nil end
+    for _,b in ipairs(menuItems) do b.activity,b.lock,b.daily=nil,nil,nil end
     listScroll:ScrollTo(0)
 end
 
