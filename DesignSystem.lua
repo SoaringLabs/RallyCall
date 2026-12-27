@@ -745,6 +745,7 @@ local BUTTON_STYLES = {
         disabled = { bg = "transparent",     border = "transparent",        text = "textDisabled" },
     },
     rowAction = {
+        active         = { bg = "accentSoft",  border = "borderFocus",        text = "accentBright" },
         default        = { bg = "transparent", border = "borderSubtle",       text = "textMuted" },
         parentHover    = { bg = "accentTint",  border = "accentBorder",       text = "accentBright" },
         hover          = { bg = "accentSoft",  border = "borderFocus",        text = "textPrimary" },
@@ -752,13 +753,6 @@ local BUTTON_STYLES = {
         contactedHover = { bg = "successHover", border = "success",           text = "successBright" },
         pinned         = { bg = "transparent", border = "transparent",        text = "accentDim" },
         disabled       = { bg = "transparent", border = "borderRow",          text = "textDisabled" },
-    },
-    introAction = {
-        default = { bg="accentTint", border="accentBorder", text="accent" },
-        parentHover = { bg="accentSoft", border="borderFocus", text="accentBright" },
-        hover = { bg="bgControlActive", border="borderFocus", text="textPrimary" },
-        active = { bg="accentSoft", border="borderFocus", text="accentBright" },
-        disabled = { bg="transparent", border="borderRow", text="textDisabled" },
     },
     menuItem = {
         default     = { bg = "transparent", border = "transparent", text = "textSecondary" },
@@ -780,9 +774,6 @@ local BUTTON_STYLES = {
         disabled    = { bg = "transparent",     border = "transparent",        text = "textDisabled", icon = "textDisabled" },
     },
 }
-
-BUTTON_STYLES.introAction.contacted = BUTTON_STYLES.rowAction.contacted
-BUTTON_STYLES.introAction.contactedHover = BUTTON_STYLES.rowAction.contactedHover
 
 function DS.createButton(parent, opts)
     opts = opts or {}

@@ -330,7 +330,6 @@ R.LOCALE.enUS = {
     INTRO_EDIT = "Edit introduction",
     INTRO_EDIT_SHORT = "Edit intro",
     INTRO_EMPTY = "No introduction yet",
-    INTRO_FOOTER = "Intro: %s",
     INTRO_FIRST = "Write an introduction, then click Intro in the group list to send it.",
     INTRO_HELP = "Click Intro to whisper the following message to the leader.",
     INTRO_HINT = "Example: Experienced healer. Still need one?",

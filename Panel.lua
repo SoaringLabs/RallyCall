@@ -424,7 +424,6 @@ local function rowWidget(parent,solo)
         b.intro=actionButton(actionX+contactW+DS.space.sm,contactW,R.L("INTRO"),function(row,_,button)
             R.introduce(row,button)
         end)
-        b.intro:SetVariant("introAction")
         b.intro:RegisterForClicks("LeftButtonUp","RightButtonUp")
         b.intro:HookScript("OnHide",function(self) tip:HideFor(self) end)
     end
@@ -1393,28 +1392,6 @@ local footerLeft = DS.createText(footerBar, {
     color = "textMuted",
 })
 
-local introEntry = DS.createButton(footerBar,{
-    x=110,y=5,w=200,h=22,variant="footerEntry",align="LEFT",padLeft=8,padRight=8,
-    textStyle="caption",onClick=function() R.editIntroduction() end,
-})
-local function layoutIntroEntry()
-    local x = 24 + math.ceil(measureWidth(footerLeft))
-    local width = math.min(218,footerLeft:GetWidth()+14-x)
-    introEntry:SetShown(not players and R.selected~=nil and not R.manualLoading and width>=100
-        and not (undoBlock and undoBlock:IsShown()))
-    if introEntry:IsShown() then
-        introEntry:SetPoint("TOPLEFT",x,-5)
-        introEntry:SetButtonWidth(width)
-    end
-end
-local function updateIntroEntry()
-    local text = R.introduction()
-    introEntry:SetLabel(text=="" and R.L("INTRO_WRITE") or R.L("INTRO_FOOTER"):format(text))
-    introEntry:SetState("active")
-end
-updateIntroEntry()
-introEntry:Hide()
-
 local footerRight = DS.createText(footerBar, {
     w = 90,
     h = FOOTER_H,
@@ -1793,7 +1770,6 @@ local function draw(reset)
     footerLeft:SetText(R.manualLoading and "" or R.selected and summary or R.L("UNSELECTED_ACTIVITY"))
     footerRight:SetText(players and R.L("SORT_LATEST") or footerSort[R.sortMode])
     layoutFooter()
-    layoutIntroEntry()
 end
 R.draw = draw
 
@@ -1867,12 +1843,11 @@ function R.confirmBlock(widget)
             onClick = function(self) unblock(self.nameKey) end,
         })
         undoBlock._maxW = undoMaxW
-        undoBlock:SetScript("OnShow", function() footerLeft:Hide(); introEntry:Hide() end)
+        undoBlock:SetScript("OnShow", function() footerLeft:Hide() end)
         undoBlock:HookScript("OnHide", function()
             undoBlock.nameKey = nil
             DS.fade(undoBlock, 1)
             footerLeft:Show()
-            layoutIntroEntry()
         end)
         undoBlock:Hide()
     end
@@ -3416,7 +3391,6 @@ function R.editIntroduction()
     tip:Hide()
     if not introEditor then
         introEditor = createIntroEditor(body,settingsShade,function()
-            updateIntroEntry()
             if refreshIntroCard then refreshIntroCard() end
             if not settingsOpen and (not R.message or R.message=="") then
                 statusBadge:SetStatus(R.L("INTRO_SAVED"),"info")

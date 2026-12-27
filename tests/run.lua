@@ -1572,6 +1572,15 @@ checkDimHover()
 checkArtwork()
 do
     local intro = owner.intro
+    assert(intro._variant=="rowAction" and intro._variant==action._variant)
+    local function checkFooter()
+        for _,w in ipairs(frames) do
+            if w.parent==summary.parent and w.caption then
+                assert(w.caption.text~=R.L("INTRO_WRITE") and not w.caption.text:find("^自荐："))
+            end
+        end
+    end
+    checkFooter()
     local function click(button)
         intro:OnMouseDown(button)
         intro:OnClick(button)
@@ -1589,6 +1598,7 @@ do
     R.repaint(team.key)
     assert(intro:GetFrameLevel()>owner.mask:GetFrameLevel() and intro._enabled and not intro.icon:IsShown())
     assert(R.introduction()=="")
+    assert(intro.bg.fill==action.bg.fill and intro.caption.textColor==action.caption.textColor)
     intro:OnEnter()
     assert(tip:IsOwned(intro) and hasText("尚未填写自我介绍"))
     intro:OnLeave()
@@ -1605,6 +1615,7 @@ do
     control("保存"):OnClick()
     animate(.2)
     assert(not shade:IsShown() and R.introduction()=="奶牧 还缺治疗吗？" and #sent==0)
+    checkFooter()
     UnitGUID=function() return "Player-2" end
     assert(R.introduction()=="" and R.saveIntroduction("战士"))
     assert(not R.saveIntroduction(string.rep("中",81)) and R.introduction()=="战士")
@@ -1644,7 +1655,7 @@ do
     fire("CHAT_MSG_WHISPER_INFORM",sent[1].text,team.leader)
     assert(intro.icon:IsShown() and R.introState(team)=="sent")
     click("LeftButton")
-    assert(#sent==1 and intro.caption.text=="确认重发")
+    assert(#sent==1 and intro.caption.text=="确认重发" and intro._state=="active")
     advance(4)
     assert(R.introState(team)=="sent")
     click("LeftButton");click("LeftButton")

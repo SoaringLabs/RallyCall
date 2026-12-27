@@ -330,7 +330,6 @@ R.LOCALE.zhCN = {
     INTRO_EDIT = "编辑自我介绍",
     INTRO_EDIT_SHORT = "编辑介绍",
     INTRO_EMPTY = "尚未填写自我介绍",
-    INTRO_FOOTER = "自荐：%s",
     INTRO_FIRST = "先写一段介绍。保存后，回到队伍列表点击「自荐」即可发送。",
     INTRO_HELP = "左键点击「自荐」时，队长会收到以下内容。",
     INTRO_HINT = "例如：奶牧，黑上熟练，还缺治疗吗？",
