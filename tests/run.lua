@@ -107,7 +107,12 @@ end
 function methods:SetPropagateKeyboardInput(value) self.propagate=value end
 function methods:EnableMouse(enabled) self.mouseEnabled=enabled end
 function methods:SetTextColor(r,g,b) self.textColor=table.concat({r,g,b},",") end
-function methods:SetText(v) self.text=v; if self.OnTextChanged then self:OnTextChanged() end end
+function methods:SetText(v)
+    local previous=self.text or ""
+    self.text=v
+    -- The first open must also work when an unchanged empty edit emits no event.
+    if self.OnTextChanged and not (self.multiLine and previous=="" and v=="") then self:OnTextChanged() end
+end
 function methods:GetText() return self.text end
 function methods:SetMultiLine(value) self.multiLine=value end
 function methods:SetMaxLetters(value) self.maxLetters=value end
@@ -260,6 +265,7 @@ do
     fire("PLAYER_LOGIN")
     print=original
     assert(hints==(firstLogin and 1 or 0))
+    assert(R.db.showIntro==true and R.db.directIntro==false and R.introduction()=="")
 end
 if arg[2]=="release" then
     R.panel:Show()
@@ -359,15 +365,18 @@ if arg[2]=="preview" then
         local owner=button("Whisper").parent
         assert(owner.intro.caption.text=="Intro" and hasText("General") and hasText("Interface"))
         assert(hasText("Show Intro in the group list") and hasText("Press Enter") and hasText("Send directly"))
-        assert(owner.action.w==58 and owner.intro.w==58 and owner.note.w==329)
+        assert(owner.action.w==64 and owner.intro.w==52 and owner.note.w==329)
         assert(owner.intro.point[2]+owner.intro.w==owner.w-R.DS.space.lg)
+        local measured=owner.action.caption
+        measured.GetStringWidth=function() return 42 end
         owner.action:SetIconShown(true)
-        assert(owner.action.caption.w>=owner.action.caption:GetStringWidth())
+        assert(measured.w>=measured:GetStringWidth())
+        measured.GetStringWidth=nil
         owner.action:SetIconShown(false)
         owner.intro:OnMouseDown("RightButton")
         owner.intro:OnClick("RightButton")
         assert(hasText("Add introduction") and hasText("Saving does not send a whisper"))
-        assert(hasText("Settings → Intro: switch to Send directly or hide the button."))
+        assert(hasText("Settings → Intro: Send directly or hide the button.") and hasText("Add intro"))
         R.dismiss()
         local original=owner.row.leader
         owner.row.leader="Alpha River"
@@ -469,6 +478,7 @@ local entry=findWidget(function(w) return w.name=="RallyCallLauncher" end)
 entry:OnMouseDown()
 entry:OnClick()
 assert(#requests==0 and R.panel:IsShown() and R.sortMode=="latest" and not hasText("显示单人"))
+assert(_G.settingsButton==nil,"settings button must stay local to RallyCall")
 checkArtwork()
 local logoSizes={}
 for _,w in ipairs(frames) do
@@ -1613,6 +1623,26 @@ do
         return findWidget(function(w) return w.parent==dialog and w.caption and w.caption.text==text end)
     end
     assert(shade:IsShown() and edit:GetText()=="" and edit.maxLetters==80 and edit.maxBytes==255)
+    local count=findWidget(function(w) return w.parent==dialog and w.text=="0/80" end)
+    local hint=findWidget(function(w) return w.parent==dialog and w.text==R.L("INTRO_SAVE_HINT") end)
+    UnitGUID=function() return nil end
+    control("保存"):OnClick()
+    assert(hint.text==R.L("INTRO_INVALID") and shade:IsShown())
+    UnitGUID=originalGUID
+    control("取消"):OnClick()
+    animate(.2)
+    click("LeftButton")
+    animate(.2)
+    assert(hint.text==R.L("INTRO_SAVE_HINT") and count.text=="0/80")
+    edit:SetText("priest / warrior")
+    assert(count.text=="16/80" and edit:GetText()=="priest / warrior")
+    edit:SetText("a\rb\r\nc\nd")
+    assert(edit:GetText()=="a b c d" and count.text=="7/80")
+    function edit:GetCursorPosition() return self.cursor end
+    function edit:SetCursorPosition(offset) self.cursor=offset end
+    edit.cursor=#"中\r\n"
+    edit:SetText("中\r\npriest")
+    assert(edit.cursor==#"中 " and edit:GetText()=="中 priest" and count.text=="8/80")
     local guide=findWidget(function(w) return w.text=="在「设置 → 自荐」中可改为直接发送，或隐藏自荐按钮。" end)
     assert(guide:IsShown() and guide.point[3]==-23 and guide.fontSize==R.DS.type.caption.size)
     edit:SetText("  奶牧\n还缺治疗吗？  ")
@@ -1623,6 +1653,11 @@ do
     UnitGUID=function() return "Player-2" end
     assert(R.introduction()=="" and R.saveIntroduction("战士"))
     assert(not R.saveIntroduction(string.rep("中",81)) and R.introduction()=="战士")
+    assert(not R.saveIntroduction(string.rep("🙂",63).."||") and R.introduction()=="战士")
+    assert(R.saveIntroduction("   /1 priest/dps ") and R.introduction()=="／1 priest/dps")
+    R.db.introductions["Player-2"]=" /w another test"
+    assert(R.introduction()=="／w another test")
+    assert(R.saveIntroduction(string.rep("中",80)) and R.introLength(R.introduction())==80)
     UnitGUID=originalGUID
     click("RightButton");animate(.2)
     assert(shade:IsShown() and edit:GetText()=="奶牧 还缺治疗吗？")
@@ -1652,30 +1687,109 @@ do
     function box:SetChatType(kind) self.chatType=kind end
     function box:GetChatType() return self.chatType end
     function box:SetCursorPosition(offset) self.cursor=offset end
+    box:SetText("")
     local activeBox
+    local oldRealm=GetNormalizedRealmName
+    GetNormalizedRealmName=function() return "一区" end
     ChatFrameUtil={
         ChooseBoxForSend=function() return box end,
         ActivateChat=function(chosen) activeBox=chosen end,
         GetActiveWindow=function() return activeBox end,
     }
+    activeBox=CreateFrame("EditBox")
+    activeBox:SetText("另一个窗口的草稿")
+    click("LeftButton")
+    assert(activeBox~=box and activeBox:GetText()=="另一个窗口的草稿" and R.message==R.L("INTRO_DRAFT_BUSY"))
+    activeBox=nil
+    box:SetText("暂时失焦的草稿")
+    click("LeftButton")
+    assert(not activeBox and box:GetText()=="暂时失焦的草稿" and R.message==R.L("INTRO_DRAFT_BUSY"))
+    -- Even an identical message belongs to the player if RallyCall did not draft it.
+    activeBox=box
+    box:SetChatType("WHISPER")
+    box:SetTellTarget("另一位队长")
+    box:SetText(R.introduction())
+    click("LeftButton")
+    assert(box:GetTellTarget()=="另一位队长" and R.message==R.L("INTRO_DRAFT_BUSY"))
+    box:SetText("")
+    box:SetChatType("SAY")
+    local activate=ChatFrameUtil.ActivateChat
+    ChatFrameUtil.ActivateChat=function(chosen) chosen:SetChatType("PARTY") end
+    click("LeftButton")
+    assert(#sent==0 and box:GetText()=="" and box:GetChatType()=="SAY" and box:GetTellTarget()=="另一位队长")
+    ChatFrameUtil.ActivateChat=activate
     click("LeftButton")
     assert(#sent==0 and activeBox==box and box:GetChatType()=="WHISPER")
     assert(box:GetTellTarget()=="风行者 小雨" and box:GetText()==R.introduction() and box.cursor==#R.introduction())
     assert(not R.introState(team) and not intro.icon:IsShown())
     box:OnEscapePressed()
+    box:SetText("")
     fire("CHAT_MSG_WHISPER_INFORM","unrelated",team.leader)
     assert(not R.introState(team))
+    click("LeftButton")
+    activeBox=nil
+    box:OnEditFocusLost()
+    box:SetText("")
+    fire("CHAT_MSG_WHISPER_INFORM","unrelated",team.leader)
+    assert(not R.introState(team))
+    -- An abandoned edit can still have text when the next chat gains focus.
+    click("LeftButton")
+    activeBox=nil
+    box:OnEditFocusLost()
+    advance(.05)
+    activeBox=box
+    box:SetText("普通密语")
+    box:OnEnterPressed()
+    fire("CHAT_MSG_WHISPER_INFORM","普通密语",team.leader)
+    assert(not R.introState(team))
+    box:SetText("")
+    -- Some chat addons change the recipient in response to SetText.
+    local setText=box.SetText
+    box.SetText=function(self,text)
+        setText(self,text)
+        if text~="" then self:SetTellTarget("意外目标") end
+    end
+    click("LeftButton")
+    assert(box:GetText()=="" and box:GetTellTarget()==team.leader and #sent==0)
+    box.SetText=setText
     click("LeftButton")
     box:SetText("手动补充说明")
     click("LeftButton")
     assert(box:GetText()=="手动补充说明" and R.message==R.L("INTRO_DRAFT_BUSY") and #sent==0)
     activeBox=nil
     box:OnEditFocusLost()
-    fire("CHAT_MSG_WHISPER_INFORM",box:GetText(),team.leader)
+    box:SetText("")
+    box:OnEnterPressed() -- Native focus loss can precede the Enter hook.
+    fire("CHAT_MSG_WHISPER_INFORM","手动补充说明",team.leader.."-二区")
+    assert(not R.introState(team))
+    fire("CHAT_MSG_WHISPER_INFORM","手动补充说明",team.leader.."-一区")
     assert(R.introState(team)=="sent" and intro.icon:IsShown() and #sent==0)
     click("LeftButton")
     assert(box:GetText()==R.introduction() and R.introState(team)=="sent" and #sent==0)
     box:OnEscapePressed()
+    box:SetText("")
+    info.partyGUID,team.key="early-ack","early-ack"
+    click("LeftButton")
+    fire("CHAT_MSG_WHISPER_INFORM",box:GetText(),team.leader)
+    box:OnEscapePressed()
+    box:SetText("")
+    click("LeftButton")
+    box:OnEnterPressed()
+    assert(not R.introState(team),"a previous draft's receipt must not mark a new draft")
+    fire("CHAT_MSG_WHISPER_INFORM",box:GetText(),team.leader)
+    assert(R.introState(team)=="sent")
+    box:SetText("")
+    info.partyGUID,team.key="early-ack-same","early-ack-same"
+    click("LeftButton")
+    box:SetText("已改的自荐")
+    fire("CHAT_MSG_WHISPER_INFORM",box:GetText(),team.leader)
+    assert(not R.introState(team))
+    box:SetText("")
+    box:SetChatType("SAY")
+    box:OnEditFocusLost()
+    box:OnEnterPressed()
+    advance(.01)
+    assert(R.introState(team)=="sent")
     ChatFrameUtil=previousChat
     info.partyGUID,team.key="direct-test","direct-test"
     click("LeftButton")
@@ -1701,19 +1815,39 @@ do
     click("LeftButton")
     assert(#sent==1 and sent[1].to==team.leader and sent[1].text==R.introduction())
     assert(not intro.icon:IsShown() and R.introState(team)=="pending")
+    info.leaderName,team.leader="风行者 小雨-一区","风行者 小雨-一区"
+    click("LeftButton")
+    assert(#sent==1,"a local realm suffix must not bypass a pending send")
+    info.leaderName,team.leader="风行者 小雨","风行者 小雨"
     fire("CHAT_MSG_WHISPER_INFORM",sent[1].text,"其他人")
     fire("CHAT_MSG_WHISPER_INFORM","另一个消息",team.leader)
     assert(R.introState(team)=="pending")
-    fire("CHAT_MSG_WHISPER_INFORM",sent[1].text,team.leader)
+    fire("CHAT_MSG_WHISPER_INFORM",sent[1].text,team.leader.."-二区")
+    assert(R.introState(team)=="pending")
+    fire("CHAT_MSG_WHISPER_INFORM",sent[1].text,team.leader.."-一区")
     assert(intro.icon:IsShown() and R.introState(team)=="sent")
     click("LeftButton")
     assert(#sent==1 and intro.caption.text=="确认重发" and intro._state=="active")
+    intro:OnEnter()
+    assert(tip:IsOwned(intro))
+    findWidget(function(w) return w.parent==tip and w.text==R.L("INTRO_AGAIN") and w:IsShown() end)
+    intro:OnLeave()
     advance(4)
     assert(R.introState(team)=="sent")
     click("LeftButton");click("LeftButton")
     assert(#sent==2)
     advance(8)
-    assert(R.introState(team)=="sent" and #sent==2)
+    assert(R.introState(team)=="sent" and #sent==2 and R.message==R.L("INTRO_TIMEOUT"))
+    info.partyGUID,team.key="local-realm","local-realm"
+    info.leaderName,team.leader="风行者 小雨-一区","风行者 小雨-一区"
+    click("LeftButton")
+    GetNormalizedRealmName=nil
+    fire("CHAT_MSG_WHISPER_INFORM",sent[3].text,"风行者 小雨")
+    assert(R.introState(team)=="pending","a short name needs a verified local realm")
+    GetNormalizedRealmName=function() return "一区" end
+    fire("CHAT_MSG_WHISPER_INFORM",sent[3].text,"风行者 小雨")
+    assert(R.introState(team)=="sent")
+    GetNormalizedRealmName=oldRealm
     R.db.directIntro=false
     C_ChatInfo,info.leaderName,team.leader=originalChat,originalName,originalName
     info.partyGUID,team.key=originalKey,originalKey
@@ -2122,7 +2256,7 @@ do
         local manual=button("回车发送")
         assert(tab._state=="active" and visible.parent:IsShown() and visible._checked and manual.parent.selected==1)
         local preview=find(function(w) return w.text=="尚未填写自我介绍" and w.valign=="TOP" end)
-        assert(preview.align=="LEFT" and preview.wrap)
+        assert(preview.align=="LEFT" and preview.wrap and preview.h>=80)
         local count=find(function(w) return w.parent==preview.parent.parent and w.text=="0/80" end)
         assert(count.align=="RIGHT" and count.point[2]+count.w==count.parent.w-10)
         visible:OnClick()

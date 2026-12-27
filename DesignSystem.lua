@@ -1811,14 +1811,25 @@ function DS.createTextArea(parent, opts)
     box:SetScript("OnMouseDown",function() edit:SetFocus() end)
     edit:SetScript("OnEditFocusGained",function() box:SetSurface(nil,"borderFocus") end)
     edit:SetScript("OnEditFocusLost",function() box:SetSurface(nil,"borderControl") end)
+    local normalizing, lastText = false, nil
     edit:SetScript("OnTextChanged",function(self)
-        local text = self:GetText()
-        if text:find("[%r\n]") then
-            self:SetText((text:gsub("[\r\n]+"," ")))
-            return
+        if normalizing then return end
+        local text = self:GetText() or ""
+        if text:find("[\r\n]") then
+            local pos = self.GetCursorPosition and self:GetCursorPosition()
+            -- Cursor offsets are bytes. A pasted CRLF collapses to one space.
+            if pos then pos = #(text:sub(1,pos):gsub("[\r\n]+"," ")) end
+            normalizing = true
+            local ok, err = pcall(self.SetText, self, (text:gsub("[\r\n]+"," ")))
+            normalizing = false
+            if not ok then error(err, 0) end
+            text = self:GetText() or ""
+            if pos and self.SetCursorPosition then self:SetCursorPosition(math.min(#text,pos)) end
         end
         hint:SetShown(text=="")
-        opts.onChange(text)
+        if text == lastText then return end
+        lastText = text
+        if opts.onChange then opts.onChange(text) end
     end)
     edit:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
     edit:SetScript("OnEscapePressed",opts.onEscape)

@@ -13,8 +13,8 @@ local BODY_W, BODY_H = PANEL_W - 2, PANEL_H - 2
 local LIST_W = BODY_W - 10
 
 -- Shared column geometry guarantees pixel-aligned header and rows.
-local contactW = 58
-local actionW = 2 * contactW + DS.space.sm
+local actionW = 2 * 58 + DS.space.sm
+local whisperW -- Set after choosing the locale, without moving the note column.
 local actionX = LIST_W - DS.space.lg - actionW
 local activityW = 120
 local numberW, numberGap, leaderW = 58, 8, 118
@@ -123,7 +123,7 @@ local function showRowTooltip(b)
         local state = R.introState(row)
         local hint = text=="" and "INTRO_WRITE" or state=="pending" and "INTRO_PENDING"
             or not R.db.directIntro and "INTRO_DRAFT_TIP"
-            or state=="sent" and "INTRO_AGAIN" or "INTRO_TIP"
+            or (state=="sent" or state=="confirm") and "INTRO_AGAIN" or "INTRO_TIP"
         tip:AddLine(R.L(hint),"accent",{style="caption"})
         tip:Finish()
         return
@@ -153,7 +153,8 @@ local function showRowTooltip(b)
         addRoster(row)
     end
 
-    local hasFooter = #row.names > 1 or R.contacted(row)
+    local introduced = not players and R.introState(row)=="sent"
+    local hasFooter = #row.names > 1 or R.contacted(row) or introduced
     if hasFooter then
         tip:AddDivider(6, 6)
     end
@@ -171,7 +172,7 @@ local function showRowTooltip(b)
     if R.contacted(row) then
         tip:AddLine(players and R.L("WHISPER_SENT_TO_THIS_PLAYER") or R.L("LEADER_CONTACTED"), "success", { style = "caption" })
     end
-    if not players and R.introState(row)=="sent" then
+    if introduced then
         tip:AddLine(R.L("INTRO_SENT"), "success", {style="caption"})
     end
     if not players and R.canBlockLeader(row) then
@@ -418,11 +419,11 @@ local function rowWidget(parent,solo)
             end,
         })
     end
-    b.action=actionButton(solo and playerActionX+2 or actionX,solo and (english and 64 or 54) or contactW,R.L("WHISPER"),function(row) R.tell(row) end)
+    b.action=actionButton(solo and playerActionX+2 or actionX,solo and (english and 64 or 54) or whisperW,R.L("WHISPER"),function(row) R.tell(row) end)
     if solo then
         b.invite=actionButton(playerActionX+(english and 72 or 62),english and 60 or 70,R.L("INVITE"),R.invite)
     else
-        b.intro=actionButton(actionX+contactW+DS.space.sm,contactW,R.L("INTRO"),function(row,_,button)
+        b.intro=actionButton(actionX+whisperW+DS.space.sm,actionW-whisperW-DS.space.sm,R.L("INTRO"),function(row,_,button)
             R.introduce(row,button)
         end)
         b.intro:RegisterForClicks("LeftButtonUp","RightButtonUp")
@@ -481,7 +482,7 @@ local function showsTeam(activity)
 end
 
 local function contactLeft()
-    return R.db.showIntro and actionX or actionX + contactW + DS.space.sm
+    return R.db.showIntro and actionX or actionX + actionW - whisperW
 end
 
 local function positionNote(label, x, inset)
@@ -517,13 +518,13 @@ local function paint(b, row, showTeam, descriptionX)
 
     local current = row.pinned == true
     if b.intro then
-        local width = current and R.db.showIntro and actionW or contactW
+        local width = current and R.db.showIntro and actionW or whisperW
         if b.action:GetWidth()~=width then b.action:SetButtonWidth(width) end
         if b.showIntro~=R.db.showIntro then
             b.showIntro=R.db.showIntro
             local left = contactLeft()
             b.action:SetPoint("TOPLEFT",left,-(ROW_H-DS.size.controlSm)/2)
-            b.statusX = left + (b.showIntro and actionW or contactW)/2 - 28
+            b.statusX = left + (b.showIntro and actionW or whisperW)/2 - 28
             b.statusTag:SetPoint("TOPLEFT",b.statusX+18,0)
             if b.statusIcon then b.statusIcon:SetPoint("TOPLEFT",b.statusX,-(ROW_H-14)/2) end
         end
@@ -685,8 +686,9 @@ end
 
 -- Keep only the shell and launchers alive until the first open.
 local function characterLabel()
-    local class, token = UnitClass("player")
-    return UnitName("player").."  ·  "..UnitLevel("player").." "..(english and classLabel(token) or class)
+    local _, token = UnitClass("player")
+    local level = R.L("LEVEL_VALUE"):format(UnitLevel("player"), R.L("TEXT_17"))
+    return UnitName("player").."  ·  "..level.." "..classLabel(token)
 end
 
 local function createIntroEditor(parent, overlay, onSaved)
@@ -726,14 +728,14 @@ local function createIntroEditor(parent, overlay, onSaved)
         close()
         onSaved()
     end
+    local function syncEditor(text)
+        count:SetText(R.introLength(text).."/"..R.introLimit)
+        hint:SetText(R.L("INTRO_SAVE_HINT"))
+        DS.setTextColor(hint,"textMuted")
+    end
     edit = DS.createTextArea(dialog,{
         x=16,y=122,w=388,h=88,placeholder=R.L("INTRO_HINT"),maxLetters=R.introLimit,maxBytes=R.introBytes,
-        onEscape=close,
-        onChange=function(text)
-            count:SetText(R.introLength(text).." / "..R.introLimit)
-            hint:SetText(R.L("INTRO_SAVE_HINT"))
-            DS.setTextColor(hint,"textMuted")
-        end,
+        onEscape=close, onChange=syncEditor,
     })
     DS.createButton(header,{x=382,y=6,w=24,h=24,variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=close})
     DS.createButton(dialog,{x=16,y=255,w=84,h=28,variant="ghost",label=R.L("CLEAR"),
@@ -761,6 +763,7 @@ local function createIntroEditor(parent, overlay, onSaved)
         end
         identity:SetText(characterLabel())
         edit:SetText(text)
+        syncEditor(text) -- Reopening unchanged text can skip OnTextChanged.
         if not InCombatLockdown() then
             self:SetPropagateKeyboardInput(true)
             self:SetScript("OnKeyDown",function(owner,key)
@@ -769,7 +772,7 @@ local function createIntroEditor(parent, overlay, onSaved)
                 if key=="ESCAPE" then close() end
             end)
         end
-        DS.transitionDialog(self,dialog,0,1)
+        DS.transitionDialog(self,dialog,self:IsShown() and self:GetAlpha() or 0,1)
         edit:SetFocus()
     end
     return shade
@@ -778,6 +781,7 @@ end
 function R.buildPanel()
 R.buildPanel=nil
 english = R.locale ~= "zhCN"
+whisperW = english and 64 or 58
 if english then
     memberColumns[4].offset, memberColumns[4].width = -42, 42
 end
@@ -1743,7 +1747,7 @@ local function draw(reset)
     teamHeader:SetShown(showTeam)
     positionNote(noteHeader, descriptionX, 0)
     actionHeader:SetPoint("TOPLEFT",contactLeft(),0)
-    actionHeader:SetWidth(R.db.showIntro and actionW or contactW)
+    actionHeader:SetWidth(R.db.showIntro and actionW or whisperW)
     local active = next(filters) ~= nil
     local showFilters = not players and R.selected ~= nil and R.selected.category == 2
     controls:SetShown(showFilters)
@@ -1919,7 +1923,7 @@ local function classifyStatus(msg)
         return "danger"
     end
     if containsLocalized(msg, {
-        "LISTING_EXPIRED_PUBLISH_AGAIN", "THE_GROUP_IS_FULL_LISTING_ENDED",
+        "LISTING_EXPIRED_PUBLISH_AGAIN", "THE_GROUP_IS_FULL_LISTING_ENDED", "INTRO_DRAFT_BUSY",
         "MISSING", "SEARCH_PAUSED_IN_COMBAT", "CHOOSE_AN_ACTIVITY_FIRST",
     }) then
         return "warning"
@@ -3481,14 +3485,14 @@ local function buildSettings()
         DS.addDivider(page,"HORIZONTAL",{y=y+9,insetLeft=24+math.ceil(measureWidth(title)),insetRight=15,color="borderFrame"})
     end
     section(introPage,52,"INTRO_TITLE")
-    local card = DS.createSurface(introPage,{x=15,y=78,w=284,h=165,bg="bgInput",border="borderControl"})
+    local card = DS.createSurface(introPage,{x=15,y=78,w=284,h=181,bg="bgInput",border="borderControl"})
     local who = label(card,10,7,198,22,"","caption","accentBright")
     local count = label(card,211,7,63,22,"","caption","textMuted","RIGHT")
-    local quote = DS.createSurface(card,{x=10,y=35,w=264,h=82,bg="bgFrame"})
+    local quote = DS.createSurface(card,{x=10,y=35,w=264,h=98,bg="bgFrame"})
     DS.addAccentBar(quote,2):SetAccent("accent")
-    local preview = DS.createText(quote,{x=10,y=8,w=244,h=66,wrap=true,spacing=2,style="control",align="LEFT",valign="TOP"})
-    local editHint = label(card,10,127,165,26,"","caption","textMuted")
-    local edit = DS.createButton(card,{x=180,y=127,w=94,h=26,variant="primary",onClick=R.editIntroduction})
+    local preview = DS.createText(quote,{x=10,y=8,w=244,h=82,wrap=true,spacing=2,style="control",align="LEFT",valign="TOP"})
+    local editHint = label(card,10,143,165,26,"","caption","textMuted")
+    local edit = DS.createButton(card,{x=180,y=143,w=94,h=26,variant="primary",onClick=R.editIntroduction})
     refreshIntroCard = function()
         local value = R.introduction()
         who:SetText(characterLabel())
@@ -3496,13 +3500,13 @@ local function buildSettings()
         count:SetText(R.introLength(value).."/"..R.introLimit)
         preview:SetText(value=="" and R.L("INTRO_EMPTY") or value)
         DS.setTextColor(preview,value=="" and "textMuted" or "textPrimary")
-        edit:SetLabel(R.L(value=="" and "INTRO_ADD" or "INTRO_EDIT_SHORT"))
+        edit:SetLabel(R.L(value=="" and "INTRO_ADD_SHORT" or "INTRO_EDIT_SHORT"))
     end
     introPage:SetScript("OnShow",refreshIntroCard)
-    section(introPage,260,"INTRO_LIST")
+    section(introPage,276,"INTRO_LIST")
     local visible
     visible = DS.createToggleChip(introPage,{
-        x=15,y=286,w=284,h=DS.size.controlMd,label=R.L("INTRO_SHOW"),
+        x=15,y=302,w=284,h=DS.size.controlMd,label=R.L("INTRO_SHOW"),
         onClick=function()
             db.showIntro = not db.showIntro
             visible:SetChecked(db.showIntro)
@@ -3512,15 +3516,15 @@ local function buildSettings()
         end,
     })
     visible:SetChecked(db.showIntro)
-    section(introPage,332,"INTRO_MODE")
-    local modeHint = DS.createText(introPage,{x=15,y=390,w=284,h=42,wrap=true,valign="TOP",style="caption"})
+    section(introPage,348,"INTRO_MODE")
+    local modeHint = DS.createText(introPage,{x=15,y=406,w=284,h=42,wrap=true,valign="TOP",style="caption"})
     local mode
     local function syncMode()
         mode:Select(db.directIntro and 2 or 1)
         modeHint:SetText(R.L(db.directIntro and "INTRO_HELP" or "INTRO_DRAFT_HELP"))
     end
     mode = DS.createSlidingSegments(introPage,{
-        x=15,y=358,widths={140,140},h=DS.size.controlSm,neutralFirst=false,
+        x=15,y=374,widths={140,140},h=DS.size.controlSm,neutralFirst=false,
         labels={R.L("INTRO_ENTER"),R.L("INTRO_DIRECT")},
         onSelect=function(index)
             db.directIntro = index==2
@@ -3671,6 +3675,7 @@ local function buildSettings()
     drawer:HookScript("OnShow",function() selectPage(1) end)
 end
 
+local settingsButton
 drawer:SetScript("OnHide", function()
     settingsOpen = false
     settingsShade:SetScript("OnUpdate", nil)
