@@ -105,9 +105,102 @@ function R.tell(row)
     local ok=pcall(ChatFrameUtil.SendTell,row.leader)
     if not ok then whisperTarget=nil; message(R.L("UNABLE_TO_OPEN_WHISPER_TRY_AGAIN_LATER")) end
 end
-local function sent(name)
+
+-- Track the pending whisper separately from the native chat edit box.
+local introSent, sending = {}, {}
+local confirm
+function R.cancelResend()
+    if not confirm then return end
+    local key = confirm.key
+    confirm = nil
+    if frame:IsShown() then R.repaint(key) end
+end
+
+R.introLimit, R.introBytes = 80, 255
+function R.introLength(text)
+    return select(2, text:gsub("[^\128-\191]", ""))
+end
+
+local function normalizeIntro(text)
+    if type(text) ~= "string" then return "" end
+    return (text:gsub("%c"," "):gsub("|","｜"):match("^%s*(.-)%s*$"))
+end
+
+function R.introduction()
+    local id = R.clean(UnitGUID("player"))
+    local entries = R.db.introductions
+    local text = normalizeIntro(type(entries)=="table" and id and entries[id])
+    if #text > R.introBytes or R.introLength(text) > R.introLimit then return "" end
+    return text
+end
+
+function R.saveIntroduction(value)
+    local id = R.clean(UnitGUID("player"))
+    local text = normalizeIntro(value)
+    if not id or #text > R.introBytes or R.introLength(text) > R.introLimit then return false end
+    if type(R.db.introductions) ~= "table" then R.db.introductions = {} end
+    R.db.introductions[id] = text ~= "" and text or nil
+    return true
+end
+
+function R.introState(row)
+    if not row.leader then return end
+    if sending[row.leader] and sending[row.leader].key==row.key then return "pending" end
+    if confirm and confirm.key == row.key and confirm.leader == row.leader then return "confirm" end
+    if introSent[row.key] == row.leader then return "sent" end
+end
+
+function R.introduce(row, button)
+    if row.pinned or row.own or row.gone or row.delisted or not row.leader or row.leader=="" then return end
+    local text = R.introduction()
+    if button=="RightButton" or text=="" then
+        R.editIntroduction()
+        return
+    end
+    if button~="LeftButton" or sending[row.leader] then return end
+    if not R.currentListing(row) then message(R.L("LISTING_CHANGED_REFRESH_AND_TRY_AGAIN")); return end
+    if R.introState(row)=="sent" then
+        R.cancelResend()
+        local request = {key=row.key,leader=row.leader}
+        confirm = request
+        R.repaint(row.key)
+        C_Timer.After(4,function()
+            if confirm == request then R.cancelResend() end
+        end)
+        return
+    end
+    local send = C_ChatInfo and C_ChatInfo.SendChatMessage
+    if not send then message(R.L("NATIVE_WHISPER_UNAVAILABLE")); return end
+    local name, key = row.leader, row.key
+    local request = {key=key,text=text}
+    sending[name] = request
+    R.cancelResend()
+    if R.message==R.L("INTRO_FAILED") or R.message==R.L("INTRO_TIMEOUT") then message("") end
+    -- One hardware click, one whisper. Never retry an unconfirmed send.
+    local ok, result = pcall(send,text,"WHISPER",nil,name)
+    if not ok or result==false then
+        sending[name]=nil
+        message(R.L("INTRO_FAILED"))
+    else
+        C_Timer.After(8,function()
+            if sending[name] ~= request then return end
+            sending[name]=nil
+            if frame:IsShown() then R.repaint(key); message(R.L("INTRO_TIMEOUT")) end
+        end)
+    end
+    R.repaint(key)
+end
+
+local function sent(name,text)
     name=R.clean(name)
     if type(name)~="string" or name=="" then return end
+    local request = sending[name]
+    if request and R.clean(text)==request.text then
+        sending[name]=nil
+        R.remember(introSent,request.key,name)
+        if frame:IsShown() then R.repaint(request.key) end
+        return
+    end
     if whisperTarget and whisperTarget.leader==name then
         local key=whisperTarget.key
         R.remember(contacted,key,name)
@@ -491,7 +584,7 @@ events:SetScript("OnEvent",function(_,event,first,second)
             if dirty then dirty=GetTime()+0.35 end
             resumeSearch()
         end
-    elseif event=="CHAT_MSG_WHISPER_INFORM" then sent(second)
+    elseif event=="CHAT_MSG_WHISPER_INFORM" then sent(second,first)
     elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then finish(nil,true)
     elseif event=="LFG_LIST_SEARCH_FAILED" then finish(R.L("SEARCH_FAILED"),true)
     elseif event=="LFG_LIST_SEARCH_RESULT_UPDATED" or event=="LFG_LIST_UPDATE_SEARCH_RESULTS" then
@@ -538,7 +631,7 @@ local function cleanup()
     end
     if age>=120 then
         clearResults()
-        contacted,invited={},{}
+        contacted,invited,introSent={},{},{}
         R.releaseList()
         -- Return home without drawing the hidden panel or resuming a timed-out search.
         epoch=epoch+1

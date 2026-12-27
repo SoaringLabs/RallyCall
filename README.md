@@ -32,6 +32,8 @@ Click **Size** to put the fullest parties first. `+N` after the activity name co
 
 **Whisper** opens chat. The check mark appears once you send a message. Click a row to dim a group you’ve ruled out. It stays dim when the list refreshes.
 
+Click **Intro** to whisper the group leader a short introduction. The first click opens an editor for your character. Save, then click **Intro** again to send. Hover to preview, right-click to edit, or go to **Settings → General**. A check mark appears when the game confirms the outgoing whisper. Click again to confirm a resend.
+
 Right-click a group and choose **Block leader** to hide groups led by that exact full name across characters on this account. Click **Undo** in the footer within 8 seconds. To unblock someone, open **Blocked** in the footer or right-click a group and choose **Manage blocked leaders**. With 10 or more names, you can search by any part of a name. **Unblock all** clears the entire list, including names outside the search results. You can undo this within 8 seconds. Your own group and Find Players are unaffected.
 
 ### Need one more?
@@ -50,7 +52,7 @@ If you close the window before posting, RallyCall temporarily saves your activit
 - **Dungeons** — Look for the weekly quest marker. A green check means you have the quest item. Click the pin icon on any dungeon row in the activity picker (checked or unchecked) to mark its entrance on the world map without changing your draft; when one dungeon is selected, the toolbar **Map** button is also shown.
 - **Raids** — Check your character’s progress for the current lockout. Hover for individual boss kills and the instance ID when available.
 - **Recent activities** — Reopen one of your last three searches after logging back in.
-- **Settings** — Use the gear icon to change scale, background transparency, or minimap visibility. Auto Refresh is off by default. Choose 30 or 60 seconds to refresh while the window is open. Searches pause in combat.
+- **Settings** — Open **Settings → Interface** to change scale, background transparency, or minimap visibility. Auto Refresh is off by default under **General**. Choose 30 or 60 seconds to refresh while the window is open. Searches pause in combat.
 - **Key binding** — Bind **Toggle RallyCall** in WoW’s key bindings under **RallyCall**.
 
 </details>

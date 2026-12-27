@@ -630,8 +630,14 @@ function R.inviteAction(row)
 end
 
 -- Search IDs can be reused between mouse-down and click.
-function R.currentPlayer(row)
+function R.currentListing(row, solo)
     local info=read(api.GetSearchResultInfo,row.id)
-    return info and clean(info.partyGUID)==row.key and clean(info.leaderName)==row.leader
-        and number(info.numMembers)==1 and clean(info.isDelisted)==false and not clean(info.hasSelf)
+    local size=info and number(info.numMembers)
+    return size and (solo and size==1 or not solo and size>1)
+        and clean(info.partyGUID)==row.key and clean(info.leaderName)==row.leader
+        and clean(info.isDelisted)==false and not clean(info.hasSelf)
+end
+
+function R.currentPlayer(row)
+    return R.currentListing(row,true)
 end

@@ -588,7 +588,22 @@ function DS.createIcon(parent, kind, opts)
         local ext = t * 0.32
         addLineSegment(holder, lines, layer, t, -s * 0.38, s * 0.04, vx + ext, vy - ext)
         addLineSegment(holder, lines, layer, t, vx - ext, vy - ext, s * 0.40, s * 0.30)
-    elseif kind == "delisted" then
+    elseif kind == "star" then
+        local x,y = 0,s*.46
+        for i=1,10 do
+            local angle, radius = i*math.pi/5, s*(i%2==0 and .46 or .23)
+            local nx,ny = math.sin(angle)*radius, math.cos(angle)*radius
+            addLineSegment(holder,lines,layer,1.1,x,y,nx,ny)
+            x,y = nx,ny
+        end
+    elseif kind == "window" then
+        local w,h = s*.42,s*.36
+        addLineSegment(holder,lines,layer,1,-w,h,w,h)
+        addLineSegment(holder,lines,layer,1,-w,-h,w,-h)
+        for _,x in ipairs({-w,w}) do addLineSegment(holder,lines,layer,1,x,-h,x,h) end
+        addLineSegment(holder,lines,layer,1,-w,h*.32,w,h*.32)
+        addLineSegment(holder,lines,layer,1,-w*.3,h*.32,-w*.3,-h)
+    elseif kind == "delisted" or kind == "info" then
         local r = s * 0.42
         local step = math.pi / 8
         for i = 0, 15 do
@@ -596,8 +611,13 @@ function DS.createIcon(parent, kind, opts)
             addLineSegment(holder, lines, layer, 1.2,
                 r * math.cos(a), r * math.sin(a), r * math.cos(b), r * math.sin(b))
         end
-        local d = r / math.sqrt(2)
-        addLineSegment(holder, lines, layer, 1.2, -d, -d, d, d)
+        if kind=="info" then
+            addLineSegment(holder,lines,layer,1.2,0,-s*.2,0,s*.02)
+            addLineSegment(holder,lines,layer,1.4,-.5,s*.18,.5,s*.18)
+        else
+            local d = r / math.sqrt(2)
+            addLineSegment(holder, lines, layer, 1.2, -d, -d, d, d)
+        end
     elseif kind == "list" then
         local t = opts.thickness or 1.3
         local ys = { s * 0.30, 0, -s * 0.30 }
@@ -733,6 +753,13 @@ local BUTTON_STYLES = {
         pinned         = { bg = "transparent", border = "transparent",        text = "accentDim" },
         disabled       = { bg = "transparent", border = "borderRow",          text = "textDisabled" },
     },
+    introAction = {
+        default = { bg="accentTint", border="accentBorder", text="accent" },
+        parentHover = { bg="accentSoft", border="borderFocus", text="accentBright" },
+        hover = { bg="bgControlActive", border="borderFocus", text="textPrimary" },
+        active = { bg="accentSoft", border="borderFocus", text="accentBright" },
+        disabled = { bg="transparent", border="borderRow", text="textDisabled" },
+    },
     menuItem = {
         default     = { bg = "transparent", border = "transparent", text = "textSecondary" },
         hover       = { bg = "ghostHover",  border = "transparent", text = "textPrimary" },
@@ -753,6 +780,9 @@ local BUTTON_STYLES = {
         disabled    = { bg = "transparent",     border = "transparent",        text = "textDisabled", icon = "textDisabled" },
     },
 }
+
+BUTTON_STYLES.introAction.contacted = BUTTON_STYLES.rowAction.contacted
+BUTTON_STYLES.introAction.contactedHover = BUTTON_STYLES.rowAction.contactedHover
 
 function DS.createButton(parent, opts)
     opts = opts or {}
@@ -1766,6 +1796,42 @@ function DS.createContextMenu(parent, opts)
     end
 
     return menu
+end
+
+-- A single chat message that wraps visually and normalizes pasted line breaks.
+function DS.createTextArea(parent, opts)
+    local box = DS.createSurface(parent, {
+        x=opts.x, y=opts.y, w=opts.w, h=opts.h, bg="bgInput", border="borderControl",
+    })
+    local hint = DS.createText(box, {
+        x=10, y=9, w=opts.w-20, h=opts.h-18, wrap=true, valign="TOP",
+        text=opts.placeholder, style="body", color="textFaint",
+    })
+    local edit = CreateFrame("EditBox", nil, box)
+    edit:SetPoint("TOPLEFT", 10, -9)
+    edit:SetSize(opts.w-20, opts.h-18)
+    edit:SetAutoFocus(false)
+    edit:SetMultiLine(true)
+    edit:SetMaxLetters(opts.maxLetters)
+    edit:SetMaxBytes(opts.maxBytes)
+    edit:SetFont(FONT_PATH, DS.type.body.size, "")
+    DS.setTextColor(edit, "textPrimary")
+    box:EnableMouse(true)
+    box:SetScript("OnMouseDown",function() edit:SetFocus() end)
+    edit:SetScript("OnEditFocusGained",function() box:SetSurface(nil,"borderFocus") end)
+    edit:SetScript("OnEditFocusLost",function() box:SetSurface(nil,"borderControl") end)
+    edit:SetScript("OnTextChanged",function(self)
+        local text = self:GetText()
+        if text:find("[%r\n]") then
+            self:SetText((text:gsub("[\r\n]+"," ")))
+            return
+        end
+        hint:SetShown(text=="")
+        opts.onChange(text)
+    end)
+    edit:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    edit:SetScript("OnEscapePressed",opts.onEscape)
+    return edit
 end
 
 -- Compact search input with icon, placeholder, inline clear button and focus framing

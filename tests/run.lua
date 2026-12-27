@@ -100,7 +100,7 @@ end
 for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStrata
     SetOrientation SetMinMaxValues SetValueStep SetObeyStepOnDrag SetThumbTexture SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
     SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag RegisterForClicks
-    SetAutoFocus SetMaxLetters ClearFocus SetNormalTexture SetHighlightTexture SetScrollChild
+    SetMultiLine SetMaxBytes SetFocus SetAutoFocus SetMaxLetters ClearFocus SetNormalTexture SetHighlightTexture SetScrollChild
     RegisterEvent UnregisterEvent AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
     methods[word]=function() end
 end
@@ -109,6 +109,9 @@ function methods:EnableMouse(enabled) self.mouseEnabled=enabled end
 function methods:SetTextColor(r,g,b) self.textColor=table.concat({r,g,b},",") end
 function methods:SetText(v) self.text=v; if self.OnTextChanged then self:OnTextChanged() end end
 function methods:GetText() return self.text end
+function methods:SetMultiLine(value) self.multiLine=value end
+function methods:SetMaxLetters(value) self.maxLetters=value end
+function methods:SetMaxBytes(value) self.maxBytes=value end
 function methods:SetScript(k,f) self[k]=f end
 function methods:SetFrameStrata(strata) self.strata=strata end
 function methods:GetFrameStrata()
@@ -186,6 +189,7 @@ function GetCVarBool() return false end
 function InCombatLockdown() return false end
 function IsInRaid() return false end
 function GetNumGroupMembers() return 1 end
+function UnitGUID() return "Player-1" end
 function UnitName() return "我" end
 function UnitClass() return "法师","MAGE" end
 function UnitGroupRolesAssigned() return "DAMAGER" end
@@ -232,7 +236,7 @@ end
 -- Fallback must not mask a missing translation or a mismatched format string.
 for locale,strings in pairs(R.LOCALE) do
     for key,value in pairs(strings) do
-        if key:find("BLOCK",1,true) then
+        if key:find("BLOCK",1,true) or key:match("^INTRO") or key:match("^SETTINGS") then
             local other=assert(R.LOCALE[locale=="zhCN" and "enUS" or "zhCN"][key],key)
             local function placeholders(text)
                 local out={}
@@ -353,6 +357,11 @@ if arg[2]=="preview" then
             error("Missing English button: "..label)
         end
         local owner=button("Whisper").parent
+        assert(owner.intro.caption.text=="Intro" and hasText("General") and hasText("Interface"))
+        owner.intro:OnMouseDown("RightButton")
+        owner.intro:OnClick("RightButton")
+        assert(hasText("Add introduction") and hasText("Saving does not send a whisper"))
+        R.dismiss()
         local original=owner.row.leader
         owner.row.leader="Alpha River"
         owner:OnMouseDown("RightButton")
@@ -1037,7 +1046,7 @@ bg.activity,bg.n=bgActivity,12
 local teamHeader=findWidget(function(w) return w.text=="团队" end)
 local noteHeader=findWidget(function(w) return w.text=="说明" end)
 local dungeonWidth=owner.note:GetWidth()
-assert(dungeonWidth==353,"wider role counts must not narrow the recruitment note")
+assert(dungeonWidth==281 and owner.intro.point[2]==action.point[2]+72,"reserve a separate introduction button")
 R.selected,R.rows=c,{}
 R.draw()
 assert(teamHeader:IsShown() and noteHeader.point[2]>comp.point[2])
@@ -1411,11 +1420,11 @@ do
     print("PASS full leader identity, stale clicks, relisting, leader changes, pinned and solo exceptions, undo")
 end
 local edge=0
-for _,cell in ipairs({owner.activity,owner.number,owner.leader,owner.composition,owner.note,action}) do
+for _,cell in ipairs({owner.activity,owner.number,owner.leader,owner.composition,owner.note,action,owner.intro}) do
     assert(cell.point[2]>=edge)
     edge=cell.point[2]+cell:GetWidth()
 end
-assert(edge<=owner:GetWidth() and owner.note:GetWidth()>346)
+assert(edge<=owner:GetWidth() and owner.note:GetWidth()>=281)
 for text,cell in pairs({["活动"]=owner.activity,["队长"]=owner.leader,["团队"]=owner.composition,["说明"]=owner.note,["联系"]=action}) do
     local header=findWidget(function(w) return w.text==text end)
     assert(header.point[2]==cell.point[2])
@@ -1555,6 +1564,95 @@ assert(R.contacted(R.rows[1]))
 assert(action.icon:IsShown() and action.caption.text=="密语")
 checkDimHover()
 checkArtwork()
+do
+    local intro = owner.intro
+    local function click(button)
+        intro:OnMouseDown(button)
+        intro:OnClick(button)
+    end
+    local originalName, originalGUID = info.leaderName, UnitGUID
+    local originalChat, sent = C_ChatInfo, {}
+    C_ChatInfo={SendChatMessage=function(text,kind,language,to)
+        assert(kind=="WHISPER" and not language)
+        sent[#sent+1]={text=text,to=to}
+    end}
+    local team = owner.row
+    local originalKey=team.key
+    info.partyGUID,team.key="intro-test","intro-test"
+    info.leaderName,team.leader="风行者 小雨","风行者 小雨"
+    R.repaint(team.key)
+    assert(intro:GetFrameLevel()>owner.mask:GetFrameLevel() and intro._enabled and not intro.icon:IsShown())
+    assert(R.introduction()=="")
+    intro:OnEnter()
+    assert(tip:IsOwned(intro) and hasText("尚未填写自我介绍"))
+    intro:OnLeave()
+    click("LeftButton")
+    animate(.2)
+    local edit=findWidget(function(w) return w.kind=="EditBox" and w.multiLine end)
+    local dialog=edit.parent.parent
+    local shade=dialog.parent
+    local function control(text)
+        return findWidget(function(w) return w.parent==dialog and w.caption and w.caption.text==text end)
+    end
+    assert(shade:IsShown() and edit:GetText()=="" and edit.maxLetters==80 and edit.maxBytes==255)
+    edit:SetText("  奶牧\n还缺治疗吗？  ")
+    control("保存"):OnClick()
+    animate(.2)
+    assert(not shade:IsShown() and R.introduction()=="奶牧 还缺治疗吗？" and #sent==0)
+    UnitGUID=function() return "Player-2" end
+    assert(R.introduction()=="" and R.saveIntroduction("战士"))
+    assert(not R.saveIntroduction(string.rep("中",81)) and R.introduction()=="战士")
+    UnitGUID=originalGUID
+    click("RightButton");animate(.2)
+    assert(shade:IsShown() and edit:GetText()=="奶牧 还缺治疗吗？")
+    control("清空"):OnClick()
+    assert(edit:GetText()=="")
+    control("取消"):OnClick();animate(.2)
+    assert(R.introduction()=="奶牧 还缺治疗吗？" and #sent==0)
+    intro:OnMouseDown("LeftButton")
+    info.leaderName,team.leader="替换队长","替换队长"
+    intro:OnClick("LeftButton")
+    team.leader="风行者 小雨"
+    info.leaderName="另一人"
+    click("LeftButton")
+    info.leaderName=team.leader
+    info.isDelisted=true
+    click("LeftButton")
+    info.isDelisted=false
+    info.numMembers=1
+    click("LeftButton")
+    info.numMembers=4
+    assert(#sent==0)
+    local send=C_ChatInfo.SendChatMessage
+    C_ChatInfo.SendChatMessage=function() error("send rejected") end
+    click("LeftButton")
+    assert(not R.introState(team) and R.message==R.L("INTRO_FAILED"))
+    C_ChatInfo.SendChatMessage=send
+    click("LeftButton")
+    click("LeftButton")
+    assert(#sent==1 and sent[1].to==team.leader and sent[1].text==R.introduction())
+    assert(not intro.icon:IsShown() and R.introState(team)=="pending")
+    fire("CHAT_MSG_WHISPER_INFORM",sent[1].text,"其他人")
+    fire("CHAT_MSG_WHISPER_INFORM","另一个消息",team.leader)
+    assert(R.introState(team)=="pending")
+    fire("CHAT_MSG_WHISPER_INFORM",sent[1].text,team.leader)
+    assert(intro.icon:IsShown() and R.introState(team)=="sent")
+    click("LeftButton")
+    assert(#sent==1 and intro.caption.text=="确认重发")
+    advance(4)
+    assert(R.introState(team)=="sent")
+    click("LeftButton");click("LeftButton")
+    assert(#sent==2)
+    advance(8)
+    assert(R.introState(team)=="sent" and #sent==2)
+    C_ChatInfo,info.leaderName,team.leader=originalChat,originalName,originalName
+    info.partyGUID,team.key=originalKey,originalKey
+    R.message=""
+    R.repaint(team.key)
+    assert(not intro.icon:IsShown() and not R.introState(team))
+    assert(R.saveIntroduction("   ") and R.introduction()=="")
+    print("PASS character introductions, editor cancel, exact target, whisper acknowledgement, timeout and resend")
+end
 local beforeDraw=#frames
 R.draw(); R.draw()
 assert(#frames==beforeDraw,"redraw must reuse row icons")
@@ -1869,7 +1967,8 @@ do
     assert(refresh._variant=="secondary")
     gear:OnClick();animate(.2);gear:OnClick();animate(.2)
     local positionReset=button("重置界面位置")
-    local drawer=positionReset.parent
+    local appearance=positionReset.parent
+    local drawer=appearance.parent
     assert(positionReset.icon._kind=="refresh" and positionReset.icon.w==12 and positionReset.h==26)
     local left=positionReset.icon.point[4]
     local right=positionReset.w-positionReset.caption.point[4]-positionReset.caption:GetStringWidth()
@@ -1943,6 +2042,26 @@ do
     assert(shade:GetAlpha()==0 and drawer.point[4]==shade.w-drawer.w+18)
     animate(.2)
     assert(shade:GetAlpha()==1 and drawer.point[4]==shade.w-drawer.w and drawer.point[5]==0)
+    do
+        local edit=find(function(w) return w.kind=="EditBox" and w.multiLine end)
+        local dialog=edit.parent.parent
+        button("添加自我介绍"):OnClick()
+        animate(.2)
+        assert(dialog.parent:IsShown() and dialog.parent:GetFrameLevel()>drawer:GetFrameLevel())
+        edit:SetText("已编辑")
+        R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+        find(function(w) return w.parent==dialog and w.caption and w.caption.text=="保存" end):OnClick()
+        animate(.2)
+        assert(drawer:IsShown() and not dialog.parent:IsShown() and R.introduction()=="已编辑")
+        button("编辑介绍"):OnClick()
+        animate(.2)
+        edit:SetText("不保存")
+        edit:OnEscapePressed()
+        animate(.2)
+        assert(R.introduction()=="已编辑" and not dialog.parent:IsShown())
+    end
+    button("界面外观"):OnClick()
+    assert(appearance:IsShown())
     -- Simulate a collector that re-parents icons and tracks only explicit Show/Hide calls.
     local calls={}
     mini.SetShown=function() error("collector cannot observe SetShown") end
@@ -1966,14 +2085,17 @@ do
     assert(mini.point~=anchor and mini.point[2]==Minimap)
     do
         local off,short,long=button("关闭"),button("30 秒"),button("60 秒")
-        assert(off.parent.parent==drawer and off.parent.selected==1 and not hasText("15 秒"))
+        local common=off.parent.parent
+        assert(common.parent==drawer and off.parent.selected==1 and not hasText("15 秒"))
         local map, launcher, lock = button("小地图按钮"), button("悬浮按钮"), button("锁定位置")
-        assert(drawer.w==288 and drawer.h==shade.parent.h and not drawer.border)
-        local tops={49,85,121,155,230}
-        for i,control in ipairs({map,launcher,lock,positionReset,off.parent}) do
-            assert(control.point[2]==15 and control.w==258 and control.point[3]==-tops[i])
+        assert(drawer.w==458 and drawer.h==shade.parent.h and not drawer.border)
+        local tops={75,111,147,181}
+        for i,control in ipairs({map,launcher,lock,positionReset}) do
+            assert(control.point[2]==15 and control.w==284 and control.point[3]==-tops[i])
             assert(control.h==(i<=3 and 28 or i==4 and 26 or 24))
         end
+        button("常用"):OnClick()
+        assert(common:IsShown() and not appearance:IsShown())
         long:OnClick()
         assert(R.auto and R.db.auto and R.db.delay==60 and long.parent.selected==3)
         short:OnClick()
@@ -1981,56 +2103,21 @@ do
         off:OnClick()
         assert(not R.db.auto and not R.nextRefresh and off.parent.selected==1)
         local about=button("关于与帮助")
-        local scene=find(function(w) return w.texture and w.texture:find("RallyValley.blp",1,true) and w.parent.parent==drawer end).parent
+        about:OnClick()
         local details=find(function(w) return w.text=="github.com/SoaringLabs/RallyCall" end).parent
-        assert(scene:IsShown() and not details:IsShown() and about.parent.h==32)
-        assert(scene.point[1]=="BOTTOMLEFT" and scene.w==2*scene.h and not about.parent.bg)
-        assert(scene.point[4]+scene.w==drawer.w and scene.point[5]==0)
-        assert(about.parent.point[4]+about.parent.w==drawer.w and about.parent.point[5]==0)
-        local reveal=details.parent
-        assert(about.parent:GetFrameLevel()>scene:GetFrameLevel() and not about.parent.clipsChildren)
-        assert(reveal.parent==about.parent and reveal.clipsChildren and not reveal:IsShown())
-        local idleText, idleArrow=about.caption.textColor, about.arrow._lines[1].line.fill
-        local transparent=table.concat({R.DS.rgba("transparent")},",")
-        about:OnEnter()
-        assert(about.bg.fill==transparent and about.border.top.fill==transparent)
-        assert(about.caption.textColor~=idleText and about.arrow._lines[1].line.fill~=idleArrow)
-        about:OnLeave()
-        assert(about.caption.textColor==idleText and about.arrow._lines[1].line.fill==idleArrow)
-        about:OnClick()
-        animate(.06)
-        local mid=about.parent.h
-        assert(mid>32 and mid<136 and reveal:IsShown() and math.abs(reveal.h+32-mid)<.001 and about.parent.point[1]=="BOTTOMLEFT")
-        assert(details:GetAlpha()>0 and details:GetAlpha()<1 and scene:GetAlpha()+details:GetAlpha()==1)
-        about:OnClick()
-        assert(about.parent.h==mid)
-        animate(.02)
-        assert(about.parent.h<mid and about.parent.h>32)
-        about:OnClick()
-        animate(.2)
-        assert(not scene:IsShown() and details:IsShown() and about.parent.h==136 and about.arrow._direction=="down")
-        about:OnClick()
-        animate(.06)
-        assert(about.parent.h>32 and about.parent.h<136)
-        animate(.12)
-        assert(scene:IsShown() and not details:IsShown() and about.arrow._direction=="up" and not drawer.OnUpdate)
-        about:OnClick()
-        animate(.05)
-        gear:OnClick()
-        animate(.2)
-        assert(about.parent.h==136 and not drawer.OnUpdate)
-        gear:OnClick()
-        about:OnClick()
-        animate(.2)
+        assert(details:IsShown() and not common:IsShown() and not appearance:IsShown())
+        assert(about._state=="active" and about.accentBar:IsShown() and about.icon._kind=="info")
+        button("界面外观"):OnClick()
+        assert(appearance:IsShown() and not details:IsShown())
     end
     local sliders={}
     for _,w in ipairs(frames) do
-        if w.kind=="Slider" and w.parent==drawer then sliders[#sliders+1]=w end
+        if w.kind=="Slider" and w.parent==appearance then sliders[#sliders+1]=w end
     end
-    local scaleLabel=find(function(w) return w.parent==drawer and w.text=="100%" end)
-    local alphaLabel=find(function(w) return w.parent==drawer and w.text=="2%" end)
+    local scaleLabel=find(function(w) return w.parent==appearance and w.text=="100%" end)
+    local alphaLabel=find(function(w) return w.parent==appearance and w.text=="2%" end)
     for i,label in ipairs({scaleLabel,alphaLabel}) do
-        assert(sliders[i].point[3]==-(326+(i-1)*52) and sliders[i].h==18 and sliders[i].w==258)
+        assert(sliders[i].point[3]==-(266+(i-1)*60) and sliders[i].h==18 and sliders[i].w==284)
         assert(label.align=="RIGHT" and label.point[2]+label.w==sliders[i].point[2]+sliders[i].w)
     end
     UIParent:SetSize(1187.2,667.8)
@@ -2080,7 +2167,7 @@ do
     do
         local resets={}
         for _,w in ipairs(frames) do
-            if w.parent==drawer and w._iconOnly and w.icon and w.icon._kind=="refresh" then resets[#resets+1]=w end
+            if w.parent==appearance and w._iconOnly and w.icon and w.icon._kind=="refresh" then resets[#resets+1]=w end
         end
         assert(#resets==2 and resets[1]:IsShown() and resets[2]:IsShown())
         resets[1]:OnClick()
