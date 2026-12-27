@@ -1,0 +1,30 @@
+{
+  "version": "0.1.5",
+  "title": "Character introductions and redesigned settings",
+  "changes": {
+    "new": [
+      [
+        "**Character introductions.** Click **Intro** next to **Whisper** to save a message for your character. Saving won’t send it. Next time, click **Intro** to fill in a whisper to the group leader. Edit it if needed, then press Enter to send. Right-click **Intro** to change the saved message.",
+        "**角色自荐。** 首次点击「密语」旁的「自荐」，可为当前角色写一段自我介绍。保存时不会发送。下次点击「自荐」，介绍会自动填入给队长的密语框，按回车即可发送。右键点击「自荐」可修改已保存的介绍。"
+      ],
+      [
+        "**Send options.** In **Settings → Intro**, you can hide the button or choose **Send directly**. Sending the same group another direct introduction requires confirmation.",
+        "**发送方式。** 打开「设置 → 自荐」，可以隐藏列表中的自荐按钮，也可以改为「直接发送」。向同一支队伍再次直接发送自荐时，需要再点一次确认。"
+      ]
+    ],
+    "improved": [
+      [
+        "Settings are now grouped under **General**, **Intro**, **Interface** and **About & Help**. A wider group list leaves more room for recruitment notes.",
+        "设置分为「常用」「自荐」「界面外观」和「关于与帮助」。队伍列表加宽，招募说明有了更多显示空间。"
+      ],
+      [
+        "Shorter hints reduce clutter in search results and recruitment forms. The main window and menus now fade out when closed.",
+        "精简了搜索结果和招募窗口中的提示文字。关闭主窗口和菜单时，界面会平滑淡出。"
+      ]
+    ]
+  },
+  "support": [
+    "For WoW Forever. The UI supports English and Simplified Chinese. In-game testing was limited to the Chinese region.",
+    "适用于《魔兽世界：无限》。界面支持英文和简体中文，目前仅在国服进行过实机测试。"
+  ]
+}
