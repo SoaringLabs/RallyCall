@@ -128,7 +128,13 @@ local function dismiss()
     form,confirm=nil,nil
     if lease then lease.comment.EditBox:ClearFocus() end
     ui.blocker:Show()
-    DS.transitionDialog(ui.shade,ui.dialog,ui.shade:GetAlpha(),0,R.closeRecruit)
+    ui.shade:Close()
+end
+
+function R.dismissRecruit()
+    if not ui or not ui.shade:IsShown() then return false end
+    dismiss()
+    return true
 end
 
 local function button(parent,x,y,w,h,label,click,variant)
@@ -139,21 +145,11 @@ local function text(parent,x,y,w,h,label,color)
 end
 local function build()
     ui={rows={},roles={},cats={}}
-    local shade=DS.createSurface(R.panel,{bg="bgShadow"})
+    local shade=DS.createDialog(R.panel,{w=712,h=392,padding=0,border="borderFrame",closeOnEscape=false})
     ui.shade=shade
-    shade:Hide()
-    shade:SetAllPoints(R.panel)
-    DS.raiseOverlay(shade)
-    shade:EnableMouse(true)
-    shade:EnableMouseWheel(true)
-    local f=DS.createSurface(shade,{w=712,h=392,bg="bgFrame",border="borderFrame",corners=true})
-    ui.dialog=f
-    ui.blocker=CreateFrame("Frame",nil,shade)
-    ui.blocker:SetAllPoints(shade)
-    ui.blocker:SetFrameLevel(f:GetFrameLevel()+20)
-    ui.blocker:EnableMouse(true)
-    ui.blocker:EnableMouseWheel(true)
-    ui.blocker:Hide()
+    shade:HookScript("OnHide",release)
+    local f=shade.face
+    ui.blocker=R.createCloseBlocker(shade,f:GetFrameLevel()+20)
     local header=DS.createSurface(f,{x=1,y=1,w=710,h=38,bg="bgTitlebar"})
     DS.addDivider(header,"HORIZONTAL",{color="borderSubtle"})
     ui.title=DS.createText(header,{x=14,y=0,w=600,h=38,style="title",color="accentBright"})
@@ -169,7 +165,7 @@ local function build()
     end
     text(f,14,88,68,24,R.L("ACTIVITY_HEADING"))
     ui.count=DS.createText(f,{x=82,y=88,w=230,h=24,style="meta"})
-    ui.clear=button(f,350,88,52,24,R.L("CLEAR"),function() form.ids={};paint() end,"ghost")
+    ui.clear=button(f,350,88,52,DS.size.controlSm,R.L("CLEAR"),function() form.ids={};paint() end,"ghost")
     ui.list=DS.createScrollArea(f,{x=14,y=120,w=388,h=212,step=36})
     ui.empty=R.createActivityEmptyState(f,{x=1,y=112,w=410,h=233})
     DS.createSurface(f,{x=411,y=77,w=1,h=268,bg="borderFrame"})
@@ -185,9 +181,8 @@ local function build()
             b.caption:SetPoint("LEFT",b,"LEFT",27,0)
             b.caption:SetWidth(41)
         end
-        local icon=b:CreateTexture(nil,"ARTWORK")
-        icon:SetAtlas(DS.media.roleAtlas[key],false)
-        icon:SetSize(18,18)
+        local icon=DS.createRoleIcon(b,{role=key,size=DS.size.detailIcon})
+        icon:ClearAllPoints()
         icon:SetPoint("LEFT",8,0)
         b.tick=DS.createIcon(b,"check",{point="RIGHT",size=12,ox=-6,color="accentBright"})
         ui.roles[i]=b
@@ -389,7 +384,8 @@ function R.openRecruit()
     if not edit then draft=d end
     selectCategory(d.cat or 2)
     ui.blocker:Hide()
-    DS.transitionDialog(ui.shade,ui.dialog,start,1)
+    ui.shade:SetAlpha(start)
+    ui.shade:Open()
 end
 
 local function sameActivities(expected,actual)

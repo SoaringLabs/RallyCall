@@ -9,7 +9,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ("Locales/enUS.lua", "Locales/zhCN.lua", "Locale.lua",
-    "DesignSystem.lua", "Model.lua", "Client.lua", "Reals.lua", "Panel.lua", "Recruit.lua", "Main.lua")
+    "SoaringUI.lua", "Model.lua", "Client.lua", "Reals.lua", "Panel.lua", "Recruit.lua", "Main.lua")
 FILES = (
     "RallyCall.toc", "Bindings.xml", "Refresh.tga", "RallyCall.tga", "LICENSE",
     "RallyPlate.tga", "RallyValley.blp", "RallyHorn.tga", "RaidLock.tga", "UsersThree.tga",
@@ -79,6 +79,8 @@ def main():
     if args.wowup:
         print(write_wowup_metadata(args.wowup))
         return
+    from soaring_ui import prepare
+    prepare()
     dev = args.dev
     lines = (ROOT / "RallyCall.toc").read_text(encoding="utf-8-sig").splitlines()
     version = next(line.split(": ", 1)[1] for line in lines if line.startswith("## Version: "))

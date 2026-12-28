@@ -14,3 +14,4 @@ WTF/
 __pycache__/
 
 /landing/node_modules/
+/SoaringUI.lua

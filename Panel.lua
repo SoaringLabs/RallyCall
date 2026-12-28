@@ -190,15 +190,10 @@ local function maskAlpha(row)
     return 0
 end
 
--- Share the group view's role art and the client's class portraits.
-local function playerIcon(icon,key)
+-- Recycled portraits can change class without allocating another texture.
+local function setPortrait(icon,key)
     icon:SetShown(key~=nil)
     if not key then return end
-    local role=DS.media.roleAtlas[key]
-    if role then
-        icon:SetAtlas(role,false)
-        return
-    end
     local coords=CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[key]
     if coords then
         icon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
@@ -210,17 +205,16 @@ local function playerIcon(icon,key)
 end
 
 local function playerDetails(b)
-    b.portrait=b:CreateTexture(nil,"ARTWORK")
-    b.portrait:SetSize(20,20)
+    b.portrait=DS.createClassIcon(b,{size=20})
+    b.portrait:ClearAllPoints()
     b.portrait:SetPoint("LEFT",126,0)
     b.me=DS.createSurface(b,{y=12,w=20,h=16,bg="bgInput",border="accentDim"})
     DS.createText(b.me,{x=0,y=0,w=20,h=16,style="caption",align="CENTER",color="accentBright",text=R.L("ME")})
     b.icons={}
-    for i=1,3 do
-        local icon=b:CreateTexture(nil,"ARTWORK")
-        icon:SetSize(DS.size.roleIcon, DS.size.roleIcon)
-        icon:SetPoint("LEFT",320+(i-1)*24,0)
-        b.icons[i]=icon
+    for _,role in ipairs(detailRoles) do
+        if DS.media.roleAtlas[role] then
+            b.icons[role]=DS.createRoleIcon(b,{role=role,size=DS.size.roleIcon})
+        end
     end
 end
 
@@ -243,7 +237,7 @@ local function paintPlayer(b,row)
     local muted=row.delisted
     local level=row.members[1] and row.members[1].level
     b.number:SetText(level and level>0 and tostring(level) or "—")
-    playerIcon(b.portrait,row.class)
+    setPortrait(b.portrait,row.class)
     b.portrait:SetDesaturated(muted)
     b.leader:SetWidth(row.pinned and 90 or 116)
     b.me:SetShown(row.pinned)
@@ -251,15 +245,20 @@ local function paintPlayer(b,row)
         b.me:ClearAllPoints()
         b.me:SetPoint("LEFT",158+math.min(90,b.leader:GetStringWidth()),0)
     end
-    local n=0
+    local x=320
     for _,key in ipairs(detailRoles) do
-        if ROLES[key] and (row.roles[key] or 0)>0 then
-            n=n+1
-            playerIcon(b.icons[n],key)
-            b.icons[n]:SetDesaturated(muted)
+        local icon=b.icons[key]
+        if icon then
+            local shown=(row.roles[key] or 0)>0
+            icon:SetShown(shown)
+            if shown then
+                icon:ClearAllPoints()
+                icon:SetPoint("LEFT",x,0)
+                icon:SetDesaturated(muted)
+                x=x+24
+            end
         end
     end
-    for i,icon in ipairs(b.icons) do icon:SetShown(i<=n) end
     b.action:SetShown(not muted and not row.pinned)
     b.invite:SetShown(not muted and not row.pinned)
     if not muted and not row.pinned then paintInvite(b,row) end
@@ -342,7 +341,6 @@ local function rowWidget(parent,solo)
         local alpha = b.row and maskAlpha(b.row) or 0
         DS.fade(b.mask, alpha, DS.motion.row)
         b.dimMark:SetAccent(alpha > 0 and "accentDim" or nil)
-        DS.fade(b.action, alpha > 0 and 0.76 or 1, DS.motion.row)
         if b.row and b.row.delisted then
             DS.setFill(b.bg, "rowDelisted")
             DS.setFill(b.divider, "borderRow")
@@ -369,15 +367,13 @@ local function rowWidget(parent,solo)
             b.accent:SetAccent(hovered and "rowAccentHover" or nil)
             DS.setTextColor(b.activity, hovered and "textPrimary" or "textSecondary")
         end
-        if b.invite then
-            if b.invite._enabled then b.invite:SetParentHovered(hovered, alpha > 0) end
-            DS.fade(b.invite, alpha > 0 and 0.76 or 1, DS.motion.row)
-        end
-        if b.intro then
-            b.intro:SetParentHovered(hovered, alpha > 0)
-            DS.fade(b.intro, alpha > 0 and 0.76 or 1, DS.motion.row)
-        end
-        b.action:SetParentHovered(hovered, alpha > 0)
+        local secondary = b.invite or b.intro
+        local dimmed = alpha > 0
+        local opacity = dimmed and 0.76 or 1
+        if not b.invite or secondary._enabled then secondary:SetParentHovered(hovered, dimmed) end
+        b.action:SetParentHovered(hovered, dimmed)
+        DS.fade(secondary, opacity, DS.motion.row)
+        DS.fade(b.action, opacity, DS.motion.row)
     end
     b.syncVisual = syncVisual
 
@@ -606,13 +602,12 @@ local function paint(b, row, showTeam, descriptionX)
 end
 
 -- Main Window
-local frame = CreateFrame("Frame", "RallyCallPanel", UIParent)
+local frame = DS.createSurface(UIParent,{name="RallyCallPanel"})
 R.panel = frame
 frame:Hide()
 local mini, positionMini, launcher
 local function createLauncher(db)
-    local b = CreateFrame("Button", "RallyCallLauncher", UIParent)
-    b:SetSize(98, 32)
+    local b = DS.createSurface(UIParent,{kind="Button",name="RallyCallLauncher",w=98,h=32})
     b:SetFrameStrata("MEDIUM")
     b:SetClampedToScreen(true)
     b:RegisterForDrag("LeftButton")
@@ -692,8 +687,24 @@ local function characterLabel()
     return UnitName("player").."  ·  "..level.." "..classLabel(token)
 end
 
-local function createDialogShell(parent, overlay, height, width)
-    local w = width or 420
+-- Block clicks until the exit animation has released the underlying controls.
+function R.createCloseBlocker(parent,level)
+    local blocker=DS.createSurface(parent)
+    blocker:SetAllPoints(parent)
+    blocker:SetFrameLevel(level)
+    blocker:EnableMouse(true)
+    blocker:EnableMouseWheel(true)
+    blocker:Hide()
+    return blocker
+end
+
+local function dialogHeader(dialog)
+    local header=DS.createSurface(dialog,{x=1,y=1,w=dialog:GetWidth()-2,h=DS.layout.header,bg="bgTitlebar"})
+    DS.addDivider(header,"HORIZONTAL",{})
+    return header
+end
+
+local function createNoticeShell(parent, overlay, w)
     local shade
     if overlay then
         shade = DS.createSurface(parent,{x=0,y=0,w=BODY_W,h=BODY_H,bg="bgShadow"})
@@ -702,23 +713,24 @@ local function createDialogShell(parent, overlay, height, width)
         shade:EnableMouseWheel(true)
     else
         -- Center the standalone notice without covering or blocking the game.
-        shade = CreateFrame("Frame",nil,parent)
+        shade = DS.createSurface(parent)
         shade:SetFrameStrata("DIALOG")
         shade:SetPoint("CENTER",parent,"CENTER")
         shade:SetSize(1,1)
     end
     shade:Hide()
-    local dialog = DS.createSurface(shade,{w=w,h=height,bg="bgFrame",border="borderFrame",corners=true})
+    local dialog = DS.createSurface(shade,{w=w,h=1,bg="bgFrame",border="borderFrame",corners=true})
     dialog:EnableMouse(true)
-    local header = DS.createSurface(dialog,{x=1,y=1,w=w-2,h=36,bg="bgTitlebar"})
-    DS.addDivider(header,"HORIZONTAL",{})
-    return shade,dialog,header
+    return shade,dialog,dialogHeader(dialog)
 end
 
 local function createIntroEditor(parent, overlay, onSaved)
-    local shade,dialog,header = createDialogShell(parent,overlay,296)
-    local title = DS.createText(header,{x=14,y=0,w=214,h=36,style="body",color="accentBright"})
-    DS.createText(header,{x=230,y=0,w=140,h=36,style="caption",align="RIGHT",text=R.L("INTRO_CHARACTER")})
+    local shade=DS.createDialog(parent,{w=420,h=296,padding=0,border="borderFrame",closeOnEscape=false})
+    shade:SetFrameLevel(overlay:GetFrameLevel()+20)
+    local dialog=shade.face
+    local header=dialogHeader(dialog)
+    local title = DS.createText(header,{x=14,y=0,w=214,h=DS.layout.header,style="body",color="accentBright"})
+    DS.createText(header,{x=230,y=0,w=140,h=DS.layout.header,style="caption",align="RIGHT",text=R.L("INTRO_CHARACTER")})
     local banner = DS.createSurface(dialog,{x=16,y=49,w=388,h=44,bg="accentTint",border="accentBorder"})
     local help = DS.createText(banner,{x=10,y=3,w=368,h=38,wrap=true,spacing=2,style="control",color="accentBright"})
     local settingsHint = DS.createText(banner,{x=10,y=23,w=368,h=16,style="caption",color="textSecondary"})
@@ -726,16 +738,12 @@ local function createIntroEditor(parent, overlay, onSaved)
     local hint = DS.createText(dialog,{x=16,y=211,w=294,h=26,style="caption"})
     local count = DS.createText(dialog,{x=312,y=211,w=92,h=26,style="caption",color="accent",align="RIGHT"})
     DS.addDivider(dialog,"HORIZONTAL",{y=242})
-    local edit, closing
+    local edit
     local function close()
-        if closing then return end
-        closing = true
-        edit:ClearFocus()
-        shade:SetScript("OnKeyDown",nil)
-        DS.transitionDialog(shade,dialog,shade:GetAlpha(),0,function() shade:Hide() end)
+        if shade:Close() then edit:ClearFocus() end
     end
     local function save()
-        if closing then return end
+        if not shade:IsOpen() then return end
         if not R.saveIntroduction(edit:GetText()) then
             hint:SetText(R.L("INTRO_INVALID"))
             DS.setTextColor(hint,"danger")
@@ -753,20 +761,15 @@ local function createIntroEditor(parent, overlay, onSaved)
         x=16,y=122,w=388,h=88,placeholder=R.L("INTRO_HINT"),maxLetters=R.introLimit,maxBytes=R.introBytes,
         onEscape=close, onChange=syncEditor,
     })
-    DS.createButton(header,{x=382,y=6,w=24,h=24,variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=close})
-    DS.createButton(dialog,{x=16,y=255,w=84,h=28,variant="ghost",label=R.L("CLEAR"),
+    DS.createButton(header,{x=382,y=6,w=DS.size.controlSm,h=DS.size.controlSm,variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=close})
+    DS.createButton(dialog,{x=16,y=255,w=84,h=DS.size.controlMd,variant="ghost",label=R.L("CLEAR"),
         onClick=function() edit:SetText(""); edit:SetFocus() end})
-    DS.createButton(dialog,{x=248,y=255,w=74,h=28,variant="secondary",label=R.L("CANCEL"),onClick=close})
-    DS.createButton(dialog,{x=330,y=255,w=74,h=28,variant="primary",label=R.L("INTRO_SAVE"),onClick=save})
+    DS.createButton(dialog,{x=248,y=255,w=74,h=DS.size.controlMd,variant="secondary",label=R.L("CANCEL"),onClick=close})
+    DS.createButton(dialog,{x=330,y=255,w=74,h=DS.size.controlMd,variant="primary",label=R.L("INTRO_SAVE"),onClick=save})
     shade:SetScript("OnMouseDown",close)
-    shade:SetScript("OnHide",function(self)
-        self:SetScript("OnUpdate",nil)
-        self:SetScript("OnKeyDown",nil)
-        edit:ClearFocus()
-    end)
-    function shade:Open(fromSettings)
+    shade:HookScript("OnHide",function() edit:ClearFocus() end)
+    function shade:OpenEditor(fromSettings)
         local text = R.introduction()
-        closing = false
         title:SetText(R.L(text=="" and "INTRO_ADD" or "INTRO_EDIT"))
         local helpKey = not R.db.showIntro and "INTRO_HIDDEN" or not R.db.directIntro and "INTRO_DRAFT_HELP"
             or text=="" and "INTRO_FIRST" or "INTRO_HELP"
@@ -779,16 +782,8 @@ local function createIntroEditor(parent, overlay, onSaved)
         end
         identity:SetText(characterLabel())
         edit:SetText(text)
-        syncEditor(text) -- Reopening unchanged text can skip OnTextChanged.
-        if not InCombatLockdown() then
-            self:SetPropagateKeyboardInput(true)
-            self:SetScript("OnKeyDown",function(owner,key)
-                if InCombatLockdown() then return end
-                owner:SetPropagateKeyboardInput(key~="ESCAPE")
-                if key=="ESCAPE" then close() end
-            end)
-        end
-        DS.transitionDialog(self,dialog,self:IsShown() and self:GetAlpha() or 0,1)
+        syncEditor(text)
+        self:Open()
         edit:SetFocus()
     end
     return shade
@@ -824,7 +819,7 @@ end
 -- A non-interactive example row. Keep the highlighted action on the right.
 local function createNoticeExample(body, example, width)
     local row = DS.createSurface(body, { w = width, h = 36, bg = "bgInput", border = "borderControl" })
-    local context = DS.createText(row, { size = 11, color = { 0.522, 0.494, 0.447, 1 }, text = example.context })
+    local context = DS.createText(row, { style = "caption", color = { 0.522, 0.494, 0.447, 1 }, text = example.context })
     context:SetPoint("LEFT", row, "LEFT", 12, 0)
     context:SetHeight(36)
     local function chip(text, active)
@@ -833,7 +828,7 @@ local function createNoticeExample(body, example, width)
             border = active and "borderFocus" or "borderSubtle",
         })
         local label = DS.createText(box, {
-            size = 11, align = "CENTER", text = text,
+            style = "caption", align = "CENTER", text = text,
             color = active and "accentBright" or { 0.541, 0.514, 0.471, 1 },
         })
         label:SetPoint("CENTER")
@@ -905,10 +900,7 @@ local function createNoticeBody(body, data, pad, width)
     local gear, hintRule
     if hint then
         if hasFeature then hintRule = rule() end
-        gear = body:CreateTexture(nil, "ARTWORK")
-        gear:SetTexture(DS.media.gearSix)
-        gear:SetSize(12, 12)
-        gear:SetVertexColor(0.510, 0.478, 0.427, 1)
+        gear = DS.createIcon(body,"gearSix",{size=12,color="textMuted"})
     end
 
     local rows = {}
@@ -998,35 +990,36 @@ local function createNoticeBody(body, data, pad, width)
 end
 
 local function createUpdateNotice(parent, overlay, onDismiss)
-    local W, pad = 464, 16
+    local W, pad = 464, DS.space.xl
     local left, contentW = 1 + pad, W - 2 - 2 * pad
-    local shade, dialog, header = createDialogShell(parent, overlay, 1, W)
+    local shade, dialog, header = createNoticeShell(parent, overlay, W)
 
     -- Eyebrow titlebar: 20x20 emblem + brand · vX.Y.Z What's New + close button
     local emblem = DS.createSurface(header, { x = 14, y = 8, w = 20, h = 20, bg = "bgEmblem", border = "borderSubtle" })
     DS.createLogo(emblem, 16)
     local brand = DS.createText(header, { size = 12.5, color = "textSecondary", text = R.L("RALLYCALL") })
     brand:SetPoint("LEFT", emblem, "RIGHT", 8, 0)
-    brand:SetHeight(36)
-    local dot = DS.createText(header, { size = 11, color = "textFaint", text = "·" })
+    brand:SetHeight(DS.layout.header)
+    local dot = DS.createText(header, { style = "caption", color = "textFaint", text = "·" })
     dot:SetPoint("LEFT", brand, "RIGHT", 8, 0)
-    dot:SetHeight(36)
+    dot:SetHeight(DS.layout.header)
     local meta = DS.createText(header, {
         size = 11.5, color = "textMuted",
         text = "v" .. R.updateVersion .. " " .. R.L("UPDATE_NOTICE"),
     })
     meta:SetPoint("LEFT", dot, "RIGHT", 8, 0)
     meta:SetPoint("RIGHT", header, "RIGHT", -36, 0)
-    meta:SetHeight(36)
+    meta:SetHeight(DS.layout.header)
 
-    local scroll = DS.createScrollArea(dialog, { x = 1, y = 37, w = W - 2, h = 1, trackOffset = -8 })
+    local contentTop = 1 + DS.layout.header
+    local scroll = DS.createScrollArea(dialog, { x = 1, y = contentTop, w = W - 2, h = 1, trackOffset = -8 })
     local layoutBody = createNoticeBody(scroll.child, R.L("UPDATE_CONTENT"), pad, contentW)
 
     -- Footer bar (OK button remains parented to dialog)
     local footerRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderSubtle" })
     local footerBg = dialog:CreateTexture(nil, "BACKGROUND", nil, 1)
     DS.setFill(footerBg, "bgFooter")
-    local okW, okH = 84, 28
+    local okW, okH = 84, DS.size.controlMd
     local footerText = DS.createText(dialog, {
         style = "caption", color = "textMuted", wrap = true, spacing = 3,
         valign = "TOP", text = R.L("UPDATE_FOOTER"),
@@ -1059,7 +1052,7 @@ local function createUpdateNotice(parent, overlay, onDismiss)
         DS.disappear(shade, "panel")
     end
     DS.createButton(header, {
-        x = W - 2 - 6 - 24, y = 6, w = 24, h = 24,
+        x = W - 2 - DS.space.sm - DS.size.controlSm, y = DS.space.sm, w = DS.size.controlSm, h = DS.size.controlSm,
         variant = "ghost", icon = "xRegular", iconSize = 13, iconOnly = true, onClick = close,
     })
     local okBtn = DS.createButton(dialog, {
@@ -1073,11 +1066,11 @@ local function createUpdateNotice(parent, overlay, onDismiss)
         local bodyH = layoutBody()
         local screenH = UIParent:GetHeight() * UIParent:GetEffectiveScale() / dialog:GetEffectiveScale()
         local maxH = math.min(560, math.floor(screenH * 0.85))
-        local viewport = math.min(bodyH, math.max(60, maxH - 37 - footerH - 2))
+        local viewport = math.min(bodyH, math.max(60, maxH - contentTop - footerH - 2))
         scroll:SetViewportHeight(viewport)
         scroll:SetContentHeight(bodyH)
         scroll:ScrollTo(0)
-        local footerTop = 37 + viewport + 1
+        local footerTop = contentTop + viewport + 1
         footerRule:ClearAllPoints()
         footerRule:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, 1 - footerTop)
         footerRule:SetPoint("TOPRIGHT", dialog, "TOPRIGHT", -1, 1 - footerTop)
@@ -1150,6 +1143,44 @@ local function realTooltip(owner)
     tip:Finish()
 end
 
+-- Empty results and footer feedback belong to RallyCall's presentation.
+local function resultMessage(parent,o)
+    local box=DS.createSurface(parent,o)
+    box:Hide()
+    local pad=o.padX or 40
+    local width=o.w-2*pad
+    local rule=DS.createSurface(box,{w=28,h=2,bg="accentDim"})
+    box.title=DS.createText(box,{w=width,h=22,style="body",align="CENTER",color="textSecondary"})
+    box.subtitle=DS.createText(box,{w=width,h=o.wrapSubtitle and 36 or 20,style="caption",
+        align="CENTER",color="textFaint",wrap=o.wrapSubtitle,maxLines=o.wrapSubtitle and 2,
+        valign=o.wrapSubtitle and "TOP" or "MIDDLE",spacing=o.wrapSubtitle and 2})
+    function box:SetMessage(title,detail)
+        local y=math.floor(self:GetHeight()/2)-(detail and detail~="" and 24 or 11)
+        rule:SetPoint("TOP",0,12-y)
+        self.title:SetPoint("TOPLEFT",pad,-y)
+        self.subtitle:SetPoint("TOPLEFT",pad,-y-24)
+        self.title:SetText(title or "")
+        self.subtitle:SetText(detail or "")
+    end
+    return box
+end
+
+local function footerStatus(parent)
+    local box=DS.createSurface(parent,{x=334,y=4,w=360,h=24})
+    local dot=DS.createSurface(box,{w=5,h=5,bg="textMuted"})
+    dot:SetPoint("LEFT",0,0)
+    box.label=DS.createText(box,{x=11,y=0,w=349,h=24,style="caption",color="textMuted"})
+    function box:SetStatus(text,tone)
+        local color=tone=="info" and "textMuted" or tone or "textMuted"
+        dot:SetSurface(color=="busy" and "accent" or color)
+        DS.setTextColor(self.label,color=="busy" and "accentBright" or color)
+        self.label:SetText(text or "")
+        self:SetShown(text~=nil and text~="")
+    end
+    box:Hide()
+    return box
+end
+
 function R.buildPanel()
 R.buildPanel=nil
 english = R.locale ~= "zhCN"
@@ -1164,7 +1195,7 @@ frame:SetClampedToScreen(true)
 frame:SetMovable(true)
 frame:EnableMouse(true)
 
-DS.addBorder(frame, "borderFrame", 1, "BORDER")
+DS.addBorder(frame, "borderFrame", DS.size.border, "BORDER")
 DS.addCornerTicks(frame, "borderCorner", 4)
 
 local body = DS.createSurface(frame, {
@@ -1295,7 +1326,7 @@ local countPill = DS.createSurface(selector, {
 })
 countPill:EnableMouse(false)
 countPill.label = DS.createText(countPill, {
-    x = 0, y = 0, w = 36, h = 17, style = "micro", size = 10,
+    x = 0, y = 0, w = 36, h = 17, style = "micro",
     color = "accentBright", align = "CENTER",
 })
 countPill:Hide()
@@ -1466,9 +1497,8 @@ local controls = DS.createSurface(query, {x=selectX+selectW+14, y=0, w=500, h=QU
 DS.addDivider(controls, "VERTICAL", {x=0, insetTop=9, insetBottom=9, color="borderControl"})
 
 local function addRoleGroup(x, role, label)
-    local icon = controls:CreateTexture(nil, "ARTWORK")
-    icon:SetAtlas(DS.media.roleAtlas[role], false)
-    icon:SetSize(18, 18)
+    local icon = DS.createRoleIcon(controls,{role=role,size=DS.size.detailIcon})
+    icon:ClearAllPoints()
     icon:SetPoint("LEFT", controls, "LEFT", x, 0)
     roleGroups[role] = DS.createSlidingSegments(controls, {
         x=x+24, y=TITLE_CONTROL_Y, width=56, widths=english and {38,62,68} or nil, h=DS.size.controlSm, labels={R.L("ANY"), R.L("ROLE_FILTER_NO"):format(label), R.L("ROLE_FILTER_HAS"):format(label)},
@@ -1495,7 +1525,7 @@ local resetFilters = DS.createButton(controls, {
     x=430, y=TITLE_CONTROL_Y, w=64, h=DS.size.controlSm, label=R.L("RESET"), icon="close", variant="ghost", onClick=clearFilters,
 })
 local playerBar=DS.createSurface(query,{x=selectX+selectW,y=0,w=refreshX-selectX-selectW,h=QUERY_H})
-local classTrigger,classMenu,updateChoices
+local classMenu,updateChoices
 local function buildPlayerFilters()
     local classKeys={"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","SHAMAN","MAGE","WARLOCK","DRUID"}
     local choices,portraits={},{}
@@ -1503,14 +1533,14 @@ local function buildPlayerFilters()
         for key in pairs(classes) do classes[key]=nil end
         R.draw(true)
     end
-    local gap,roleWidth,roleStep=6,86,90
+    local gap,roleWidth,roleStep=DS.space.sm,86,90
     local roleStart=2*gap+1
     local roleEnd=roleStart+2*roleStep+roleWidth
     local classX=roleEnd+2*gap+1
     for _,x in ipairs({gap,roleEnd+gap}) do
         DS.addDivider(playerBar,"VERTICAL",{x=x,insetTop=11,insetBottom=11,color="borderControl"})
     end
-    classTrigger=DS.createSelectTrigger(playerBar,{
+    local classTrigger=DS.createSelectTrigger(playerBar,{
         x=classX,y=TITLE_CONTROL_Y,w=170,h=DS.size.controlSm,placeholder=R.L("ALL_CLASSES"),
         onClick=function()
             if classMenu:IsOpen() then classMenu:SetOpen(false); return end
@@ -1519,8 +1549,8 @@ local function buildPlayerFilters()
         end,
     })
     for i=1,2 do
-        local icon=classTrigger:CreateTexture(nil,"ARTWORK")
-        icon:SetSize(16,16)
+        local icon=DS.createClassIcon(classTrigger,{size=16})
+        icon:ClearAllPoints()
         icon:SetPoint("LEFT",9+(i-1)*19,0)
         portraits[i]=icon
     end
@@ -1528,14 +1558,14 @@ local function buildPlayerFilters()
         trigger=classTrigger,x=selectX+selectW+classX+170-324,y=TITLE_H+QUERY_H-2,w=324,h=150,
     })
     DS.createText(classMenu,{x=11,y=5,w=120,h=24,style="caption",text=R.L("SELECT_CLASSES"),color="accentBright"})
-    local clear=DS.createButton(classMenu,{x=240,y=5,w=76,h=24,label=R.L("CLEAR_CLASSES"),variant="ghost",onClick=clearClasses})
-    local reset=DS.createButton(playerBar,{x=472,y=TITLE_CONTROL_Y,w=60,h=24,label=R.L("RESET"),
+    local clear=DS.createButton(classMenu,{x=240,y=5,w=76,h=DS.size.controlSm,label=R.L("CLEAR_CLASSES"),variant="ghost",onClick=clearClasses})
+    local reset=DS.createButton(playerBar,{x=472,y=TITLE_CONTROL_Y,w=60,h=DS.size.controlSm,label=R.L("RESET"),
         icon="close",variant="ghost",onClick=clearFilters})
 
-    local iconLeft, iconSize, labelGap = 5, 18, english and 2 or 6
+    local iconLeft, iconSize, labelGap = 5, DS.size.detailIcon, english and 2 or DS.space.sm
     local function choice(parent,key,group,x,y,w,h)
         local button=DS.createButton(parent,{
-            x=x,y=y,w=w,h=h,variant="secondary",fontSize=11,
+            x=x,y=y,w=w,h=h,variant="secondary",textStyle="caption",
             label=ROLES[key] or classLabel(key),align="LEFT",
             padLeft=iconLeft+iconSize+labelGap,padRight=23,
             onClick=function()
@@ -1543,12 +1573,17 @@ local function buildPlayerFilters()
                 R.draw(true)
             end,
         })
-        local icon=button:CreateTexture(nil,"ARTWORK")
-        icon:SetSize(iconSize,iconSize)
+        local icon
+        if ROLES[key] then
+            icon=DS.createRoleIcon(button,{role=key,size=iconSize})
+        else
+            icon=DS.createClassIcon(button,{class=key,size=iconSize})
+            if not (CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[key]) then setPortrait(icon,key) end
+        end
+        icon:ClearAllPoints()
         icon:SetPoint("LEFT",iconLeft,0)
-        playerIcon(icon,key)
         button.count=DS.createText(button,{x=w-23,y=0,w=21,h=h,
-            align="CENTER",style="caption",size=11,color="textSecondary"})
+            align="CENTER",style="caption",color="textSecondary"})
         button.group=group
         choices[key]=button
     end
@@ -1559,20 +1594,9 @@ local function buildPlayerFilters()
         choice(classMenu,key,classes,11+(i-1)%3*102,34+math.floor((i-1)/3)*37,98,32)
     end
 
-    local function onKey(self,key)
-        if InCombatLockdown() then return end
-        self:SetPropagateKeyboardInput(key~="ESCAPE")
-        if key=="ESCAPE" then self:SetOpen(false) end
-    end
     function classMenu:SetItemsEnabled(open)
         clear:EnableMouse(open)
         for _,key in ipairs(classKeys) do choices[key]:EnableMouse(open) end
-        if open and not InCombatLockdown() then
-            self:SetPropagateKeyboardInput(true)
-            self:SetScript("OnKeyDown",onKey)
-        else
-            self:SetScript("OnKeyDown",nil)
-        end
     end
 
     function updateChoices(counts)
@@ -1594,7 +1618,7 @@ local function buildPlayerFilters()
         local names={}
         for i,icon in ipairs(portraits) do
             local key=showNames and picked[i] or nil
-            playerIcon(icon,key)
+            setPortrait(icon,key)
             if key then names[i]=classLabel(key) end
         end
         local caption = showNames and table.concat(names,R.L("LIST_SEPARATOR")) or R.L("SELECTED_CLASSES_COUNT"):format(n)
@@ -1743,7 +1767,7 @@ local listScroll = DS.createScrollArea(body, {
     onScroll = function(y) tip:Hide();bindViewport(y) end,
 })
 
-local emptyState = DS.createEmptyState(body, {
+local emptyState = resultMessage(body, {
     x = 0,
     y = LIST_Y,
     w = LIST_W,
@@ -1775,20 +1799,19 @@ local version = R.version
 local versionLabel, versionDivider
 if version ~= "" then
     versionLabel = DS.createText(footerBar, {
-        text="v"..version:gsub("^[vV]", ""), style="caption", size=10,
+        text="v"..version:gsub("^[vV]", ""), style="micro",
         color="textFaint", align="RIGHT",
     })
     versionLabel:SetAlpha(0.9)
     versionDivider = DS.addDivider(footerBar, "VERTICAL", {insetTop=10,insetBottom=10,color="borderControl"})
 end
-local statusBadge = DS.createStatusBadge(footerBar, {x=334, y=4, h=24})
+local statusBadge = footerStatus(footerBar)
 local footerLeft = DS.createText(footerBar, {
     x = 14,
     y = 0,
     w = 310,
     h = FOOTER_H,
     style = "caption",
-    size = 11,
     color = "textMuted",
 })
 
@@ -1796,12 +1819,11 @@ local footerRight = DS.createText(footerBar, {
     w = 90,
     h = FOOTER_H,
     style = "caption",
-    size = 11,
     color = "textFaint",
     align = "RIGHT",
     text = footerSort[R.sortMode] or R.L("SORT_LATEST"),
 })
-local countInset = 8
+local countInset = DS.space.md
 local blockedDivider = DS.addDivider(footerBar, "VERTICAL", {insetTop=10,insetBottom=10,color="borderControl"})
 blockedEntry = DS.createButton(footerBar, {
     y = 5,
@@ -1809,10 +1831,9 @@ blockedEntry = DS.createButton(footerBar, {
     h = 22,
     variant = "footerEntry",
     textStyle = "caption",
-    fontSize = 11,
     align = "LEFT",
-    padLeft = 8,
-    padRight = 8,
+    padLeft = DS.space.md,
+    padRight = DS.space.md,
     icon = "delisted",
     iconSize = 12,
     iconGap = 5,
@@ -1830,7 +1851,6 @@ blockedEntry.countLabel = DS.createText(blockedEntry, {
     w = 28,
     h = 22,
     style = "caption",
-    size = 11,
     color = "textFaint",
     align = "RIGHT",
     text = "(0)",
@@ -1930,11 +1950,11 @@ local function createWelcome()
         label=R.L("CHOOSE_ACTIVITY"),padRight=14,onClick=function() R.menu() end})
     DS.createIcon(start,"chevron",{point="RIGHT",ox=english and -11 or -21,size=10,color="accentBright"})
     local recent=DS.createSurface(cluster,{w=BODY_W,h=26})
-    local label=DS.createText(recent,{x=0,y=0,w=52,h=26,size=11,color="textMuted"})
+    local label=DS.createText(recent,{x=0,y=0,w=52,h=26,style="caption"})
     label:SetText(R.L("RECENTLY_VIEWED"))
     local shortcuts={}
     for i=1,3 do
-        local button=DS.createButton(recent,{w=160,h=26,fontSize=11,onClick=function(self)
+        local button=DS.createButton(recent,{w=160,h=26,textStyle="caption",onClick=function(self)
             if self.activity then R.select(self.activity) end
         end})
         shortcuts[i]=button
@@ -2323,7 +2343,7 @@ local MENU_FOOTER_H = 42
 local LEVEL_W = english and 60 or 56
 local PIN_W, PIN_H, PIN_GAP = 22, 20, 6
 local CHECK_W = 14
-menu = DS.createPopover(body, {
+menu = DS.createPopover(body, {closeOnEscape=false,closeOnOutside=false,
     trigger = selector,
     x = selectX,
     y = TITLE_H + QUERY_H - 2,
@@ -2347,10 +2367,10 @@ do
     DS.addDivider(realHeader,"HORIZONTAL",{color="borderSubtle"})
     local iconSize, iconGap = 13, 2
     local cell = DS.createSurface(realHeader,{kind="Button"})
-    local label = DS.createText(cell,{x=iconSize+iconGap,y=0,size=11,text=R.L("REALS_HEADER"),color="accent"})
+    local label = DS.createText(cell,{x=iconSize+iconGap,y=0,style="caption",text=R.L("REALS_HEADER"),color="accent"})
     local level = DS.createText(realHeader,{style="caption",align="CENTER",color="textMuted"})
     local entrance = DS.createText(realHeader,{y=0,w=PIN_W+6,h=REAL_HEADER_H,
-        size=11,text=R.L("ENTRANCE"),align="CENTER",color="textMuted"})
+        style="caption",text=R.L("ENTRANCE"),align="CENTER",color="textMuted"})
     realHeader.cell=cell
     realHeader.icon=coinTexture(cell,0,iconSize)
     realHeader.label=label
@@ -2454,12 +2474,12 @@ menuFooter.dirtyDot = DS.createSurface(menuFooter, {
 menuFooter.dirtyDot:Hide()
 menuFooter.summary = DS.createText(menuFooter, {
     x = 12, y = 0, w = 220, h = MENU_FOOTER_H,
-    style = "caption", size = 11, color = "textSecondary",
+    style = "caption", color = "textSecondary",
 })
 local closeMenu, commitDraft
 menuFooter.clearBtn = DS.createButton(menuFooter, {
     x = 120, y = (MENU_FOOTER_H - 22) / 2, w = english and 46 or 40, h = 22,
-    variant = "ghost", textStyle = "caption", fontSize = 11, label = R.L("CLEAR"),
+    variant = "ghost", textStyle = "caption", label = R.L("CLEAR"),
     onClick = function()
         draftIds = {}
         showCategory(viewingCat, menuScroll:GetScroll())
@@ -2467,14 +2487,14 @@ menuFooter.clearBtn = DS.createButton(menuFooter, {
 })
 menuFooter.applyBtn = DS.createButton(menuFooter, {
     w = english and 74 or 72, h = 24,
-    variant = "primary", textStyle = "caption", fontSize = 11, label = R.L("SEARCH"),
+    variant = "primary", textStyle = "caption", label = R.L("SEARCH"),
     onClick = function() commitDraft() end,
 })
 menuFooter.applyBtn:ClearAllPoints()
 menuFooter.applyBtn:SetPoint("RIGHT", menuFooter, "RIGHT", -10, 0)
 menuFooter.cancelBtn = DS.createButton(menuFooter, {
     w = english and 58 or 50, h = 24,
-    variant = "ghost", textStyle = "caption", fontSize = 11, label = R.L("CANCEL"),
+    variant = "ghost", textStyle = "caption", label = R.L("CANCEL"),
     onClick = function() closeMenu(true) end,
 })
 menuFooter.cancelBtn:ClearAllPoints()
@@ -2490,9 +2510,7 @@ end
 
 -- The client catalog takes precedence, even below the usual raid level.
 function R.createActivityEmptyState(parent, opts)
-    local box = CreateFrame("Frame", nil, parent)
-    box:SetSize(opts.w, opts.h)
-    box:SetPoint("TOPLEFT", opts.x, -opts.y)
+    local box = DS.createSurface(parent,{x=opts.x,y=opts.y,w=opts.w,h=opts.h})
     box:Hide()
 
     -- The 712-unit dialog is 950 pixels wide in the reference screenshot.
@@ -2546,7 +2564,7 @@ menu.details = details
 details:SetPoint("TOPLEFT", menu, "TOPRIGHT", -1, 0)
 details:EnableMouse(true)
 details:Hide()
-details.title = DS.createText(details, {x=12,y=10,w=184,h=18,size=13,color="accentBright"})
+details.title = DS.createText(details, {x=12,y=10,w=184,h=18,style="body",color="accentBright"})
 details.count = DS.createText(details, {x=200,y=10,w=44,h=18,align="RIGHT"})
 details.idLabel = DS.createText(details, {x=12,y=32,w=232,h=16,style="caption"})
 details.rule = DS.createSurface(details, {w=232,h=1,bg="borderSubtle"})
@@ -2554,8 +2572,8 @@ details.body = DS.createScrollArea(details, {x=12,w=232,h=22,step=22})
 details.rows = {}
 details.coins=DS.createSurface(details,{x=182,y=32,w=62,h=16})
 details.coins.icon=coinTexture(details.coins,0,COIN_ICON)
-details.coins.label=DS.createText(details.coins,{x=COIN_ICON+COIN_GAP,y=0,w=48,h=16,size=10,color="textSecondary",align="RIGHT"})
-details.note=DS.createText(details,{w=232,h=english and 40 or 30,size=10,wrap=true,color="textMuted"})
+details.coins.label=DS.createText(details.coins,{x=COIN_ICON+COIN_GAP,y=0,w=48,h=16,style="micro",color="textSecondary",align="RIGHT"})
+details.note=DS.createText(details,{w=232,h=english and 40 or 30,style="micro",wrap=true,color="textMuted"})
 details.note:SetPoint("BOTTOMLEFT",details,"BOTTOMLEFT",12,0)
 details.noteRule=DS.createSurface(details,{w=232,h=1,bg="borderSubtle"})
 details.noteRule:SetPoint("BOTTOMLEFT",details.note,"TOPLEFT",0,0)
@@ -2662,7 +2680,7 @@ function details:ShowActivity(btn)
             if badge then
                 if not line.badge then
                     line.badge=DS.createSurface(line,{h=14,w=20,bg="accentTint",border="accentBorder"})
-                    line.badge.label=DS.createText(line.badge,{x=0,y=0,w=20,h=14,size=10,align="CENTER",color="accentBright"})
+                    line.badge.label=DS.createText(line.badge,{x=0,y=0,w=20,h=14,style="micro",align="CENTER",color="accentBright"})
                 end
                 local tag=line.badge
                 tag.label:SetText(badge)
@@ -2855,9 +2873,8 @@ local function syncRowExtras(btn)
     local checked = btn._state == "active"
     local rowHover = btn._hovered or btn._pinHovered
     if btn.checkBox then
-        btn.checkBox:SetSurface(checked and "bgControlActive" or "bgInput",
-            (checked or rowHover) and "accent" or "borderControlHover")
-        btn.checkMark:SetShown(checked)
+        btn.checkBox:SetValue(checked,true)
+        btn.checkBox.rail.border:SetColor(rowHover and "borderFocus" or checked and "segmentRim" or "borderControl")
     end
     if btn.pinBtn then
         btn.pinBtn:SetShown(btn.hasPin == true)
@@ -2981,15 +2998,11 @@ local function acquireItem(idx)
             R.select(self.activity, { force = true })
         end)
 
-        btn.checkBox = DS.createSurface(btn, {
-            x = 10, y = (MENU_ROW_H - CHECK_W) / 2, w = CHECK_W, h = CHECK_W,
-            bg = "bgInput", border = "borderControlHover",
+        -- The entire row handles selection and double-click. Keep the checkbox passive.
+        btn.checkBox = DS.createCheckbox(btn, {
+            x=10, y=(MENU_ROW_H-CHECK_W)/2, w=24, h=CHECK_W, animate=false,
         })
         btn.checkBox:EnableMouse(false)
-        btn.checkMark = DS.createIcon(btn.checkBox, "check", {
-            size = 10, thickness = 1.6, color = "accentBright", point = "CENTER",
-        })
-        btn.checkMark:Hide()
 
         btn.progress = DS.createText(btn, {w=38,h=MENU_ROW_H,align="RIGHT"})
         btn.levelLabel = DS.createText(btn, {
@@ -3116,7 +3129,7 @@ local function styleGroup(btn)
     local color = btn._hovered and "accentBright" or btn.marked and "accent"
         or btn.folded and "textMuted" or "accentDim"
     DS.setTextColor(btn.caption, color)
-    for _,line in ipairs(btn.lines) do line:SetColorTexture(DS.rgba(color)) end
+    btn.arrow:SetColor(color)
 end
 
 local function groupHeader(index, group, y, selected, checkedCount)
@@ -3134,12 +3147,11 @@ local function groupHeader(index, group, y, selected, checkedCount)
         btn.dot = DS.createSurface(btn, {w=4,h=4,bg="accent"})
         btn.dot:SetPoint("RIGHT", btn, "RIGHT", -12, 0)
         btn.checkedLabel = DS.createText(btn, {
-            w = 64, h = 24, style = "micro", size = 10, color = "accent", align = "RIGHT",
+            w = 64, h = 24, style = "micro", color = "accent", align = "RIGHT",
         })
         btn.checkedLabel:SetPoint("RIGHT", btn, "RIGHT", -10, 0)
         btn.checkedLabel:Hide()
-        btn.lines = {btn:CreateLine(nil,"ARTWORK"), btn:CreateLine(nil,"ARTWORK")}
-        for _,line in ipairs(btn.lines) do line:SetThickness(1.3) end
+        btn.arrow = DS.createIcon(btn,"chevron",{point="LEFT",ox=10,size=12})
         btn.rule = DS.createSurface(btn, {x=10,y=-4,w=ITEM_W-20,h=1,bg="borderSubtle"})
     end
     btn.groupID = group.id
@@ -3156,11 +3168,7 @@ local function groupHeader(index, group, y, selected, checkedCount)
         btn.dot:SetShown(not not (btn.folded and selected))
     end
     btn.rule:SetShown(y>0)
-    for i,line in ipairs(btn.lines) do
-        local d = i==1 and -4 or 4
-        line:SetStartPoint("LEFT", btn, btn.folded and 14 or 16+d, btn.folded and d or 2)
-        line:SetEndPoint("LEFT", btn, btn.folded and 18 or 16, btn.folded and 0 or -2)
-    end
+    btn.arrow:SetDirection(btn.folded and "down" or "up")
     styleGroup(btn)
     btn:Show()
 end
@@ -3211,7 +3219,7 @@ for index, category in ipairs(R.categories) do
     cb.countBadge:EnableMouse(false)
     cb.countBadge:SetPoint("RIGHT", cb, "RIGHT", -6, 0)
     cb.countBadge.label = DS.createText(cb.countBadge, {
-        x = 0, y = 0, w = 18, h = 16, style = "micro", size = 10, color = "accentBright", align = "CENTER",
+        x = 0, y = 0, w = 18, h = 16, style = "micro", color = "accentBright", align = "CENTER",
     })
     cb.countBadge:Hide()
     categoryButtons[category.id] = cb
@@ -3521,41 +3529,15 @@ local MODAL = {
 }
 
 local function buildBlockedModal()
-    local shade = DS.createSurface(body, {
-        x = 0,
-        y = TITLE_H,
-        w = BODY_W,
-        h = FOOTER_Y - TITLE_H,
-        bg = "bgShadow",
-    })
-    DS.raiseOverlay(shade)
-    shade:EnableMouse(true)
-    shade:EnableMouseWheel(true)
-    shade:Hide()
-
-    local dialog = DS.createSurface(shade, {
-        w = MODAL.w,
-        h = 232,
-        bg = "bgFrame",
-        border = "borderDropdown",
-        corners = true,
-    })
-    dialog:SetPoint("CENTER", shade, "CENTER", 0, 0)
-    dialog:EnableMouse(true)
+    local shade=DS.createDialog(body,{w=MODAL.w,h=232,padding=0})
+    shade:ClearAllPoints()
+    shade:SetPoint("TOPLEFT",0,-TITLE_H)
+    shade:SetSize(BODY_W,FOOTER_Y-TITLE_H)
+    local dialog=shade.face
     dialog:EnableMouseWheel(true)
 
-    local blocker = CreateFrame("Frame", nil, shade)
-    blocker:SetAllPoints(shade)
-    blocker:SetFrameLevel(dialog:GetFrameLevel()+20)
-    blocker:EnableMouse(true)
-    blocker:EnableMouseWheel(true)
-    blocker:Hide()
-
-    local topAccent = dialog:CreateTexture(nil, "ARTWORK")
-    topAccent:SetPoint("TOPLEFT", 1, -1)
-    topAccent:SetPoint("TOPRIGHT", -1, -1)
-    topAccent:SetHeight(1)
-    DS.setFill(topAccent, "accentBorder")
+    local blocker = R.createCloseBlocker(shade,dialog:GetFrameLevel()+20)
+    DS.addDivider(dialog,"HORIZONTAL",{y=1,insetLeft=1,insetRight=1,layer="ARTWORK",color="accentBorder"})
 
     local headBar = DS.createSurface(dialog, {
         x = 1,
@@ -3587,7 +3569,6 @@ local function buildBlockedModal()
         w = 40,
         h = 18,
         style = "caption",
-        size = 11,
         color = "accent",
         align = "CENTER",
         text = "",
@@ -3624,17 +3605,17 @@ local function buildBlockedModal()
         subbar = subbar,
         rows = {},
         shown = {},
-        _open = false,
     }
 
-    local searchBox = DS.createSearchBox(subbar, {
+    local searchBox = DS.createInput(subbar, {
+        icon="search", clearable=true, maxLetters=64,
         x = 14,
         y = 7,
         w = MODAL.innerW - 28,
         h = 26,
         placeholder = R.L("BLOCKED_SEARCH_PLACEHOLDER"),
         onChange = function()
-            if modal._open then modal:Refresh(false) end
+            if shade:IsOpen() then modal:Refresh(false) end
         end,
         onEscape = function()
             closeBlockedLeaders()
@@ -3660,7 +3641,6 @@ local function buildBlockedModal()
         w = nameW,
         h = MODAL.colHeadH,
         style = "caption",
-        size = 11,
         color = "textFaint",
         align = "LEFT",
         text = R.L("BLOCKED_LEADER_COLUMN"),
@@ -3671,7 +3651,6 @@ local function buildBlockedModal()
         w = btnW,
         h = MODAL.colHeadH,
         style = "caption",
-        size = 11,
         color = "textFaint",
         align = "CENTER",
         text = R.L("ACTION"),
@@ -3693,7 +3672,7 @@ local function buildBlockedModal()
     })
     modal.scroll = modalScroll
 
-    local modalEmpty = DS.createEmptyState(dialog, {
+    local modalEmpty = resultMessage(dialog, {
         x = 1,
         y = 1 + MODAL.headH,
         w = MODAL.innerW,
@@ -3716,7 +3695,6 @@ local function buildBlockedModal()
         w = MODAL.innerW - 28,
         h = MODAL.footerH,
         style = "caption",
-        size = 11,
         color = "textFaint",
         align = "LEFT",
     })
@@ -3799,7 +3777,6 @@ local function buildBlockedModal()
             w = nameW,
             h = MODAL.rowH,
             style = "body",
-            size = 13,
             color = "textPrimary",
             align = "LEFT",
             maxLines = 1,
@@ -3903,17 +3880,17 @@ local function buildBlockedModal()
         end
     end
 
-    local function onModalKey(self, key)
-        if InCombatLockdown() then return end
-        self:SetPropagateKeyboardInput(key ~= "ESCAPE")
-        if key == "ESCAPE" then closeBlockedLeaders() end
+    -- Escape, backdrop, search and toolbar all enter the same close path.
+    local closeDialog = shade.Close
+    function shade:Close()
+        if not self:IsOpen() then return false end
+        searchBox:ClearFocus()
+        blocker:Show()
+        tip:Hide()
+        return closeDialog(self)
     end
-
-    shade:SetScript("OnMouseDown", function() closeBlockedLeaders() end)
-    shade:SetScript("OnHide", function(self)
-        modal._open = false
-        self:SetScript("OnUpdate", nil)
-        self:SetScript("OnKeyDown", nil)
+    shade:SetScript("OnMouseDown", function(self) self:Close() end)
+    shade:HookScript("OnHide", function(self)
         for _, row in pairs(modal.rows) do
             row.unblockBtn.pressedName = nil
         end
@@ -3925,7 +3902,7 @@ local function buildBlockedModal()
     end)
 
     function modal:IsOpen()
-        return self._open == true and shade:IsShown() == true
+        return shade:IsOpen()
     end
 
     function modal:Refresh(keepScroll)
@@ -4018,7 +3995,7 @@ local function buildBlockedModal()
             bindModalViewport(0, true)
             modalEmpty:ClearAllPoints()
             modalEmpty:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, -listY)
-            modalEmpty:SetBoxHeight(listH)
+            modalEmpty:SetHeight(listH)
             if total == 0 then
                 modalEmpty:SetMessage(R.L("NO_BLOCKED_LEADERS"), R.L("NO_BLOCKED_LEADERS_HINT"))
             else
@@ -4030,31 +4007,13 @@ local function buildBlockedModal()
         syncFooter(total)
     end
 
-    function modal:AttachKey()
-        if not InCombatLockdown() then
-            shade:SetPropagateKeyboardInput(true)
-            shade:SetScript("OnKeyDown", onModalKey)
-        else
-            shade:SetScript("OnKeyDown", nil)
-        end
-    end
-
     blockedModal = modal
     R.blockedModal = modal
     return modal
 end
 
 closeBlockedLeaders = function()
-    local modal = blockedModal
-    if not modal or not modal:IsOpen() then return end
-    modal._open = false
-    modal.shade:SetScript("OnKeyDown", nil)
-    modal.searchBox:ClearFocus()
-    modal.blocker:Show()
-    tip:Hide()
-    DS.transitionDialog(modal.shade, modal.dialog, modal.shade:GetAlpha(), 0, function()
-        modal.shade:Hide()
-    end)
+    if blockedModal then blockedModal.shade:Close() end
 end
 R.closeBlockedLeaders = closeBlockedLeaders
 
@@ -4065,13 +4024,12 @@ openBlockedLeaders = function()
     local modal = blockedModal or buildBlockedModal()
     modal.searchBox:ClearFocus()
     modal.searchBox:SetValue("", true)
-    modal._open = true
     modal:Refresh(false)
     blockedEntry:SetState("active")
     modal.blocker:Hide()
     modal.dialog:Show()
-    modal:AttachKey()
-    DS.transitionDialog(modal.shade, modal.dialog, start, 1)
+    modal.shade:SetAlpha(start)
+    modal.shade:Open()
 end
 R.openBlockedLeaders = openBlockedLeaders
 
@@ -4090,7 +4048,7 @@ function R.editIntroduction()
             end
         end)
     end
-    introEditor:Open(settingsOpen)
+    introEditor:OpenEditor(settingsOpen)
 end
 
 function R.showUpdateNotice()
@@ -4098,6 +4056,11 @@ function R.showUpdateNotice()
     if R.startupNotice then R.startupNotice:Hide() end
     R.updateNotice = R.updateNotice or createUpdateNotice(body,settingsShade)
     R.updateNotice:Open()
+end
+
+local function applyTransparency(value)
+    local r,g,b=DS.rgba("bgFrame")
+    body.bg:SetColorTexture(r,g,b,1-value)
 end
 
 local function buildSettings()
@@ -4134,7 +4097,7 @@ local function buildSettings()
         pages[index] = page
         buttons[index] = DS.createButton(nav,{
             x=7,y=y,w=navWidth-15,h=31,label=title,variant="menuItem",icon=icon,
-            iconSize=12,iconGap=8,align="LEFT",padLeft=10,accentBar=true,
+            iconSize=12,iconGap=DS.space.md,align="LEFT",padLeft=10,accentBar=true,
             onClick=function() selectPage(index) end,
         })
         label(page,15,4,284,34,title,"body","textPrimary")
@@ -4145,7 +4108,7 @@ local function buildSettings()
     local introPage = category("INTRO","user",46)
     local appearance = category("SETTINGS_UI","window",82)
     local about = category("ABOUT_HELP","info",nav:GetHeight()-62)
-    DS.addDivider(nav,"HORIZONTAL",{y=nav:GetHeight()-70,insetLeft=8,insetRight=8})
+    DS.addDivider(nav,"HORIZONTAL",{y=nav:GetHeight()-70,insetLeft=DS.space.md,insetRight=DS.space.md})
     label(nav,14,nav:GetHeight()-27,120,20,"RallyCall "..version,"caption","textFaint")
     local function section(page,y,key)
         local title = label(page,15,y,246,18,R.L(key),"caption","accent")
@@ -4171,18 +4134,15 @@ local function buildSettings()
     end
     introPage:SetScript("OnShow",refreshIntroCard)
     section(introPage,276,"INTRO_LIST")
-    local visible
-    visible = DS.createToggleChip(introPage,{
+    DS.createCheckbox(introPage,{
         x=15,y=302,w=284,h=DS.size.controlMd,label=R.L("INTRO_SHOW"),
-        onClick=function()
-            db.showIntro = not db.showIntro
-            visible:SetChecked(db.showIntro)
+        variant="chip",value=db.showIntro,onChange=function(value)
+            db.showIntro=value
             R.cancelResend()
             refreshIntroCard()
             if not players then R.draw() end
         end,
     })
-    visible:SetChecked(db.showIntro)
     section(introPage,348,"INTRO_MODE")
     local modeHint = DS.createText(introPage,{x=15,y=406,w=284,h=42,wrap=true,valign="TOP",style="caption"})
     local mode
@@ -4216,16 +4176,13 @@ local function buildSettings()
     section(appearance,48,"SETTINGS_ENTRY")
     local function toggle(y, text, key, default, apply)
         if db[key] == nil then db[key] = default end
-        local chip
-        chip = DS.createToggleChip(appearance, {
+        DS.createCheckbox(appearance, {
             x=15, y=y, w=284, h=DS.size.controlMd, label=text,
-            onClick=function()
-                db[key] = not db[key]
-                chip:SetChecked(db[key])
-                if apply then apply(db[key]) end
+            variant="chip",value=db[key],onChange=function(value)
+                db[key]=value
+                if apply then apply(value) end
             end,
         })
-        chip:SetChecked(db[key])
         if apply then apply(db[key]) end
     end
     toggle(75, R.L("MINIMAP_BUTTON"), "showMinimap", true, function(show)
@@ -4249,28 +4206,9 @@ local function buildSettings()
     local function slider(y, title, key, low, high, default, apply)
         local titleLabel=label(appearance,15,y,190,20,title)
         if key=="scale" then scaleTitle=titleLabel end
-        local caption=label(appearance,259,y,40,20,"","control","accentBright","RIGHT")
-        local control = CreateFrame("Slider", nil, appearance)
-        control:SetPoint("TOPLEFT", 15, -y-24)
-        control:SetSize(284, 18)
-        control:SetOrientation("HORIZONTAL")
-        control:SetMinMaxValues(low, high)
-        control:SetValueStep(1)
-        control:SetObeyStepOnDrag(true)
-        local track = control:CreateTexture(nil, "BACKGROUND")
-        track:SetPoint("CENTER")
-        track:SetSize(284, 2)
-        DS.setFill(track, "borderControlHover")
-        local fill = control:CreateTexture(nil,"BORDER")
-        fill:SetPoint("LEFT",track,"LEFT")
-        fill:SetHeight(2)
-        DS.setFill(fill,"accent")
-        local thumb = control:CreateTexture(nil, "ARTWORK")
-        thumb:SetSize(8, 12)
-        DS.setFill(thumb, "accent")
-        control:SetThumbTexture(thumb)
+        local control
         local reset=DS.createButton(appearance,{
-            x=235,y=y,w=20,h=20,variant="ghost",icon="refresh",iconSize=11,iconOnly=true,
+            x=279,y=y,w=20,h=20,variant="ghost",icon="refresh",iconSize=11,iconOnly=true,
             onEnter=function(b)
                 tip:Begin(b,{minWidth=128})
                 tip:AddTitle(R.L("RESTORE_DEFAULT_VALUE"):format(R.L("RESTORE_DEFAULT"), default))
@@ -4279,26 +4217,24 @@ local function buildSettings()
             onLeave=function(b) tip:HideFor(b) end,
             onClick=function(b) tip:HideFor(b); control:SetValue(default) end,
         })
-        local function update(_, value)
+        local function update(value)
             db[key] = math.floor(value+0.5)
-            caption:SetText(db[key].."%")
             reset:SetShown(db[key]~=default)
-            fill:SetWidth(4+276*(db[key]-low)/(high-low))
             apply(db[key]/100)
         end
-        local value = math.min(high, math.max(low, tonumber(db[key]) or default))
-        control:SetValue(value)
-        update(control, value)
-        control:SetScript("OnValueChanged", update)
-        return control
+        -- SoaringUI owns the numeric readout. Reserve its suffix in the same row.
+        control=DS.createSlider(appearance,{
+            x=15,y=y+24,w=270,h=18,min=low,max=high,step=1,
+            value=tonumber(db[key]) or default,onChange=update,
+        })
+        label(appearance,285,y+24,14,18,"%","control","accentBright")
+        update(control:GetValue())
+        return control.slider
     end
     slider(242, R.L("WINDOW_SCALE"), "scale", 75, 125, 100, function()
         R.layoutPanel(true)
     end)
-    local transparency = slider(302, R.L("BACKGROUND_OPACITY"), "transparency", 0, 80, 2, function(value)
-        local r, g, b = DS.rgba("bgFrame")
-        body.bg:SetColorTexture(r, g, b, 1-value)
-    end)
+    local transparency = slider(302, R.L("BACKGROUND_OPACITY"), "transparency", 0, 80, 2, applyTransparency)
 
     -- Fade only the shade texture so the drawer stays readable and blocks clicks.
     local previewing = false
@@ -4310,13 +4246,13 @@ local function buildSettings()
     local function release(_, button)
         if previewing and button == "LeftButton" then endPreview(DS.motion.menu) end
     end
-    transparency:SetScript("OnMouseDown", function(self, button)
+    transparency:HookScript("OnMouseDown", function(self, button)
         if button ~= "LeftButton" then return end
         previewing = true
         self:RegisterEvent("GLOBAL_MOUSE_UP")
         DS.fade(settingsShade.bg, 0, DS.motion.control)
     end)
-    transparency:SetScript("OnMouseUp", release)
+    transparency:HookScript("OnMouseUp", release)
     transparency:SetScript("OnEvent", function(self, _, button) release(self, button) end)
     appearance:HookScript("OnHide", function() endPreview() end)
 
@@ -4340,7 +4276,7 @@ local function buildSettings()
     info(228,R.L("OPEN_SOURCE"),"github.com/SoaringLabs/RallyCall")
     info(259,R.L("FEEDBACK"),R.L("GITHUB_ISSUES_FEEDBACK"))
     if R.updateVersion then
-        DS.createButton(about,{x=15,y=306,w=110,h=28,variant="secondary",
+        DS.createButton(about,{x=15,y=306,w=110,h=DS.size.controlMd,variant="secondary",
             label=R.L("UPDATE_NOTICE"),onClick=R.showUpdateNotice})
     end
     drawer:HookScript("OnShow",function() selectPage(1) end)
@@ -4376,20 +4312,32 @@ frame:SetScript("OnEvent", function(_,event)
     end
     if not frame:IsShown() then return end
     if R.updateNotice and R.updateNotice:IsShown() then return end
-    if blockMenu and blockMenu:IsOpen() and not blockMenu:IsMouseOver() then blockMenu:Close() end
     if blockedModal and blockedModal:IsOpen()
         and not blockedModal.dialog:IsMouseOver()
         and not blockedEntry:IsMouseOver() then
         closeBlockedLeaders()
-    end
-    if classMenu and classMenu:IsOpen() and not classMenu:IsMouseOver() and not classTrigger:IsMouseOver() then
-        classMenu:SetOpen(false)
     end
     if menu:IsOpen() and not menu:IsMouseOver() and not selector:IsMouseOver()
         and not (details:IsShown() and details:IsMouseOver()) then closeMenu(true) end
     if introEditor and introEditor:IsShown() then return end
     if drawer:IsShown() and not drawer:IsMouseOver() and not settingsButton:IsMouseOver() then animateSettings(false) end
 end)
+
+-- Consume Escape while an overlay is fading out, too.
+function R.dismissPanelOverlay()
+    if R.updateNotice and R.updateNotice:IsShown() then
+        R.updateNotice:Close()
+    elseif introEditor and introEditor:IsShown() then
+        introEditor:Close()
+    elseif blockedModal and blockedModal.shade:IsShown() then
+        closeBlockedLeaders()
+    elseif drawer:IsShown() then
+        animateSettings(false)
+    else
+        return R.dismissRecruit()
+    end
+    return true
+end
 
 function R.dismiss()
     R.cancelResend()
@@ -4404,8 +4352,7 @@ function R.dismiss()
     tip:Hide()
 end
 
-local r,g,b=DS.rgba("bgFrame")
-body.bg:SetColorTexture(r,g,b,1-R.db.transparency/100)
+applyTransparency(R.db.transparency/100)
 end
 
 function R.initPanel()

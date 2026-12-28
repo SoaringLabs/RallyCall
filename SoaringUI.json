@@ -1,0 +1,10 @@
+{
+  "version": "0.2.0",
+  "components": [
+    "Button", "Checkbox", "ClassIcon", "ContextMenu", "Dialog",
+    "Icon", "Input", "Logo", "MinimapButton", "Popover", "RoleCounts",
+    "RoleIcon", "ScrollArea", "SelectTrigger", "Slider", "SlidingSegments",
+    "Surface", "Text", "TextArea", "Tooltip"
+  ],
+  "icons": ["gearSix", "plus", "refresh", "user", "usersThree", "xRegular"]
+}

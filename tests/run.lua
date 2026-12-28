@@ -3,7 +3,8 @@ local root=(arg[1] or ".").."/"
 local R={}
 local function loadPart(name) assert(loadfile(root..name..".lua"))("RallyCall",R) end
 function GetLocale() return "zhCN" end
-loadPart("DesignSystem")
+loadPart("SoaringUI")
+assert(R.SoaringUI and R.SoaringUI.version=="0.2.0" and R.DS == R.SoaringUI, "RallyCall must use the embedded SoaringUI runtime")
 loadPart("Model")
 local function row(key,n,max,age)
     return {key=key,n=n,activity={max=max},created=-age,comment="任务"}
@@ -101,8 +102,15 @@ for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStr
     SetOrientation SetMinMaxValues SetValueStep SetObeyStepOnDrag SetThumbTexture SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
     SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag RegisterForClicks
     SetMultiLine SetMaxBytes SetFocus SetAutoFocus SetMaxLetters ClearFocus SetNormalTexture SetHighlightTexture SetScrollChild
-    RegisterEvent UnregisterEvent AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
+    AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
     methods[word]=function() end
+end
+function methods:RegisterEvent(event)
+    self.events=self.events or {}
+    self.events[event]=true
+end
+function methods:UnregisterEvent(event)
+    if self.events then self.events[event]=nil end
 end
 function methods:SetMovable(value) self.movable=value end
 function methods:SetClampedToScreen(value) self.clamped=value end
@@ -231,7 +239,7 @@ C_LFGList={
 -- Load UI modules in the same order as the game, including the shared design system.
 for line in io.lines(root.."RallyCall.toc") do
     local name=line:match("^([%w_/]+)%.lua%s*$")
-    if name and name~="Model" and name~="DesignSystem" then loadPart(name) end
+    if name and name~="Model" and name~="SoaringUI" then loadPart(name) end
 end
 local function hasText(fragment)
     for _,widget in ipairs(frames) do
@@ -354,7 +362,7 @@ local function checkUpdateNotice(notice,addon)
     end
     local gear=art[R.DS.media.gearSix]
     assert((not gear)==(not data.hint))
-    if gear then assertMarker(gear,label(data.hint),7) end
+    if gear then assertMarker(gear.parent,label(data.hint),7) end
     assert(#pips==#(data.changes or {}))
     if data.section and #pips>0 then label(data.section) end
     for i,pip in ipairs(pips) do
@@ -375,6 +383,14 @@ local function checkUpdateNotice(notice,addon)
 end
 local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
+-- SoaringUI menus register their own listeners only while open.
+local function mouseDown()
+    for _,frame in ipairs(frames) do
+        if frame.events and frame.events.GLOBAL_MOUSE_DOWN then
+            frame:OnEvent("GLOBAL_MOUSE_DOWN")
+        end
+    end
+end
 local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
 if arg[2]=="preview" or arg[2]=="release" then
     RallyCallDB={devLocale="enUS",apiPreview="enUS"}
@@ -458,7 +474,7 @@ if arg[2]=="preview" then
     assert(hasText("Find Groups") and hasText("Dungeons") and not hasText("地下城"))
     -- Exercise the English controls with their real frame widths.
     for _,widget in ipairs(frames) do
-        if widget._kind=="gearSix" then widget.parent:OnClick(); break end
+        if widget._kind=="gearSix" and widget.parent.kind=="Button" then widget.parent:OnClick(); break end
     end
     for _,widget in ipairs(frames) do
         if widget.caption and widget.caption.text=="Blocked" then widget:OnClick(); break end
@@ -755,7 +771,7 @@ assert(menu:GetAlpha()==closing)
 animate(0.2)
 checkSelector("up")
 assert(menu:GetAlpha()==1 and menu.point[5]==startY-4)
-R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+mouseDown()
 animate(0.07)
 checkProgress()
 assert(menu:GetAlpha()>0 and menu:GetAlpha()<1)
@@ -1327,7 +1343,7 @@ do
                 methods.GetUnboundedStringWidth = function() return 0 end
                 methods.GetStringWidth = function() return 0 end
                 local fresh = {}
-                for _,mod in ipairs({"Locales/enUS","Locales/zhCN","Locale","DesignSystem","Model","Client","Reals","Panel"}) do
+                for _,mod in ipairs({"Locales/enUS","Locales/zhCN","Locale","SoaringUI","Model","Client","Reals","Panel"}) do
                     assert(loadfile(root..mod..".lua"))("RallyCall", fresh)
                 end
                 fresh.db = {scale=100, transparency=2, blockedLeaders={}}
@@ -1776,11 +1792,11 @@ do
     assert(popup.point[4]+popup.w<=920 and -popup.point[5]+popup.h<=590)
     assert(popup.manageItem.meta.text=="" and popup.manageItem._variant=="menuItem")
     popup.over=true
-    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    mouseDown()
     assert(popup:IsShown())
     popup.over=false
     local openY=popup.point[5]
-    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    mouseDown()
     animate(.07)
     assert(not popup:IsOpen() and popup:IsShown() and popup:GetAlpha()>0 and popup:GetAlpha()<1)
     assert(popup.point[5]~=openY and not confirm.mouseEnabled and not popup.OnKeyDown)
@@ -1835,7 +1851,7 @@ do
         local function checkClosing()
             assert(not modal:IsOpen() and shade:IsShown() and modal.blocker:IsShown() and not shade.OnKeyDown)
             animate(.06)
-            assert(shade:GetAlpha()>0 and shade:GetAlpha()<1 and dialog.point[5]<0)
+            assert(shade:GetAlpha()>0 and shade:GetAlpha()<1 and dialog.point[5]>0 and dialog:GetScale()<1)
         end
         modal.closeBtn:OnClick()
         checkClosing()
@@ -1846,9 +1862,10 @@ do
         assert(shade:GetAlpha()==1 and dialog.point[5]==0 and not shade.OnUpdate)
         for _,dismiss in ipairs({
             function() shade:OnKeyDown("ESCAPE") end,
+            function() findWidget(function(w) return w.name=="RallyCallPanelEscape" end):Hide() end,
             function() search:OnEscapePressed() end,
             function() shade:OnMouseDown() end,
-            function() R.panel:OnEvent("GLOBAL_MOUSE_DOWN") end,
+            function() mouseDown() end,
             function() footer:OnClick() end,
         }) do
             dismiss()
@@ -2730,7 +2747,7 @@ do
     local function button(label)
         return find(function(w) return w.text==label and w.parent.kind=="Button" end).parent
     end
-    local gear=find(function(w) return w._kind=="gearSix" end).parent
+    local gear=find(function(w) return w._kind=="gearSix" and w.parent.kind=="Button" end).parent
     local close=find(function(w) return w._kind=="xRegular" end).parent
     assert(gear.icon.mask.texture==R.DS.media.gearSix and gear.icon:GetWidth()==14)
     assert(close.icon.mask.texture==R.DS.media.xRegular and close.icon:GetWidth()==14)
@@ -2799,6 +2816,15 @@ do
         assert(R.panel:GetAlpha()==partial)
         animate(.2)
         assert(R.panel:IsShown() and R.panel:GetAlpha()==1 and escape:IsShown())
+        gear:OnClick()
+        animate(.2)
+        assert(drawer:IsShown())
+        escape:Hide()
+        animate(.06)
+        assert(drawer:IsShown() and drawer.parent:GetAlpha()<1 and R.panel:GetAlpha()==1)
+        escape:Hide() -- Repeated Escape during the fade must not close the panel.
+        animate(.2)
+        assert(not drawer:IsShown() and R.panel:IsShown() and escape:IsShown())
         escape:Hide()
         animate(.06)
         assert(R.panel:IsShown() and R.panel:GetAlpha()<1)
@@ -2826,13 +2852,13 @@ do
         tab:OnClick()
         local visible=button("在列表中显示自荐按钮")
         local manual=button("回车发送")
-        assert(tab._state=="active" and visible.parent:IsShown() and visible._checked and manual.parent.selected==1)
+        assert(tab._state=="active" and visible.parent:IsShown() and visible:GetValue() and manual.parent.selected==1)
         local preview=find(function(w) return w.text=="尚未填写自我介绍" and w.valign=="TOP" end)
         assert(preview.align=="LEFT" and preview.wrap and preview.h>=80)
         local count=find(function(w) return w.parent==preview.parent.parent and w.text=="0/80" end)
         assert(count.align=="RIGHT" and count.point[2]+count.w==count.parent.w-10)
         visible:OnClick()
-        assert(not visible._checked and not R.db.showIntro)
+        assert(not visible:GetValue() and not R.db.showIntro)
         visible:OnClick()
         button("直接发送"):OnClick()
         assert(R.db.showIntro and R.db.directIntro and manual.parent.selected==2)
@@ -2844,7 +2870,7 @@ do
         local guide=find(function(w) return w.text and w.text:find("设置 → 自荐",1,true) end)
         assert(not guide:IsShown())
         edit:SetText("已编辑")
-        R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+        mouseDown()
         find(function(w) return w.parent==dialog and w.caption and w.caption.text=="保存" end):OnClick()
         animate(.2)
         assert(drawer:IsShown() and not dialog.parent:IsShown() and R.introduction()=="已编辑")
@@ -2856,6 +2882,11 @@ do
         edit:OnEscapePressed()
         animate(.2)
         assert(R.introduction()=="已编辑" and not dialog.parent:IsShown())
+        button("编辑介绍"):OnClick()
+        animate(.2)
+        findWidget(function(w) return w.name=="RallyCallPanelEscape" end):Hide()
+        animate(.2)
+        assert(not dialog.parent:IsShown() and drawer:IsShown() and R.panel:IsShown())
     end
     button("界面外观"):OnClick()
     assert(appearance:IsShown())
@@ -2912,7 +2943,7 @@ do
         local dialog,view,header=checkUpdateNotice(notice)
         header:OnDragStart()
         local initialHeight=dialog.h
-        R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+        mouseDown()
         notice:OnMouseDown()
         animate(.2)
         assert(not dialog.moving and not notice:IsShown() and drawer:IsShown() and details:IsShown())
@@ -2930,18 +2961,23 @@ do
     end
     local sliders={}
     for _,w in ipairs(frames) do
-        if w.kind=="Slider" and w.parent==appearance then sliders[#sliders+1]=w end
+        if w.kind=="Slider" and w.parent.parent==appearance then sliders[#sliders+1]=w end
     end
-    local scaleLabel=find(function(w) return w.parent==appearance and w.text=="100%" end)
-    local alphaLabel=find(function(w) return w.parent==appearance and w.text=="2%" end)
+    assert(#sliders==2)
+    local scaleLabel=find(function(w) return w.parent==sliders[1].parent and w.text=="100" end)
+    local alphaLabel=find(function(w) return w.parent==sliders[2].parent and w.text=="2" end)
     for i,label in ipairs({scaleLabel,alphaLabel}) do
-        assert(sliders[i].point[3]==-(266+(i-1)*60) and sliders[i].h==18 and sliders[i].w==284)
-        assert(label.align=="RIGHT" and label.point[2]+label.w==sliders[i].point[2]+sliders[i].w)
+        local control=sliders[i].parent
+        assert(control.slider==sliders[i] and control.knob and control.fill)
+        assert(control.point[3]==-(266+(i-1)*60) and control.h==18 and control.w==270)
+        local suffix=find(function(w) return w.parent==appearance and w.text=="%" and w.point[3]==control.point[3] end)
+        assert(label.align=="RIGHT" and label.point[2]+label.w==control.w)
+        assert(control.point[2]+control.w==suffix.point[2] and suffix.point[2]+suffix.w==299)
     end
     UIParent:SetSize(1187.2,667.8)
     sliders[1]:SetValue(125)
     assert(R.db.scale==125 and R.panel:GetScale()*604<=667.8 and R.panel:GetScale()>=1.10)
-    assert(scaleLabel.text=="125%" and hasText("窗口缩放（实际 110%）"))
+    assert(scaleLabel.text=="125" and hasText("窗口缩放（实际 110%）"))
     local savedX,savedY=R.db.x,R.db.y
     for _,wh in ipairs({{1365,768},{1024,768},{940,604},{700,400},{640,480},{1920,1080}}) do
         UIParent:SetSize(wh[1],wh[2])
@@ -2980,7 +3016,7 @@ do
     gear:OnClick()
     animate(.2)
     assert(drawer:IsShown() and shade.bg:GetAlpha()==1)
-    assert(scaleLabel.text=="110%" and alphaLabel.text=="40%")
+    assert(scaleLabel.text=="110" and alphaLabel.text=="40")
     assert(R.panel.scale==1.1 and R.db.transparency==40)
     do
         local resets={}
@@ -3006,10 +3042,10 @@ do
     animate(.2)
     assert(shade:GetAlpha()==1 and drawer:IsShown() and not shade.OnUpdate)
     drawer.over=true
-    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    mouseDown()
     assert(drawer:IsShown())
     drawer.over=false
-    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    mouseDown()
     assert(drawer:IsShown() and shade:IsShown())
     animate(.2)
     assert(not drawer:IsShown() and not shade:IsShown() and not shade.OnUpdate)
@@ -3095,6 +3131,7 @@ do
         selector:OnClick()
         animate(.2)
         assert(west.folded and not east.folded and east.checkedLabel:IsShown())
+        assert(west.arrow._direction=="down" and east.arrow._direction=="up")
         assert(button("地图11"):IsShown() and button("地图11").accentBar:IsShown())
         button("战场"):OnClick()
         assert(not west:IsShown() and not east:IsShown())
@@ -3165,10 +3202,10 @@ do
     local b=button("邀请").parent
     assert(summary.text=="共 1 位玩家")
     assert(b.row and b.row.class=="DRUID" and b.number.text=="59")
-    assert(b.icons[1]:IsShown() and b.icons[2]:IsShown() and not b.icons[3]:IsShown())
+    assert(b.icons.TANK:IsShown() and b.icons.HEALER:IsShown() and not b.icons.DAMAGER:IsShown())
     assert(b.parent.parent.h==468 and b.parent.parent.point[3]==-101)
     assert(b.number.fontSize==14 and b.note.fontSize==12)
-    for _,icon in ipairs(b.icons) do assert(icon:GetWidth()==21 and icon:GetHeight()==21) end
+    for _,icon in pairs(b.icons) do assert(icon:GetWidth()==21 and icon:GetHeight()==21) end
     assert(b.h==36 and b.action.w==54 and b.invite.w==70 and b.note.point[2]==398)
     local tank=find(function(w) return w.count and w.caption and w.caption.text=="坦克" end)
     local dps=find(function(w) return w.count and w.caption and w.caption.text=="输出" end)
@@ -3204,7 +3241,7 @@ do
     end
     assert(texture(tank).atlas==R.DS.media.roleAtlas.TANK)
     assert(texture(dps).atlas==R.DS.media.roleAtlas.DAMAGER)
-    assert(b.icons[1].atlas==texture(tank).atlas and b.icons[2].atlas==R.DS.media.roleAtlas.HEALER)
+    assert(b.icons.TANK.atlas==texture(tank).atlas and b.icons.HEALER.atlas==R.DS.media.roleAtlas.HEALER)
     assert(b.portrait.texture:find("UI-CHARACTERCREATE-CLASSES",1,true))
     assert(texture(druid).texture==b.portrait.texture and texture(druid).coords[1]==.75)
     assert(texture(mage).texture:find("ClassIcon_MAGE",1,true))
@@ -3241,11 +3278,15 @@ do
     pick:OnClick()
     button("清空职业"):OnClick()
     assert(grid:IsOpen() and pick.caption.text=="全部职业" and tank._state=="active")
+    pick.over=true
+    mouseDown()
+    assert(grid:IsOpen(), "clicking the trigger must not dismiss before OnClick")
+    pick.over=false
     grid.over=true
-    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    mouseDown()
     assert(grid:IsOpen())
     grid.over=false
-    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    mouseDown()
     assert(not grid:IsOpen())
     assert(b:IsShown() and #requests==before)
     local function press(action)
@@ -3324,10 +3365,11 @@ do
     assert(pinned.roles.TANK==1 and pinned.roles.HEALER==1 and pinned.roles.DAMAGER==0)
     live={tank=false,healer=false,dps=true}
     fire("LFG_LIST_ROLE_UPDATE")
-    assert(b.icons[1].atlas==R.DS.media.roleAtlas.DAMAGER and not b.icons[2]:IsShown())
+    assert(b.icons.DAMAGER:IsShown() and b.icons.DAMAGER.point[2]==320)
+    assert(b.icons.DAMAGER.atlas==R.DS.media.roleAtlas.DAMAGER and not b.icons.HEALER:IsShown() and not b.icons.TANK:IsShown())
     live={tank=false,healer=false,dps=false}
     fire("LFG_LIST_ROLE_UPDATE")
-    assert(not b.icons[1]:IsShown() and #requests==before)
+    assert(not b.icons.DAMAGER:IsShown() and #requests==before)
     active=nil
     C_LFGListRoles=nil
     UnitGroupRolesAssigned=oldAssigned
@@ -3467,8 +3509,8 @@ do
     local shade=dialog.parent
     assert(not hasText("创建队伍    单人") and shade:GetAlpha()==0)
     animate(.06)
-    assert(shade:GetAlpha()>0 and shade:GetAlpha()<1 and dialog.point[5]<0)
-    animate(.1)
+    assert(shade:GetAlpha()>0 and shade:GetAlpha()<1 and dialog.point[5]>0 and dialog:GetScale()<1)
+    animate(R.DS.motion.dialog)
     assert(shade:GetAlpha()==1 and dialog.point[5]==0)
     assert(R.panel:GetFrameStrata()=="HIGH")
     assert(shade:GetFrameStrata()=="HIGH" and shade:GetFrameLevel()>action:GetFrameLevel())
@@ -3514,8 +3556,12 @@ do
     assert(shade:GetAlpha()==partial)
     animate(.2)
     assert(shade:IsShown() and shade:GetAlpha()==1)
-    click("关闭")
-    animate(.2)
+    do
+        local escape=findWidget(function(w) return w.name=="RallyCallPanelEscape" end)
+        escape:Hide()
+        animate(.2)
+        assert(escape:IsShown() and R.panel:IsShown() and R.panel:GetAlpha()==1)
+    end
     assert(not shade:IsShown() and not shade.OnUpdate)
     assert(comment:GetFrameStrata()=="HIGH")
     assert(comment.parent==native and box.Instructions.text=="native")
@@ -3817,7 +3863,7 @@ do
             assert(showsLabel(menu, "尚未解锁团队副本") and showsLabel(menu, "当前等级：59 / 60"), tab)
             assert(menu.footer.summary.text == "地下城 1 项" and menu.footer.applyBtn._enabled)
             findCatBtn("地下城"):OnClick()
-            assert(not showsLabel(menu, "尚未解锁团队副本") and findMenuRow("黑石深渊").checkMark:IsShown())
+            assert(not showsLabel(menu, "尚未解锁团队副本") and findMenuRow("黑石深渊").checkBox:GetValue())
             UnitLevel = oldLevel
             findCatBtn("团队副本"):OnClick()
             assert(showsLabel(menu, "暂无可用的团队副本"))
@@ -3882,7 +3928,7 @@ do
     selector:OnClick(); animate(.2)
     findMenuRow("黑石塔上层"):OnClick()
     menu.over, selector.over = false, false
-    R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+    mouseDown()
     animate(.2)
     assert(not menu:IsOpen() and not R.selected and #searches == beforeSearches)
 
@@ -4110,7 +4156,8 @@ do
     assert(R.rows == sharedRows and #searches == beforeTab)
     button("查找玩家"):OnClick()
     selector:OnClick(); animate(.2)
-    assert(menu.footer:IsShown() and findMenuRow("黑石塔上层").checkMark:IsShown())
+    assert(menu.footer:IsShown() and findMenuRow("黑石塔上层").checkBox:GetValue())
+    assert(findMenuRow("黑石塔上层").checkBox.mouseEnabled==false)
     findMenuRow("通灵学院"):OnClick()
     assert(#searches == beforeTab and #R.activeSelection() == 2)
     menu.footer.applyBtn:OnClick(); animate(.2)

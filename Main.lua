@@ -52,12 +52,7 @@ end
 local escape = CreateFrame("Frame", "RallyCallPanelEscape", frame)
 escape:Hide()
 table.insert(UISpecialFrames, "RallyCallPanelEscape")
-local closing = CreateFrame("Frame", nil, frame)
-closing:SetAllPoints(frame)
-closing:SetFrameLevel(frame:GetFrameLevel()+100)
-closing:EnableMouse(true)
-closing:EnableMouseWheel(true)
-closing:Hide()
+local closing = R.createCloseBlocker(frame,frame:GetFrameLevel()+100)
 
 function R.closePanel()
     if not frame:IsShown() or closing:IsShown() then return end
@@ -68,9 +63,8 @@ function R.closePanel()
 end
 escape:SetScript("OnHide",function(self)
     if self:IsShown() or not frame:IsShown() or closing:IsShown() then return end
-    if R.updateNotice and R.updateNotice:IsShown() then
-        R.updateNotice:Close()
-        self:Show()
+    if R.dismissPanelOverlay() then
+        self:Show() -- Re-arm the panel for the next Escape.
     else
         R.closePanel()
     end
