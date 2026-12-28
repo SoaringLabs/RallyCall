@@ -390,6 +390,24 @@ SLASH_RALLYCALLLAB2="/rclab"
 SlashCmdList.RALLYCALLLAB=function(msg)
     msg=(msg or ""):match("^%s*(.-)%s*$")
     if msg=="" and panel:IsShown() then panel:Hide(); return end
+    if msg=="real" or msg:match("^real%s") then
+        L.real(msg:sub(5):match("^%s*(.-)%s*$"),save)
+        return
+    end
+    if msg=="cap" or msg:match("^cap%s") then
+        L.cap(msg:sub(4):match("^%s*(.-)%s*$"),save)
+        return
+    end
+    if msg=="leader" then
+        local lines=L.leaders()
+        if lines then save(lines) end
+        return
+    end
+    if msg=="keyword" or msg:match("^keyword%s") then
+        local lines=L.keyword(msg:sub(8):match("^%s*(.-)%s*$"))
+        if lines then save(lines) end
+        return
+    end
     if msg=="check" then
         local lines=L.scan()
         save(lines)

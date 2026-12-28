@@ -285,7 +285,150 @@ assert(unloadedSnap:find("RallyCall=未加载",1,true) and unloadedSnap:find("rc
 assert(unloadedSnap:find("profiler=目标未加载",1,true) and unloadedSnap:find("legacy=目标未加载",1,true))
 cmd("perf status")
 
+-- Compare different ID sets of equal size. Only aggregate diagnostics are saved.
+local comments={"|Kt1234|k","|Ku4321|k","任务测试","","secret"}
+C_LFGList={
+    GetSearchResults=function() return 5,{1,2,3,4,5} end,
+    GetFilteredSearchResults=function() return 5,{2,3,4,5,6} end,
+    GetSearchResultInfo=function(id) return {comment=comments[id]} end
+}
+C_Intl={FindStringMatches=function(s,w,strength)
+    assert(strength==0)
+    return {string.find(s,w,1,true)}
+end}
+cmd("keyword 任务")
+local report=RallyCallLabDB.report
+assert(report:find("omitted=1 extra=1",1,true))
+assert(report:find("tokens=2 other=1 empty=1 skipped=1",1,true))
+assert(report:find("positive=+ negative=- tokenHits=0 unresolved=0",1,true))
+assert(report:find("sample Intl: - - +",1,true))
+assert(not report:find("任务",1,true) and not report:find("|K",1,true))
+C_Intl=nil
+cmd("keyword")
+assert(RallyCallLabDB.report:find("positive=NA negative=NA tokenHits=0 unresolved=2",1,true))
+RallyCallLabKeywords:Hide()
+assert(RallyCallLabKeywords.rows[2].text=="")
+local leaders={"大橘-一区","小熊","小熊-二区","secret","|Kt123|k"}
+function GetNormalizedRealmName() return "一区" end
+C_LFGList.GetSearchResultInfo=function(i)
+    return {numMembers=3,partyGUID="Party-"..i,leaderName=leaders[i],isDelisted=false,
+        leaderGUID=i==1 and "Player-12-ABC" or "secret"}
+end
+C_LFGList.GetSearchResultLeaderInfo=function(i)
+    if i==2 then error("unavailable") end
+    return {guid=i==3 and "Player-34-FFF" or "Party-1"}
+end
+cmd("leader")
+local summary=RallyCallLabDB.report
+assert(summary:find("short=1 local=1 other=1 unknown=0 missing=2",1,true))
+assert(summary:find("result=1 detail=1 detailsRead=4",1,true))
+assert(not summary:find("小熊") and not summary:find("ABC") and not summary:find("Party%-"))
+leaders[2],leaders[4]="新队长","小熊"
+cmd("leader")
+assert(RallyCallLabDB.report:find("tracked=4 same=2 changed=1 newParty=1",1,true))
+C_LFGList.GetSearchResultLeaderInfo=nil
+C_LFGList.GetSearchResultInfo=function(i)
+    return {numMembers=i==1 and 1 or 2,partyGUID="Party-"..i,leaderName=leaders[i],
+        isDelisted=i==3 or (i==4 and "secret")}
+end
+cmd("leader")
+assert(RallyCallLabDB.report:find("teams=2 solo=1 skipped=2",1,true))
+assert(RallyCallLabDB.report:find("detailsRead=0",1,true))
+local last=RallyCallLabDB.report
+C_LFGList.GetSearchResults=function() return 0,{} end
+cmd("leader")
+assert(RallyCallLabDB.report==last)
 assert(gcCalls==0,"must never call collectgarbage")
 assert(cvarWrites==0,"must never call SetCVar")
 assert(#RallyCallLabDB.history==20)
-print("PASS: standalone, tabs, 240 cases, live scan, secrets, interruption, missing font, export, perf diagnostics")
+print("PASS: standalone, tabs, 240 cases, live scan, secrets, interruption, missing font, export, perf diagnostics, keyword and leader probes")
+
+-- The probe should measure a possible cap without imposing one.
+local ids,filtered,shown={},{},{}
+for i=1,101 do
+    ids[i]=i
+    if i<101 then filtered[i]=i end
+    if i<100 then shown[i]=i end
+end
+LFGBrowseFrame={IsVisible=function() return true end,CategoryDropdown={GetValue=function() return 2 end},
+    ActivityDropdown={selectedValues={}},results=shown,totalResults=99}
+function LFGUtil_GetFilteredActivities() return {812,797} end
+function InCombatLockdown() return false end
+function C_LFGList.GetSearchResults() return 101,ids end
+function C_LFGList.GetFilteredSearchResults() return 100,filtered end
+function C_LFGList.GetSearchResultInfo(id)
+    return {numMembers=id<=50 and 1 or 4,isDelisted=id==99,partyGUID="private"..id,activityIDs={797}}
+end
+cmd("cap")
+local report=RallyCallLabDB.report
+assert(report:find("raw 101/101 solo=50 team=51 off=0/1",1,true))
+assert(report:find("filtered 100/100 solo=50 team=50 off=0/1 unknown=0 diff=1",1,true))
+assert(report:find("panel 99/99 solo=50 team=49 off=0/1 unknown=0 diff=1",1,true))
+assert(not report:find("private"))
+local listener,calls=nil,0
+function M:UnregisterAllEvents() end
+function M:RegisterEvent() listener=self end
+function C_LFGList.Search(cat,a,b,c,d,e,list)
+    assert(cat==2 and a==0 and b==0 and c==nil and d==false and e==nil and list[2]==797)
+    calls=calls+1
+end
+cmd("cap test")
+cmd("cap test")
+assert(calls==1)
+listener.scripts.OnEvent(listener,"LFG_LIST_SEARCH_RESULTS_RECEIVED")
+table.remove(queue)()
+assert(RallyCallLabDB.report:find("comparable=true same=50 added=0 lost=0",1,true))
+local success=RallyCallLabDB.report
+cmd("cap test")
+listener.scripts.OnEvent(listener,"LFG_LIST_SEARCH_FAILED")
+assert(RallyCallLabDB.report==success)
+print("PASS: native snapshot, >50 teams, direct search, overlap, failure and privacy")
+
+cmd("real")
+assert(RallyCallLabDB.report:find("qty=? reset=? ??????/??????",1,true))
+local done={83993,83994,83995,83996,83997,83998,83985,83987,83988,83991,83992}
+local qty=162
+C_CurrencyInfo={GetCurrencyInfo=function(id) assert(id==3469); return {quantity=qty} end}
+C_QuestLog={
+    GetAllCompletedQuestIDs=function() return done end,
+    IsQuestFlaggedCompleted=function(id)
+        if id==83971 then return "secret" end
+        if id==83972 then error("unreadable") end
+        if id==83973 then return true end
+        for _,q in ipairs(done) do if q==id then return true end end
+        return false
+    end,
+}
+function GetNumLootItems() return 2 end
+function GetLootSlotLink(i) return i==1 and "currency:34690" or "|Hcurrency:3469|h[x]|h" end
+function GetLootSourceInfo(i) assert(i==2); return "Creature-0-1-329-1-10997-ABCDEF" end
+cmd("real start")
+local function emit(...) listener.scripts.OnEvent(listener,...) end
+emit("ENCOUNTER_START",475)
+emit("ENCOUNTER_END",475,"private",1,5,1)
+emit("BOSS_KILL",475)
+flush()
+emit("LOOT_READY")
+emit("LOOT_OPENED")
+flush()
+done[#done+1]=83990
+qty=163
+emit("CURRENCY_DISPLAY_UPDATE",3402,55,9)
+emit("CURRENCY_DISPLAY_UPDATE",3469,qty,1)
+emit("LOOT_CLOSED")
+cmd("real stop")
+flush()
+local recorded=RallyCallLabDB.report
+for _,s in ipairs({"111111/111111 01011011/01011011 ??1","ENCOUNTER_END enc=475 success=1",
+    "BOSS_KILL enc=475 +2s","LOOT_OPENED slot=3469 npc=10997 +2s qty=162",
+    "CURRENCY_DISPLAY_UPDATE delta=1 qty=163","01011111/01011111","LOOT_CLOSED"}) do
+    assert(recorded:find(s,1,true),s)
+end
+assert(not recorded:find("private") and not recorded:find("ABCDEF") and not recorded:find("delta=9"))
+done={}
+cmd("real start")
+emit("BOSS_KILL","secret")
+emit("PLAYER_LOGOUT")
+assert(RallyCallLabDB.report:find("000000/??????",1,true))
+assert(RallyCallLabDB.report:find("BOSS_KILL enc=?",1,true))
+print("PASS: real baseline, API disagreement, secrets, pre-loot vs receipt, stop and logout")
