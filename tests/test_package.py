@@ -78,13 +78,35 @@ class PackageTests(unittest.TestCase):
             lua.write("\nlocal override = RallyCallDB.devLocale\n")
         self.build(reject=True)
 
+    def test_selected_runtime(self):
+        with zipfile.ZipFile(self.package) as archive:
+            ui = archive.read("RallyCall/SoaringUI.lua")
+            config = json.loads((self.root / "SoaringUI.json").read_text())
+            self.assertIn(f'SoaringUI {config["version"]} |'.encode(), ui)
+            for name in config["components"]:
+                self.assertIn(f"function DS.create{name}(".encode(), ui)
+            for name in ("Table", "ListView", "Window", "Toast", "Sidebar"):
+                self.assertNotIn(f"function DS.create{name}(".encode(), ui)
+
+    def test_runtime_drift(self):
+        with (self.root / "SoaringUI.lua").open("a") as lua:
+            lua.write("-- local change")
+        self.build(reject=True)
+
+    def test_manifest_drift(self):
+        path = self.root / "SoaringUI.json"
+        config = json.loads(path.read_text())
+        config["components"].append("Table")
+        path.write_text(json.dumps(config))
+        self.build(reject=True)
+
     def test_runtime_only(self):
         with zipfile.ZipFile(self.package) as archive:
             self.assertTrue(all(n.startswith("RallyCall/") and (n.count("/") == 1 or n.startswith("RallyCall/Locales/"))
                                 for n in archive.namelist()))
             self.assertEqual({n for n in archive.namelist() if n.endswith(".lua")},
                              {"RallyCall/" + n + ".lua" for n in
-                              ("Locale", "Locales/enUS", "Locales/zhCN", "DesignSystem", "Model", "Client", "Reals", "Panel", "Recruit", "Main")})
+                              ("Locale", "Locales/enUS", "Locales/zhCN", "SoaringUI", "Model", "Client", "Reals", "Panel", "Recruit", "Main")})
 
     def test_localization(self):
         with zipfile.ZipFile(self.package) as archive:

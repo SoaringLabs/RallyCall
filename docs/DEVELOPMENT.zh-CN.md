@@ -2,6 +2,14 @@
 
 [English](DEVELOPMENT.md) · [返回集结号](../README.zh-CN.md)
 
+## 按需构建 SoaringUI
+
+首次运行测试前，先将 [SoaringUI](https://github.com/SoaringLabs/SoaringUI) 切换到 `SoaringUI.lock` 中的 revision，再运行 `python3 scripts/soaring_ui.py /path/to/SoaringUI`。打包时若缺少运行库，也可自动从同级 SoaringUI 目录或环境变量 `SOARINGUI_ROOT` 指向的目录构建。
+
+`SoaringUI.json` 声明组件和纹理。生成的 `SoaringUI.lua` 放在 TOC 同级供本地测试，不纳入 Git。正式包和开发包都包含它，复用根目录的纹理和许可证，玩家无需额外安装。
+
+升级时审阅源码和组件清单，执行 `python3 scripts/soaring_ui.py /path/to/SoaringUI --pin`，核对后一起提交清单和 RallyCall 锁文件。锁文件校验配置与安装文件。升级后重新验证两种构建。
+
 使用 Lua 5.1 运行 `lua5.1 tests/run.lua` 验证功能，运行 `lua5.1 tests/run.lua . perf` 检查控件复用、成员读取、战斗及休眠行为。后者使用模拟时钟和客户端接口，实际耗时与内存需在游戏中测量。
 
 运行 `python3 tests/test_package.py` 检查打包隔离。两种构建都不包含[独立测试探针 RallyCallLab](../tools/RallyCallLab/README.md)。

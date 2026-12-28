@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "revision": "21bab855c841ed5a3cd3be9f80c7eb1e33557347",
+  "config": "22394e74513f23dd5136e556569e520119742ecb1ae139c6982b0a81e1eb7aea",
+  "files": {
+    "SoaringUI.lua": "ebae0d98179bb1a3dc370d0688d18894b2b88642d096673b9f32d0686235ebc6",
+    "LICENSE": "09135956a806051ec7f3522f131d032f47f91cb20f8fa5fec788f6455d014151",
+    "Phosphor-LICENSE.txt": "b5b1f1da112d18ea2147decfd48ddc1bf2b5aeb6c265381579340e95b15a2bb2",
+    "GearSix.tga": "3b0948538dfb751a9715e1286fe11802f6fd868917018dc25be9349d5fcef3c0",
+    "PlusRegular.tga": "151a6370d4ecf8361e6cca6523542ecc0a8da31fe52d59f037616782cd527acd",
+    "Refresh.tga": "c8f3f9104054ea99041f8ede608f242e6d52ae4933c131400277bd2f85b00324",
+    "User.tga": "c475a70f5c3835effcf69d7f1f15f28a3381179196b20d1b1b72e2edb5656e79",
+    "UsersThree.tga": "ea7e5c0134d8356356e0c5ca07945e7158adeed3e131d3dbbb6c2728763d82ab",
+    "XRegular.tga": "2633fa3d679e0ea5cdd7de2ad52e93fade42e071b497f05edb94b35bfcac9690"
+  }
+}

@@ -5,7 +5,7 @@ setfenv(file,env)
 file()
 local db=env.ForeverLFGProbeDB
 local R={}
-assert(loadfile("DesignSystem.lua"))("RallyCall",R)
+assert(loadfile("SoaringUI.lua"))("RallyCall",R)
 assert(loadfile("Model.lua"))("RallyCall",R)
 local cases,count=0,0
 for _,log in ipairs({db.log,db.round2,db.round3}) do

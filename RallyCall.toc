@@ -11,7 +11,7 @@
 Locales/enUS.lua
 Locales/zhCN.lua
 Locale.lua
-DesignSystem.lua
+SoaringUI.lua
 Model.lua
 Client.lua
 Reals.lua

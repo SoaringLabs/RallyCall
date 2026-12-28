@@ -2,6 +2,14 @@
 
 [简体中文](DEVELOPMENT.zh-CN.md) · [Back to RallyCall](../README.md)
 
+## Selective SoaringUI build
+
+Before running tests on a fresh checkout, check out [SoaringUI](https://github.com/SoaringLabs/SoaringUI) at the revision in `SoaringUI.lock` and run `python3 scripts/soaring_ui.py /path/to/SoaringUI`. Packaging can also build a missing runtime from a sibling SoaringUI checkout or `SOARINGUI_ROOT`.
+
+`SoaringUI.json` lists the components and textures. The generated `SoaringUI.lua` stays beside the TOC for local testing and is excluded from Git. Both ZIP variants include it and reuse the root textures and licenses. Players need no separate addon.
+
+For an intentional upgrade, review the source and component selection, run `python3 scripts/soaring_ui.py /path/to/SoaringUI --pin`, then review and commit the manifest and RallyCall lock together. The lock checks the configuration and installed files. Retest both packages.
+
 Run these commands from the repository root with Lua 5.1 and Python 3.
 
 ```sh
