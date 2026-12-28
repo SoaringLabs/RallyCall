@@ -1005,6 +1005,14 @@ local function createUpdateNotice(parent, overlay, onDismiss)
         return math.max(minH, math.ceil(fs:GetStringHeight() or 0) + padH)
     end
 
+    -- Anchor to the first line, even when the localized copy spans several lines.
+    local function alignMarker(marker, text, gap)
+        local line = text.GetLineHeight and text:GetLineHeight()
+        if not line or line <= 0 then line = select(2, text:GetFont()) end
+        marker:ClearAllPoints()
+        marker:SetPoint("RIGHT", text, "TOPLEFT", -gap, -line / 2)
+    end
+
     local function layout()
         local introChipW = math.max(48, math.ceil(measureWidth(introChipLabel)) + 18)
         local whisperChipW = math.max(48, math.ceil(measureWidth(whisperChipLabel)) + 18)
@@ -1037,12 +1045,12 @@ local function createUpdateNotice(parent, overlay, onDismiss)
         y = y + textHeight(flow2, 20, 5) + 11
 
         placeRule(settingsRule, y, left, left)
-        y = y + 1 + 9
-        gear:ClearAllPoints()
-        gear:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -(y + 3))
+        local notePadding = 13
+        y = y + 1 + notePadding
         settingsCopy:ClearAllPoints()
         settingsCopy:SetPoint("TOPLEFT", dialog, "TOPLEFT", left + 19, -y)
-        y = y + textHeight(settingsCopy, 17, 4) + 14
+        alignMarker(gear, settingsCopy, 7)
+        y = y + textHeight(settingsCopy, gear:GetHeight(), 0) + notePadding
 
         placeRule(heroRule, y, 1, 1)
         y = y + 1 + 13
@@ -1054,10 +1062,9 @@ local function createUpdateNotice(parent, overlay, onDismiss)
 
         for i = 1, 3 do
             local item = polish[i]
-            item.pip:ClearAllPoints()
-            item.pip:SetPoint("TOPLEFT", dialog, "TOPLEFT", left + 2, -(y + 7))
             item.label:ClearAllPoints()
             item.label:SetPoint("TOPLEFT", dialog, "TOPLEFT", left + 13, -y)
+            alignMarker(item.pip, item.label, 8)
             item.detail:ClearAllPoints()
             item.detail:SetPoint("TOPLEFT", dialog, "TOPLEFT", detailX, -y)
             local h = math.max(18, math.ceil(math.max(item.label:GetStringHeight() or 0, item.detail:GetStringHeight() or 0)) + 4)

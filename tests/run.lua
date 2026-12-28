@@ -145,6 +145,7 @@ function methods:GetWidth() return self.w or 160 end
 function methods:GetStringWidth() return #(self.text or "")*5 end
 function methods:SetWordWrap(value) self.wrap=value end
 function methods:SetMaxLines(value) self.maxLines=value end
+function methods:GetLineHeight() return self.lineHeight or self.fontSize end
 function methods:GetStringHeight() return 15 end
 function methods:GetEffectiveScale() return 1 end
 function methods:GetLeft() return self.left or 10 end
@@ -302,6 +303,43 @@ local function checkUpdateNotice(notice)
         assert(label("UPDATE_LABEL_"..i).fontSize<=label("UPDATE_HEADLINE").fontSize)
         label("UPDATE_DETAIL_"..i)
     end
+    local copy=label("UPDATE_SETTINGS")
+    local gear=assert(art[R.DS.media.gearSix])
+    local function assertMarker(marker,text,gap)
+        local point=marker.point
+        assert(point[1]=="RIGHT" and point[2]==text and point[3]=="TOPLEFT")
+        assert(point[4]==-gap and point[5]==-text:GetLineHeight()/2)
+    end
+    assertMarker(gear,copy,7)
+    local pips={}
+    for _,widget in ipairs(frames) do
+        if widget.parent==dialog and widget.w==3 and widget.h==3 then
+            pips[#pips+1]=widget
+        end
+    end
+    assert(#pips==3)
+    for i,pip in ipairs(pips) do assertMarker(pip,label("UPDATE_LABEL_"..i),8) end
+
+    -- Exercise different font metrics and multiline translations in both locales.
+    local title=label("UPDATE_LABEL_1")
+    local nextTitle=label("UPDATE_LABEL_2")
+    local oldHeight,oldY=dialog.h,nextTitle.point[5]
+    local oldCopy,oldTitle=copy.text,title.text
+    copy:SetText(oldCopy.."\n"..oldCopy.."\n"..oldCopy)
+    title:SetText(oldTitle.."\n"..oldTitle)
+    copy.lineHeight,title.lineHeight=14,16
+    function copy:GetStringHeight() return 3*self.lineHeight+8 end
+    function title:GetStringHeight() return 2*self.lineHeight+4 end
+    notice:Open()
+    assertMarker(gear,copy,7)
+    assertMarker(pips[1],title,8)
+    local growth=(copy:GetStringHeight()-15)+(title:GetStringHeight()-15)
+    assert(dialog.h==oldHeight+growth and nextTitle.point[5]==oldY-growth)
+    copy:SetText(oldCopy)
+    title:SetText(oldTitle)
+    copy.lineHeight,title.lineHeight,copy.GetStringHeight,title.GetStringHeight=nil,nil,nil,nil
+    notice:Open()
+    assert(dialog.h==oldHeight)
     local header=label("RALLYCALL").parent
     assert(header.parent==dialog and header.mouseEnabled and header.dragButton=="LeftButton")
     assert(dialog.movable and dialog.clamped)
