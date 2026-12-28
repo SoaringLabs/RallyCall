@@ -15,13 +15,10 @@ the same changes, compatibility information, and a direct link to the versioned 
    The two languages are separated by a horizontal rule. Use only category headings, never language headings.
 3. Update `support` for this release. Distinguish UI language support from regions tested in game.
    Include upgrade steps or known limitations when they affect players.
-4. Match `UPDATE_VERSION` to the TOC in both locale files. Review the in-game headline,
-   lead, illustrated example, two usage lines and settings hint against the new release.
-   Update the three `UPDATE_LABEL_*` and `UPDATE_DETAIL_*` pairs for secondary changes.
-   If the featured action changes, adjust the illustrated row in `Panel.lua` as well.
-   Check both languages under Settings → About & Help → What’s New. A version mismatch
-   hides the notice. Existing players should see it once after the loading screen clears,
-   without opening RallyCall. Check title bar dragging on startup and replay.
+4. Update `UPDATE_CONTENT` in both [English](../../Locales/enUS.lua) and
+   [Simplified Chinese](../../Locales/zhCN.lua) using the same fields and list order.
+   The dialog displays the TOC version. Set `UPDATE_VERSION` to match it in each locale
+   so stale announcements stay hidden. See [in-game notices](#in-game-notices).
 5. Run the generator from the repository root, replacing the example version as needed.
 
 ```sh
@@ -99,3 +96,36 @@ Verify [Install from URL](https://wowup.io/guide/get-addons/overview) with WoW F
 selected and the repository URL `https://github.com/SoaringLabs/RallyCall`. A direct ZIP
 link is a one-time install. Check [Hub search](https://wowup.io/addons) separately before
 advertising search availability.
+
+## In-game notices
+
+Keep only the current release in `UPDATE_CONTENT`. Omit unused fields in both languages.
+Use at least one headline, introduction, step, hint or change. For a fixes-only release,
+a section and a list of label/description pairs are enough.
+
+```lua
+UPDATE_CONTENT = {
+    section = "Fixes",
+    changes = {
+        { "Search", "Results refresh after changing filters." },
+        { "Settings", "The selected tab stays open when you resize the window." },
+    },
+},
+```
+
+For a featured change, add any of the following fields to the same table.
+
+| Field | Value |
+| --- | --- |
+| `headline` | Main change. Includes the background artwork. |
+| `lead` | Short introduction. |
+| `example` | A non-interactive row such as `{ context = "Group list", secondary = "Whisper", primary = "Intro" }`. Use short labels. The secondary action is optional. |
+| `steps` | Ordered list of strings. Each entry occupies its own paragraph. |
+| `hint` | A note with a gear icon. |
+| `section` | Optional heading above `changes`. |
+| `changes` | Ordered list of two-string pairs. Labels and descriptions wrap independently. |
+
+Run the Lua and package tests. Check both languages under Settings → About & Help → What’s New.
+Existing players should see the notice once after the loading screen clears. Verify title bar
+dragging, Escape, and same-version reload. For long notices, scroll to the final item and
+confirm that the header and acknowledgment button stay visible. Replay starts at the top.

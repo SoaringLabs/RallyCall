@@ -262,9 +262,37 @@ for locale,strings in pairs(R.LOCALE) do
         end
     end
 end
--- Inspect only this notice. The panel behind it contains real whisper and intro buttons.
-local function checkUpdateNotice(notice)
-    local labels,buttons,art={},0,{}
+-- Both languages must describe the same blocks, including array lengths.
+do
+    local function compare(a,b)
+        assert(type(a)==type(b))
+        if type(a)=="string" then
+            assert(a:find("%S") and b:find("%S"))
+        else
+            for k,v in pairs(a) do compare(v,b[k]) end
+            for k in pairs(b) do assert(a[k]) end
+        end
+    end
+    local data=R.LOCALE.enUS.UPDATE_CONTENT
+    compare(data,R.LOCALE.zhCN.UPDATE_CONTENT)
+    for _,key in ipairs({"headline","lead","hint","section"}) do
+        assert(not data[key] or type(data[key])=="string",key)
+    end
+    for _,step in ipairs(data.steps or {}) do assert(type(step)=="string") end
+    assert(data.headline or data.lead or data.hint or #(data.steps or {})+#(data.changes or {})>0)
+    if data.example then
+        assert(type(data.example.context)=="string" and type(data.example.primary)=="string")
+        assert(not data.example.secondary or type(data.example.secondary)=="string")
+    end
+    for _,row in ipairs(data.changes or {}) do
+        assert(#row==2 and type(row[1])=="string" and type(row[2])=="string")
+    end
+end
+
+local function checkUpdateNotice(notice,addon)
+    addon=addon or R
+    local data=addon.L("UPDATE_CONTENT")
+    local labels,buttons,art,pips,view={},0,{},{},nil
     local function plain(text)
         return (text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""))
     end
@@ -275,80 +303,61 @@ local function checkUpdateNotice(notice)
             if widget.text then labels[plain(widget.text)]=widget end
             if widget.texture then art[widget.texture]=widget end
             if widget.kind=="Button" then buttons=buttons+1 end
+            if widget.kind=="ScrollFrame" then view=widget end
+            if widget.w==3 and widget.h==3 then pips[#pips+1]=widget end
         end
     end
-    local function label(key)
-        return assert(labels[plain(R.L(key))],key)
-    end
-    local dialog=label("UPDATE_OK").parent.parent
+    local function label(value) return assert(labels[plain(value)],value) end
+    local ok=label(addon.L("UPDATE_OK")).parent
+    local dialog=ok.parent
     assert(dialog.parent==notice and dialog.w==464 and dialog.point[1]=="CENTER")
-    assert(labels["v"..R.updateVersion.." "..R.L("UPDATE_NOTICE")])
-    assert(label("UPDATE_OK").parent.w==84 and label("UPDATE_OK").parent.h==28)
-    assert(buttons==2,"only the close and acknowledgment buttons are interactive")
-    for _,key in ipairs({"WHISPER","INTRO"}) do
-        local chip=label(key).parent
-        assert(not chip.mouseEnabled and not chip.OnClick and not chip.OnMouseDown,key)
+    assert(view.parent==dialog and label(addon.L("UPDATE_FOOTER")).parent==dialog)
+    label("v"..addon.updateVersion.." "..addon.L("UPDATE_NOTICE"))
+    assert(ok.w==84 and ok.h==28 and buttons==2)
+    local valley=art["Interface\\AddOns\\RallyCall\\RallyValley.blp"]
+    assert(art[R.DS.media.logo] and (not valley)==(not data.headline))
+    if valley then
+        assert(valley.w==224 and valley.h==82 and valley.coords[1]==0.36 and valley.coords[4]==0.64)
+        label(data.headline)
     end
-    local row=label("INTRO").parent.parent
-    assert(row.w==430 and row.h==36 and label("WHISPER").parent.parent==row)
-    assert(label("WHISPER").parent.point[2]==label("INTRO").parent)
-    local valley=assert(art["Interface\\AddOns\\RallyCall\\RallyValley.blp"])
-    assert(art[R.DS.media.logo] and valley.w==224 and valley.h==82)
-    assert(valley.coords[1]==0.36 and valley.coords[2]==1 and valley.coords[3]==0.18 and valley.coords[4]==0.64)
-    assert(label("UPDATE_HEADLINE").fontSize>label("UPDATE_LEAD").fontSize)
-    for _,key in ipairs({"LIST","FLOW_1","FLOW_2","SETTINGS","SECTION","FOOTER"}) do
-        label("UPDATE_"..key)
+    if data.lead then label(data.lead) end
+    if data.example then
+        local ex=data.example
+        local chip=label(ex.primary).parent
+        assert(not chip.mouseEnabled and not chip.OnClick and not chip.OnMouseDown)
+        assert(chip.parent.w==430 and chip.parent.h==36)
+        label(ex.context)
+        if ex.secondary then
+            local secondary=label(ex.secondary).parent
+            assert(secondary.point[2]==chip and not secondary.mouseEnabled)
+        end
     end
-    for i=1,3 do
-        assert(label("UPDATE_LABEL_"..i).fontSize<=label("UPDATE_HEADLINE").fontSize)
-        label("UPDATE_DETAIL_"..i)
-    end
-    local copy=label("UPDATE_SETTINGS")
-    local gear=assert(art[R.DS.media.gearSix])
+    for _,step in ipairs(data.steps or {}) do label(step) end
     local function assertMarker(marker,text,gap)
         local point=marker.point
         assert(point[1]=="RIGHT" and point[2]==text and point[3]=="TOPLEFT")
         assert(point[4]==-gap and point[5]==-text:GetLineHeight()/2)
     end
-    assertMarker(gear,copy,7)
-    local pips={}
-    for _,widget in ipairs(frames) do
-        if widget.parent==dialog and widget.w==3 and widget.h==3 then
-            pips[#pips+1]=widget
-        end
+    local gear=art[R.DS.media.gearSix]
+    assert((not gear)==(not data.hint))
+    if gear then assertMarker(gear,label(data.hint),7) end
+    assert(#pips==#(data.changes or {}))
+    if data.section and #pips>0 then label(data.section) end
+    for i,pip in ipairs(pips) do
+        local title=pip.point[2]
+        assert(plain(title.text)==plain(data.changes[i][1]))
+        assertMarker(pip,title,8)
+        label(data.changes[i][2])
     end
-    assert(#pips==3)
-    for i,pip in ipairs(pips) do assertMarker(pip,label("UPDATE_LABEL_"..i),8) end
-
-    -- Exercise different font metrics and multiline translations in both locales.
-    local title=label("UPDATE_LABEL_1")
-    local nextTitle=label("UPDATE_LABEL_2")
-    local oldHeight,oldY=dialog.h,nextTitle.point[5]
-    local oldCopy,oldTitle=copy.text,title.text
-    copy:SetText(oldCopy.."\n"..oldCopy.."\n"..oldCopy)
-    title:SetText(oldTitle.."\n"..oldTitle)
-    copy.lineHeight,title.lineHeight=14,16
-    function copy:GetStringHeight() return 3*self.lineHeight+8 end
-    function title:GetStringHeight() return 2*self.lineHeight+4 end
-    notice:Open()
-    assertMarker(gear,copy,7)
-    assertMarker(pips[1],title,8)
-    local growth=(copy:GetStringHeight()-15)+(title:GetStringHeight()-15)
-    assert(dialog.h==oldHeight+growth and nextTitle.point[5]==oldY-growth)
-    copy:SetText(oldCopy)
-    title:SetText(oldTitle)
-    copy.lineHeight,title.lineHeight,copy.GetStringHeight,title.GetStringHeight=nil,nil,nil,nil
-    notice:Open()
-    assert(dialog.h==oldHeight)
-    local header=label("RALLYCALL").parent
+    local header=label(addon.L("RALLYCALL")).parent
     assert(header.parent==dialog and header.mouseEnabled and header.dragButton=="LeftButton")
     assert(dialog.movable and dialog.clamped)
     header:OnDragStart()
-    assert(dialog.moving and not R.panel.moving)
+    assert(dialog.moving and not addon.panel.moving)
     dialog:SetPoint("TOPLEFT",UIParent,"TOPLEFT",45,-60)
     header:OnDragStop()
     assert(not dialog.moving)
-    return dialog,label("UPDATE_FLOW_2"),header
+    return dialog,view,header,label
 end
 local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
@@ -2885,20 +2894,16 @@ do
         animate(.2)
         local notice=assert(R.updateNotice)
         assert(notice:IsShown() and notice:GetFrameLevel()>drawer:GetFrameLevel())
-        local dialog,flow,header=checkUpdateNotice(notice)
+        local dialog,view,header=checkUpdateNotice(notice)
         header:OnDragStart()
         local initialHeight=dialog.h
         R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
         notice:OnMouseDown()
         animate(.2)
         assert(not dialog.moving and not notice:IsShown() and drawer:IsShown() and details:IsShown())
-        -- Simulate two additional wrapped lines when reopening at a different UI scale.
-        local originalHeight=flow:GetStringHeight()
-        function flow:GetStringHeight() return originalHeight+40 end
         replay:OnClick()
         animate(.2)
-        assert(dialog.point[1]=="CENTER" and flow.wrap and dialog.h==initialHeight+40)
-        flow.GetStringHeight=nil
+        assert(dialog.point[1]=="CENTER" and view:GetVerticalScroll()==0 and dialog.h==initialHeight)
         local close=find(function(w)
             return w.icon and w.icon._kind=="xRegular" and w.parent.parent.parent==notice
         end)
@@ -4090,7 +4095,7 @@ end
 do
     -- Simulate updates and rollbacks using the same account across UI reloads.
     RallyCallDB={lastUpdateVersion="0.1.9"}
-    local function login(version,content)
+    local function login(version,content,fixture)
         local addon={}
         addonVersion=version
         for line in io.lines(root.."RallyCall.toc") do
@@ -4098,6 +4103,7 @@ do
             if path then assert(loadfile(root..path))("RallyCall",addon) end
         end
         addon.LOCALE.zhCN.UPDATE_VERSION=content
+        if fixture then addon.LOCALE.zhCN.UPDATE_CONTENT=fixture end
         local events=frames[#frames]
         events:OnEvent("ADDON_LOADED","RallyCall")
         assert(not addon.panel:IsShown() and addon.buildPanel)
@@ -4140,5 +4146,49 @@ do
     assert(nextNotice:IsShown())
     nextNotice:Close()
     assert(not login("0.2.0","0.2.0").startupNotice)
+    local fixes=login("0.2.1","0.2.1",{changes={{"Fix","One correction"}}})
+    local short,view=checkUpdateNotice(fixes.startupNotice,fixes)
+    view:OnMouseWheel(-1)
+    assert(short.h<160 and view:GetVerticalScroll()==0)
+    fixes.startupNotice:Close()
+
+    local feature=login("0.2.2","0.2.2",{
+        headline="Feature", example={context="Toolbar",primary="Filter"},
+        steps={"One","Two","Three","Four"}, hint="Tip",
+        changes={{"First","Description"},{"Second","Other"}},
+    })
+    local dialog,_,_,label=checkUpdateNotice(feature.startupNotice,feature)
+    local copy,title,nextTitle=label("Tip"),label("First"),label("Second")
+    local oldHeight,oldY=dialog.h,nextTitle.point[5]
+    copy.lineHeight,title.lineHeight=14,16
+    function copy:GetStringHeight() return 3*self.lineHeight+8 end
+    function title:GetStringHeight() return 2*self.lineHeight+4 end
+    feature.startupNotice:Open()
+    checkUpdateNotice(feature.startupNotice,feature)
+    local growth=(copy:GetStringHeight()-15)+(title:GetStringHeight()-15)
+    assert(dialog.h==oldHeight+growth and nextTitle.point[5]==oldY-growth)
+    feature.startupNotice:Close()
+
+    local many={section="Fixes",changes={}}
+    for i=1,40 do many.changes[i]={"Fix "..i,"Detail "..i} end
+    local long=login("0.2.3","0.2.3",many)
+    local window,scroll,_,lookup=checkUpdateNotice(long.startupNotice,long)
+    local body=lookup("Detail 40").parent
+    assert(window.h==560 and body.parent==scroll and body.h>scroll.h)
+    scroll:OnMouseWheel(-100)
+    assert(scroll:GetVerticalScroll()==body.h-scroll.h)
+    scroll:OnMouseWheel(1)
+    assert(scroll:GetVerticalScroll()<body.h-scroll.h)
+    local screenHeight=UIParent:GetHeight()
+    UIParent:SetHeight(480)
+    long.startupNotice:Open()
+    assert(scroll:GetVerticalScroll()==0 and window.h==408)
+    UIParent:SetHeight(screenHeight)
+    long.startupNotice:Close()
+    local stepsOnly=login("0.2.4","0.2.4",{steps={"Read the note","Try it"}})
+    local compact=checkUpdateNotice(stepsOnly.startupNotice,stepsOnly)
+    assert(compact.h<180)
+    stepsOnly.startupNotice:Close()
+    print("PASS fixes-only notice, optional example, dynamic steps, wrapping and scroll limits")
     print("PASS update notice after loading, acknowledgment, reload, version ordering, dev parity, rollback and stale highlights")
 end

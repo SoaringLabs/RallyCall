@@ -794,39 +794,17 @@ local function createIntroEditor(parent, overlay, onSaved)
     return shade
 end
 
-local function createUpdateNotice(parent, overlay, onDismiss)
-    local W, pad = 464, 16
-    local left, contentW = 1 + pad, W - 2 - 2 * pad
-    local isEnglish = R.locale ~= "zhCN"
-    local shade, dialog, header = createDialogShell(parent, overlay, 1, W)
-
-    -- Eyebrow titlebar: 20x20 emblem + brand · vX.Y.Z What's New + close button
-    local emblem = DS.createSurface(header, { x = 14, y = 8, w = 20, h = 20, bg = "bgEmblem", border = "borderSubtle" })
-    DS.createLogo(emblem, 16)
-    local brand = DS.createText(header, { size = 12.5, color = "textSecondary", text = R.L("RALLYCALL") })
-    brand:SetPoint("LEFT", emblem, "RIGHT", 8, 0)
-    brand:SetHeight(36)
-    local dot = DS.createText(header, { size = 11, color = "textFaint", text = "·" })
-    dot:SetPoint("LEFT", brand, "RIGHT", 8, 0)
-    dot:SetHeight(36)
-    local meta = DS.createText(header, {
-        size = 11.5, color = "textMuted",
-        text = "v" .. (R.updateVersion or R.L("UPDATE_VERSION")) .. " " .. R.L("UPDATE_NOTICE"),
-    })
-    meta:SetPoint("LEFT", dot, "RIGHT", 8, 0)
-    meta:SetPoint("RIGHT", header, "RIGHT", -36, 0)
-    meta:SetHeight(36)
-
+local function addNoticeArtwork(body)
     -- Upper-right RallyValley.blp citadel silhouette dissolving into bgFrame
-    local valley = dialog:CreateTexture(nil, "BACKGROUND", nil, 1)
+    local valley = body:CreateTexture(nil, "BACKGROUND", nil, 1)
     valley:SetTexture("Interface\\AddOns\\RallyCall\\RallyValley.blp")
     valley:SetTexCoord(0.36, 1.00, 0.18, 0.64)
     valley:SetSize(224, 82)
-    valley:SetPoint("TOPRIGHT", -1, -37)
+    valley:SetPoint("TOPRIGHT", 0, 0)
     valley:SetAlpha(0.86)
     local bgR, bgG, bgB = DS.rgba("bgFrame")
     local function addScrim(point, ox, oy, w, h, sublevel, dir, a1, a2)
-        local t = dialog:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+        local t = body:CreateTexture(nil, "BACKGROUND", nil, sublevel)
         t:SetPoint(point, valley, point, ox, oy)
         t:SetSize(w, h)
         if t.SetGradient and CreateColor then
@@ -841,115 +819,208 @@ local function createUpdateNotice(parent, overlay, onDismiss)
     addScrim("TOPLEFT", 157, 0, 67, 82, 2, "HORIZONTAL", 0.36, 0.48)
     addScrim("TOPLEFT", 0, 0, 224, 38, 3, "VERTICAL", 0.10, 0.22)
     addScrim("BOTTOMLEFT", 0, 0, 224, 44, 3, "VERTICAL", 1.00, 0.10)
+end
 
-    local flowColor = { 0.824, 0.792, 0.741, 1 }
-    local noteColor = { 0.627, 0.596, 0.545, 1 }
-    local detailColor = { 0.710, 0.682, 0.631, 1 }
-    local mutedChipColor = { 0.541, 0.514, 0.471, 1 }
-    local listLabelColor = { 0.522, 0.494, 0.447, 1 }
-
-    -- Hero headline and lead
-    local headline = DS.createText(dialog, {
-        size = isEnglish and 16.5 or 17, color = "textPrimary", wrap = true, spacing = 3,
-        valign = "TOP", text = R.L("UPDATE_HEADLINE"),
-    })
-    headline:SetWidth(contentW)
-    local lead = DS.createText(dialog, {
-        size = 12.5, color = { 0.800, 0.769, 0.718, 1 }, wrap = true, spacing = 5,
-        valign = "TOP", text = R.L("UPDATE_LEAD"),
-    })
-    lead:SetWidth(360)
-
-    -- Minimal group-list row schematic (pure display, non-interactive)
-    local schematic = DS.createSurface(dialog, { w = contentW, h = 36, bg = "bgInput", border = "borderControl" })
-    local listLabel = DS.createText(schematic, { size = 11, color = listLabelColor, text = R.L("UPDATE_LIST") })
-    listLabel:SetPoint("LEFT", schematic, "LEFT", 12, 0)
-    listLabel:SetHeight(36)
-    local listSep = schematic:CreateTexture(nil, "ARTWORK")
-    listSep:SetSize(1, 12)
-    listSep:SetPoint("LEFT", listLabel, "RIGHT", 8, 0)
-    DS.setFill(listSep, "borderSubtle")
-    local sr, sg, sb = DS.rgba("textSecondary")
-    local function addSkel(prev, w, alpha)
-        local bar = schematic:CreateTexture(nil, "ARTWORK")
-        bar:SetSize(w, 4)
-        bar:SetPoint("LEFT", prev, "RIGHT", 8, 0)
-        bar:SetColorTexture(sr, sg, sb, alpha)
-        return bar
+-- A non-interactive example row. Keep the highlighted action on the right.
+local function createNoticeExample(body, example, width)
+    local row = DS.createSurface(body, { w = width, h = 36, bg = "bgInput", border = "borderControl" })
+    local context = DS.createText(row, { size = 11, color = { 0.522, 0.494, 0.447, 1 }, text = example.context })
+    context:SetPoint("LEFT", row, "LEFT", 12, 0)
+    context:SetHeight(36)
+    local function chip(text, active)
+        local box = DS.createSurface(row, {
+            w = 48, h = 21, bg = active and "bgControlActive" or "transparent",
+            border = active and "borderFocus" or "borderSubtle",
+        })
+        local label = DS.createText(box, {
+            size = 11, align = "CENTER", text = text,
+            color = active and "accentBright" or { 0.541, 0.514, 0.471, 1 },
+        })
+        label:SetPoint("CENTER")
+        local w = math.min(128, math.max(48, math.ceil(measureWidth(label)) + 18))
+        box:SetWidth(w)
+        label:SetWidth(w - 12)
+        return box
     end
-    local skel1 = addSkel(listSep, 22, 0.15)
-    local skel2 = addSkel(skel1, 48, 0.15)
-    local skel3 = addSkel(skel2, 92, 0.09)
+    local primary = chip(example.primary, true)
+    primary:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    local sheen = primary:CreateTexture(nil, "ARTWORK")
+    sheen:SetPoint("TOPLEFT", 1, -1)
+    sheen:SetPoint("TOPRIGHT", -1, -1)
+    sheen:SetHeight(1)
+    local r,g,b = DS.rgba("accentBright")
+    sheen:SetColorTexture(r,g,b,0.16)
+    local available = width - 12 - 10 - primary:GetWidth() - 10
+    if example.secondary then
+        local secondary = chip(example.secondary, false)
+        secondary:SetPoint("RIGHT", primary, "LEFT", -6, 0)
+        available = available - secondary:GetWidth() - 6
+    end
+    local contextW = math.min(available, math.ceil(measureWidth(context)))
+    context:SetWidth(contextW)
+    local remaining = available - contextW
+    if remaining >= 39 then
+        local prev = row:CreateTexture(nil, "ARTWORK")
+        prev:SetSize(1, 12)
+        prev:SetPoint("LEFT", context, "RIGHT", 8, 0)
+        DS.setFill(prev, "borderSubtle")
+        remaining = remaining - 9
+        local sr,sg,sb = DS.rgba("textSecondary")
+        for i,w in ipairs({22,48,92}) do
+            if remaining < 26 then break end
+            local bar = row:CreateTexture(nil, "ARTWORK")
+            bar:SetSize(math.min(w, remaining - 8), 4)
+            bar:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+            bar:SetColorTexture(sr,sg,sb,i==3 and 0.09 or 0.15)
+            remaining = remaining - w - 8
+            prev = bar
+        end
+    end
+    return row
+end
 
-    local introChip = DS.createSurface(schematic, { w = 48, h = 21, bg = "bgControlActive", border = "borderFocus" })
-    introChip:SetPoint("RIGHT", schematic, "RIGHT", -10, 0)
-    local introSheen = introChip:CreateTexture(nil, "ARTWORK")
-    introSheen:SetPoint("TOPLEFT", 1, -1)
-    introSheen:SetPoint("TOPRIGHT", -1, -1)
-    introSheen:SetHeight(1)
-    local ar, ag, ab = DS.rgba("accentBright")
-    introSheen:SetColorTexture(ar, ag, ab, 0.16)
-    local introChipLabel = DS.createText(introChip, {
-        size = 11, align = "CENTER", color = "accentBright", text = R.L("INTRO"),
-    })
-    introChipLabel:SetPoint("CENTER", introChip, "CENTER", 0, 0)
+-- Build only configured blocks. Reflow after Show to use live font metrics.
+local function createNoticeBody(body, data, pad, width)
+    local function text(value, size, color, w, spacing)
+        if not value then return end
+        local fs = DS.createText(body, {
+            text = value, size = size, color = color, wrap = true, valign = "TOP", spacing = spacing or 4,
+        })
+        fs:SetWidth(w or width)
+        return fs
+    end
+    local function rule()
+        return DS.addDivider(body, "HORIZONTAL", { color = "borderSubtle" })
+    end
+    local headline = text(data.headline, R.locale=="zhCN" and 17 or 16.5, "textPrimary", width, 3)
+    if headline then addNoticeArtwork(body) end
+    local lead = text(data.lead, 12.5, {0.800,0.769,0.718,1}, 360, 5)
+    local example = data.example and createNoticeExample(body, data.example, width)
+    local steps = {}
+    for i,value in ipairs(data.steps or {}) do
+        steps[i] = text(value, 12.5, {0.824,0.792,0.741,1}, width, 5)
+    end
+    local hasFeature = headline or lead or example or #steps > 0
+    local hint = text(data.hint, 11.5, {0.627,0.596,0.545,1}, width - 19)
+    local gear, hintRule
+    if hint then
+        if hasFeature then hintRule = rule() end
+        gear = body:CreateTexture(nil, "ARTWORK")
+        gear:SetTexture(DS.media.gearSix)
+        gear:SetSize(12, 12)
+        gear:SetVertexColor(0.510, 0.478, 0.427, 1)
+    end
 
-    local whisperChip = DS.createSurface(schematic, { w = 48, h = 21, bg = "transparent", border = "borderSubtle" })
-    whisperChip:SetPoint("RIGHT", introChip, "LEFT", -6, 0)
-    local whisperChipLabel = DS.createText(whisperChip, {
-        size = 11, align = "CENTER", color = mutedChipColor, text = R.L("WHISPER"),
-    })
-    whisperChipLabel:SetPoint("CENTER", whisperChip, "CENTER", 0, 0)
-
-    -- Two-line usage flow and settings note
-    local flow1 = DS.createText(dialog, {
-        size = 12.5, color = flowColor, wrap = true, spacing = 5, valign = "TOP", text = R.L("UPDATE_FLOW_1"),
-    })
-    flow1:SetWidth(contentW)
-    local flow2 = DS.createText(dialog, {
-        size = 12.5, color = flowColor, wrap = true, spacing = 5, valign = "TOP", text = R.L("UPDATE_FLOW_2"),
-    })
-    flow2:SetWidth(contentW)
-
-    local settingsRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderSubtle" })
-    local gear = dialog:CreateTexture(nil, "ARTWORK")
-    gear:SetTexture(DS.media.gearSix)
-    gear:SetSize(12, 12)
-    gear:SetVertexColor(0.510, 0.478, 0.427, 1)
-    local settingsCopy = DS.createText(dialog, {
-        size = 11.5, color = noteColor, wrap = true, spacing = 4, valign = "TOP", text = R.L("UPDATE_SETTINGS"),
-    })
-    settingsCopy:SetWidth(contentW - 19)
-
-    local heroRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderSubtle" })
-
-    -- Lower half: secondary polish section (two-column rows with bronze pips)
-    local sectionLabel = DS.createText(dialog, {
-        style = "caption", color = "accent", text = R.L("UPDATE_SECTION"),
-    })
-    sectionLabel:SetHeight(16)
-    local sectionRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderFrame" })
-
-    local labelW = isEnglish and 108 or 62
-    local detailX = left + 13 + labelW + 4
-    local detailW = (left + contentW) - detailX
-    local polish = {}
-    for i = 1, 3 do
-        local pip = dialog:CreateTexture(nil, "ARTWORK")
+    local rows = {}
+    local labelW = R.locale=="zhCN" and 62 or 108
+    for i,change in ipairs(data.changes or {}) do
+        local pip = body:CreateTexture(nil, "ARTWORK")
         pip:SetSize(3, 3)
         DS.setFill(pip, "accentDim")
-        local label = DS.createText(dialog, {
-            size = 12, color = "textPrimary", wrap = true, spacing = 4,
-            valign = "TOP", text = R.L("UPDATE_LABEL_" .. i),
-        })
-        label:SetWidth(labelW)
-        local detail = DS.createText(dialog, {
-            size = 12, color = detailColor, wrap = true, spacing = 4,
-            valign = "TOP", text = R.L("UPDATE_DETAIL_" .. i),
-        })
-        detail:SetWidth(detailW)
-        polish[i] = { pip = pip, label = label, detail = detail }
+        rows[i] = {
+            pip = pip, label = text(change[1], 12, "textPrimary", labelW),
+            detail = text(change[2], 12, {0.710,0.682,0.631,1}, width - 17 - labelW),
+        }
     end
+    local divider, section, line
+    if #rows > 0 then
+        if hasFeature or hint then divider = rule() end
+        if data.section then
+            section = text(data.section, 11, "accent")
+            line = DS.addDivider(body, "HORIZONTAL", { color = "borderFrame" })
+        end
+    end
+
+    local function place(widget, x, y)
+        widget:ClearAllPoints()
+        widget:SetPoint("TOPLEFT", body, "TOPLEFT", x, -y)
+    end
+    local function height(fs, minH, extra)
+        return math.max(minH, math.ceil(fs:GetStringHeight() or 0) + extra)
+    end
+    local function alignMarker(marker, fs, gap)
+        local first = fs.GetLineHeight and fs:GetLineHeight()
+        if not first or first <= 0 then first = select(2, fs:GetFont()) end
+        marker:ClearAllPoints()
+        marker:SetPoint("RIGHT", fs, "TOPLEFT", -gap, -first / 2)
+    end
+    return function()
+        local y = 0
+        local function block(widget, gap, h)
+            if not widget then return end
+            y = y + (y==0 and 17 or gap)
+            place(widget, pad, y)
+            y = y + h
+        end
+        if headline then block(headline, 0, height(headline, 21, 1)) end
+        if lead then block(lead, 5, height(lead, 19, 4)) end
+        block(example, 13, 36)
+        for i,step in ipairs(steps) do
+            block(step, i==1 and 12 or 4, height(step, 20, 5))
+        end
+        if hintRule then
+            hintRule:SetWidth(width)
+            block(hintRule, 11, 1)
+        end
+        if hint then
+            y = y + 13
+            place(hint, pad + 19, y)
+            alignMarker(gear, hint, 7)
+            y = y + height(hint, 12, 0)
+        end
+        if divider then
+            y = y + 13
+            place(divider, 0, y)
+            divider:SetWidth(width + 2 * pad)
+            y = y + 1
+        end
+        if #rows > 0 then y = y + 13 end
+        if section then
+            place(section, pad, y)
+            local remaining = width - math.ceil(measureWidth(section)) - 9
+            line:SetShown(remaining > 0)
+            if remaining > 0 then
+                line:ClearAllPoints()
+                line:SetPoint("TOPRIGHT", body, "TOPRIGHT", -pad, -(y + 8))
+                line:SetWidth(remaining)
+            end
+            y = y + height(section, 16, 2) + 9
+        end
+        for i,item in ipairs(rows) do
+            if i > 1 then y = y + 6 end
+            place(item.label, pad + 13, y)
+            alignMarker(item.pip, item.label, 8)
+            place(item.detail, pad + 17 + labelW, y)
+            y = y + math.max(height(item.label, 18, 4), height(item.detail, 18, 4))
+        end
+        return y + 14
+    end
+end
+
+local function createUpdateNotice(parent, overlay, onDismiss)
+    local W, pad = 464, 16
+    local left, contentW = 1 + pad, W - 2 - 2 * pad
+    local shade, dialog, header = createDialogShell(parent, overlay, 1, W)
+
+    -- Eyebrow titlebar: 20x20 emblem + brand · vX.Y.Z What's New + close button
+    local emblem = DS.createSurface(header, { x = 14, y = 8, w = 20, h = 20, bg = "bgEmblem", border = "borderSubtle" })
+    DS.createLogo(emblem, 16)
+    local brand = DS.createText(header, { size = 12.5, color = "textSecondary", text = R.L("RALLYCALL") })
+    brand:SetPoint("LEFT", emblem, "RIGHT", 8, 0)
+    brand:SetHeight(36)
+    local dot = DS.createText(header, { size = 11, color = "textFaint", text = "·" })
+    dot:SetPoint("LEFT", brand, "RIGHT", 8, 0)
+    dot:SetHeight(36)
+    local meta = DS.createText(header, {
+        size = 11.5, color = "textMuted",
+        text = "v" .. R.updateVersion .. " " .. R.L("UPDATE_NOTICE"),
+    })
+    meta:SetPoint("LEFT", dot, "RIGHT", 8, 0)
+    meta:SetPoint("RIGHT", header, "RIGHT", -36, 0)
+    meta:SetHeight(36)
+
+    local scroll = DS.createScrollArea(dialog, { x = 1, y = 37, w = W - 2, h = 1, trackOffset = -8 })
+    local layoutBody = createNoticeBody(scroll.child, R.L("UPDATE_CONTENT"), pad, contentW)
 
     -- Footer bar (OK button remains parented to dialog)
     local footerRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderSubtle" })
@@ -996,86 +1067,20 @@ local function createUpdateNotice(parent, overlay, onDismiss)
         variant = "primary", label = R.L("UPDATE_OK"), onClick = close,
     })
 
-    local function placeRule(rule, y, insetL, insetR)
-        rule:ClearAllPoints()
-        rule:SetPoint("TOPLEFT", dialog, "TOPLEFT", insetL, -y)
-        rule:SetPoint("TOPRIGHT", dialog, "TOPRIGHT", -insetR, -y)
-    end
-    local function textHeight(fs, minH, padH)
-        return math.max(minH, math.ceil(fs:GetStringHeight() or 0) + padH)
-    end
-
-    -- Anchor to the first line, even when the localized copy spans several lines.
-    local function alignMarker(marker, text, gap)
-        local line = text.GetLineHeight and text:GetLineHeight()
-        if not line or line <= 0 then line = select(2, text:GetFont()) end
-        marker:ClearAllPoints()
-        marker:SetPoint("RIGHT", text, "TOPLEFT", -gap, -line / 2)
-    end
-
     local function layout()
-        local introChipW = math.max(48, math.ceil(measureWidth(introChipLabel)) + 18)
-        local whisperChipW = math.max(48, math.ceil(measureWidth(whisperChipLabel)) + 18)
-        introChip:SetWidth(introChipW)
-        whisperChip:SetWidth(whisperChipW)
-        local skelStart = 12 + math.ceil(measureWidth(listLabel)) + 8 + 1 + 8 + 22 + 8 + 48 + 8
-        local skelAvail = contentW - (10 + introChipW + 6 + whisperChipW + 10) - skelStart
-        skel3:SetShown(skelAvail >= 18)
-        if skelAvail >= 18 then skel3:SetWidth(math.min(92, skelAvail)) end
-
-        local y = 37 + 17
-        headline:ClearAllPoints()
-        headline:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
-        y = y + textHeight(headline, 21, 1) + 5
-
-        lead:ClearAllPoints()
-        lead:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
-        y = y + textHeight(lead, 19, 4) + 13
-
-        schematic:ClearAllPoints()
-        schematic:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
-        y = y + 36 + 12
-
-        flow1:ClearAllPoints()
-        flow1:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
-        y = y + textHeight(flow1, 20, 5) + 4
-
-        flow2:ClearAllPoints()
-        flow2:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
-        y = y + textHeight(flow2, 20, 5) + 11
-
-        placeRule(settingsRule, y, left, left)
-        local notePadding = 13
-        y = y + 1 + notePadding
-        settingsCopy:ClearAllPoints()
-        settingsCopy:SetPoint("TOPLEFT", dialog, "TOPLEFT", left + 19, -y)
-        alignMarker(gear, settingsCopy, 7)
-        y = y + textHeight(settingsCopy, gear:GetHeight(), 0) + notePadding
-
-        placeRule(heroRule, y, 1, 1)
-        y = y + 1 + 13
-
-        sectionLabel:ClearAllPoints()
-        sectionLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
-        placeRule(sectionRule, y + 8, left + math.ceil(measureWidth(sectionLabel)) + 9, left)
-        y = y + 16 + 9
-
-        for i = 1, 3 do
-            local item = polish[i]
-            item.label:ClearAllPoints()
-            item.label:SetPoint("TOPLEFT", dialog, "TOPLEFT", left + 13, -y)
-            alignMarker(item.pip, item.label, 8)
-            item.detail:ClearAllPoints()
-            item.detail:SetPoint("TOPLEFT", dialog, "TOPLEFT", detailX, -y)
-            local h = math.max(18, math.ceil(math.max(item.label:GetStringHeight() or 0, item.detail:GetStringHeight() or 0)) + 4)
-            y = y + h + (i < 3 and 6 or 0)
-        end
-        y = y + 14
-
-        placeRule(footerRule, y, 1, 1)
-        local footerTop = y + 1
         local footerTextH = math.max(14, math.ceil(footerText:GetStringHeight() or 0))
         local footerH = math.max(48, footerTextH + 20)
+        local bodyH = layoutBody()
+        local screenH = UIParent:GetHeight() * UIParent:GetEffectiveScale() / dialog:GetEffectiveScale()
+        local maxH = math.min(560, math.floor(screenH * 0.85))
+        local viewport = math.min(bodyH, math.max(60, maxH - 37 - footerH - 2))
+        scroll:SetViewportHeight(viewport)
+        scroll:SetContentHeight(bodyH)
+        scroll:ScrollTo(0)
+        local footerTop = 37 + viewport + 1
+        footerRule:ClearAllPoints()
+        footerRule:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, 1 - footerTop)
+        footerRule:SetPoint("TOPRIGHT", dialog, "TOPRIGHT", -1, 1 - footerTop)
         footerBg:ClearAllPoints()
         footerBg:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, -footerTop)
         footerBg:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -1, 1)

@@ -96,6 +96,9 @@ class PackageTests(unittest.TestCase):
                 if "/Locales/" not in name:
                     self.assertNotRegex(source, r"[\u3400-\u9fff、，。]", name)
                     continue
+                self.assertRegex(source, r"UPDATE_CONTENT\s*=\s*\{")
+                if name.endswith("/enUS.lua"):
+                    self.assertNotRegex(source, r"[\u3400-\u9fff、，。]")
                 entries = re.findall(r'^\s*(\w+)\s*=\s*"(.*)",', source, re.M)
                 self.assertEqual(len(entries), len(dict(entries)), name)
                 tables[Path(name).stem] = dict(entries)
@@ -105,12 +108,9 @@ class PackageTests(unittest.TestCase):
             version = re.search(r"^## Version: (.+)$", toc, re.MULTILINE)[1]
             for strings in (en, zh):
                 self.assertEqual(strings["UPDATE_VERSION"], version)
-                for key in ("NOTICE", "OK", "HEADLINE", "LEAD", "LIST", "FLOW_1", "FLOW_2",
-                            "SETTINGS", "SECTION", "LABEL_1", "DETAIL_1", "LABEL_2", "DETAIL_2",
-                            "LABEL_3", "DETAIL_3", "FOOTER"):
+                for key in ("NOTICE", "OK", "FOOTER"):
                     self.assertTrue(strings["UPDATE_" + key].strip(), key)
             for key, value in en.items():
-                self.assertNotRegex(value, r"[\u3400-\u9fff、，。]", key)
                 fmt = r"%[.0-9]*[sdf%]"
                 self.assertEqual(re.findall(fmt, value), re.findall(fmt, zh[key]), key)
 
