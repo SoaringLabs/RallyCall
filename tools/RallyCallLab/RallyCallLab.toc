@@ -7,4 +7,7 @@
 ## SavedVariables: RallyCallLabDB
 Lab.lua
 Perf.lua
+Keyword.lua
+Cap.lua
+Real.lua
 Panel.lua

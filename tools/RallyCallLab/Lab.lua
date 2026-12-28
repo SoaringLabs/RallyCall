@@ -210,3 +210,73 @@ function L.run(update,finish,stress)
     L.cancel=false
     if not pcall(step) and L.running then stop("初始化失败，已中止") end
 end
+
+-- Compare consecutive snapshots in memory only. Never export names or IDs.
+local priorParties, priorNames = {}, {}
+local function readable(v)
+    if issecretvalue and issecretvalue(v) then return nil end
+    return v
+end
+local function query(fn, ...)
+    if not fn then return end
+    local ok, value = pcall(fn, ...)
+    if ok then return readable(value) end
+end
+local function playerID(v)
+    v=readable(v)
+    if type(v)=="string" and v:match("^Player%-%d+%-%x+$") then return v end
+end
+function L.leaders()
+    local api=C_LFGList or {}
+    local ok,_,ids=pcall(api.GetSearchResults)
+    if not ok or type(readable(ids))~="table" or #ids==0 then
+        print("请先搜索有多人队伍的活动，等列表加载完成。")
+        return
+    end
+    local realm=query(GetNormalizedRealmName)
+    local parties,names={},{}
+    local teams,solo,skip,short,same,other,unknown,missing=0,0,0,0,0,0,0,0
+    local resultID,detailID,details,matched,changed,regroup,tracked=0,0,0,0,0,0,0
+    for _,id in ipairs(ids) do
+        local r=query(api.GetSearchResultInfo,id)
+        local n=r and readable(r.numMembers)
+        if type(n)~="number" or n<1 or readable(r.isDelisted)~=false then skip=skip+1
+        elseif n==1 then solo=solo+1
+        else
+            teams=teams+1
+            local d=query(api.GetSearchResultLeaderInfo,id)
+            if d then details=details+1 end
+            if playerID(r.leaderGUID) then resultID=resultID+1 end
+            if d and (playerID(d.guid) or playerID(d.playerGUID) or playerID(d.leaderGUID)) then
+                detailID=detailID+1
+            end
+            local name=readable(r.leaderName)
+            local key=readable(r.partyGUID)
+            if type(name)~="string" or name=="" or name:find("|",1,true) then missing=missing+1
+            else
+                local suffix=name:match("^[^%-]+%-(.+)$")
+                if not suffix then short=short+1
+                elseif not realm or realm=="" then unknown=unknown+1
+                elseif suffix:gsub("%s","")==realm then same=same+1
+                else other=other+1 end
+                if type(key)=="string" and key~="" and not key:find("|",1,true) then
+                    tracked=tracked+1
+                    parties[key],names[name]=name,key
+                    if priorParties[key]==name then matched=matched+1
+                    elseif priorParties[key] then changed=changed+1 end
+                    if priorNames[name] and priorNames[name]~=key then regroup=regroup+1 end
+                end
+            end
+        end
+    end
+    if tracked>0 then priorParties,priorNames=parties,names end
+    local _,build=GetBuildInfo()
+    local lines={
+        fmt("Leader build=%s teams=%d solo=%d skipped=%d",build,teams,solo,skip),
+        fmt("name short=%d local=%d other=%d unknown=%d missing=%d",short,same,other,unknown,missing),
+        fmt("PlayerGUID result=%d detail=%d detailsRead=%d",resultID,detailID,details),
+        fmt("tracked=%d same=%d changed=%d newParty=%d",tracked,matched,changed,regroup),
+    }
+    for _,line in ipairs(lines) do print(line) end
+    return lines
+end
