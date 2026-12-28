@@ -104,6 +104,11 @@ for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStr
     RegisterEvent UnregisterEvent AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
     methods[word]=function() end
 end
+function methods:SetMovable(value) self.movable=value end
+function methods:SetClampedToScreen(value) self.clamped=value end
+function methods:RegisterForDrag(button) self.dragButton=button end
+function methods:StartMoving() self.moving=true end
+function methods:StopMovingOrSizing() self.moving=false end
 function methods:SetPropagateKeyboardInput(value) self.propagate=value end
 function methods:EnableMouse(enabled) self.mouseEnabled=enabled end
 function methods:SetTextColor(r,g,b) self.textColor=table.concat({r,g,b},",") end
@@ -297,7 +302,15 @@ local function checkUpdateNotice(notice)
         assert(label("UPDATE_LABEL_"..i).fontSize<=label("UPDATE_HEADLINE").fontSize)
         label("UPDATE_DETAIL_"..i)
     end
-    return dialog,label("UPDATE_FLOW_2")
+    local header=label("RALLYCALL").parent
+    assert(header.parent==dialog and header.mouseEnabled and header.dragButton=="LeftButton")
+    assert(dialog.movable and dialog.clamped)
+    header:OnDragStart()
+    assert(dialog.moving and not R.panel.moving)
+    dialog:SetPoint("TOPLEFT",UIParent,"TOPLEFT",45,-60)
+    header:OnDragStop()
+    assert(not dialog.moving)
+    return dialog,label("UPDATE_FLOW_2"),header
 end
 local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
@@ -315,42 +328,31 @@ do
     assert(R.updateVersion==addonVersion:gsub("%-dev$",""))
     assert(R.db.lastUpdateVersion==(firstLogin and R.updateVersion or nil))
     assert(not R.panel:IsShown() and R.buildPanel and #requests==0)
-    local notice=R.startupNotice
-    if firstLogin then
-        assert(not notice)
-    else
-        -- This assertion precedes login, world entry and any panel interaction.
-        assert(notice:IsShown() and notice.parent==UIParent and notice.strata=="DIALOG")
-        assert(not notice.mouseEnabled and notice.point[1]=="CENTER")
-        -- Hiding an ancestor fires OnHide without changing the child's shown flag.
-        notice:OnHide()
-        assert(notice.OnUpdate and notice:IsShown())
-        checkUpdateNotice(notice)
-    end
+    assert(not R.startupNotice)
     fire("PLAYER_LOGIN")
     print=original
     assert(hints==(firstLogin and 1 or 0))
     assert(R.db.showIntro==true and R.db.directIntro==false and R.introduction()=="")
-    assert(R.startupNotice==notice and not R.panel:IsShown() and R.buildPanel)
-end
-local function finishNoticeLoading(notice,escape)
-    -- Login can close all registered special frames before the player sees them.
-    local function closeSpecialFrames()
-        for _,name in ipairs(UISpecialFrames) do
-            if name==escape.name then escape:Hide() end
-        end
+    fire("PLAYER_ENTERING_WORLD",true,false)
+    animate(.2)
+    assert(not R.startupNotice and not R.panel:IsShown() and R.buildPanel)
+    fire("LOADING_SCREEN_DISABLED")
+    if firstLogin then
+        assert(not R.startupNotice)
+    else
+        assert(R.startupNotice and not R.db.lastUpdateVersion)
     end
-    closeSpecialFrames()
-    animate(.2)
-    assert(notice:IsShown() and notice:GetAlpha()==1,"notice closed during loading")
-    escape:OnEvent("PLAYER_ENTERING_WORLD")
-    closeSpecialFrames()
-    animate(.2)
-    assert(notice:IsShown() and escape:IsShown())
 end
 local function testUpgrade()
     local notice=assert(R.startupNotice)
+    assert(notice:IsShown() and notice.parent==UIParent and notice.strata=="DIALOG")
+    assert(not notice.mouseEnabled and notice.point[1]=="CENTER")
+    local dialog=checkUpdateNotice(notice)
     animate(.2)
+    animate(.01)
+    assert(dialog.point[1]=="TOPLEFT","fade reset the dragged position")
+    fire("LOADING_SCREEN_DISABLED")
+    assert(R.startupNotice==notice)
     local escape,ok
     for _,widget in ipairs(frames) do
         if widget.name=="RallyCallUpdateEscape" then escape=widget end
@@ -358,7 +360,6 @@ local function testUpgrade()
     end
     assert(ok.parent.parent==notice and ok.parent.mouseEnabled and notice:GetAlpha()==1)
     assert(escape.parent==notice and escape:IsShown())
-    finishNoticeLoading(notice,escape)
     assert(R.db.lastUpdateVersion==R.updateVersion)
     assert(UISpecialFrames[#UISpecialFrames]==escape.name)
     escape:Hide()
@@ -371,7 +372,7 @@ local function testUpgrade()
     animate(.2)
     assert(R.panel:IsShown() and not notice:IsShown() and not R.updateNotice)
     assert(#requests==0)
-    print("PASS standalone upgrade notice at addon load, Escape and lazy panel open")
+    print("PASS draggable notice after loading, Escape and lazy panel open")
 end
 if arg[2]=="release" then
     testUpgrade()
@@ -2846,18 +2847,19 @@ do
         animate(.2)
         local notice=assert(R.updateNotice)
         assert(notice:IsShown() and notice:GetFrameLevel()>drawer:GetFrameLevel())
-        local dialog,flow=checkUpdateNotice(notice)
+        local dialog,flow,header=checkUpdateNotice(notice)
+        header:OnDragStart()
         local initialHeight=dialog.h
         R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
         notice:OnMouseDown()
         animate(.2)
-        assert(not notice:IsShown() and drawer:IsShown() and details:IsShown())
+        assert(not dialog.moving and not notice:IsShown() and drawer:IsShown() and details:IsShown())
         -- Simulate two additional wrapped lines when reopening at a different UI scale.
         local originalHeight=flow:GetStringHeight()
         function flow:GetStringHeight() return originalHeight+40 end
         replay:OnClick()
         animate(.2)
-        assert(flow.wrap and dialog.h==initialHeight+40)
+        assert(dialog.point[1]=="CENTER" and flow.wrap and dialog.h==initialHeight+40)
         flow.GetStringHeight=nil
         local close=find(function(w)
             return w.icon and w.icon._kind=="xRegular" and w.parent.parent.parent==notice
@@ -4061,13 +4063,19 @@ do
         local events=frames[#frames]
         events:OnEvent("ADDON_LOADED","RallyCall")
         assert(not addon.panel:IsShown() and addon.buildPanel)
+        assert(not addon.startupNotice)
+        events:OnEvent("PLAYER_LOGIN")
+        events:OnEvent("PLAYER_ENTERING_WORLD",false,true)
+        assert(not addon.startupNotice)
+        events:OnEvent("LOADING_SCREEN_DISABLED")
         return addon,events
     end
     local upgraded,events=login("0.1.10","0.1.10")
     local notice=assert(upgraded.startupNotice)
     assert(notice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.9")
     local escape=findWidget(function(w) return w.name=="RallyCallUpdateEscape" and w.parent==notice end)
-    finishNoticeLoading(notice,escape)
+    animate(.2)
+    animate(.01)
     assert(RallyCallDB.lastUpdateVersion=="0.1.10")
     local ok=findWidget(function(w)
         return w.caption and w.caption.text==upgraded.L("UPDATE_OK") and w.parent.parent==notice
@@ -4076,15 +4084,15 @@ do
     animate(.2)
     assert(not notice:IsShown() and not notice.OnUpdate)
     assert(not escape:IsShown())
-    events:OnEvent("PLAYER_LOGIN")
+    events:OnEvent("LOADING_SCREEN_DISABLED")
+    assert(upgraded.startupNotice==notice and not notice:IsShown())
     RallyCall_Toggle()
     assert(not notice:IsShown() and not upgraded.updateNotice)
     upgraded.panel:Hide()
     assert(not login("0.1.10","0.1.10").startupNotice)
     assert(not login("0.1.10-dev","0.1.10").startupNotice)
-    local rollback,rollbackEvents=login("0.1.9","0.1.9")
+    local rollback=login("0.1.9","0.1.9")
     assert(not rollback.startupNotice)
-    rollbackEvents:OnEvent("PLAYER_LOGIN")
     RallyCall_Toggle()
     rollback.showUpdateNotice()
     assert(rollback.updateNotice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.10")
@@ -4094,5 +4102,5 @@ do
     assert(nextNotice:IsShown())
     nextNotice:Close()
     assert(not login("0.2.0","0.2.0").startupNotice)
-    print("PASS update notice at addon load, acknowledgment, reload, version ordering, dev parity, rollback and stale highlights")
+    print("PASS update notice after loading, acknowledgment, reload, version ordering, dev parity, rollback and stale highlights")
 end

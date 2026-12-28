@@ -790,7 +790,8 @@ local function newerVersion(current, previous)
 end
 
 -- Our saved variables are available before login and before the main UI exists.
-local function addonLoaded()
+local pendingNotice
+local function addonLoaded(events)
     firstLogin = RallyCallDB == nil
     RallyCallDB = RallyCallDB or {}
     R.db = RallyCallDB
@@ -802,7 +803,8 @@ local function addonLoaded()
     if firstLogin then
         R.db.lastUpdateVersion = version
     else
-        R.showStartupNotice()
+        pendingNotice = true
+        events:RegisterEvent("LOADING_SCREEN_DISABLED")
     end
 end
 
@@ -818,7 +820,14 @@ events:SetScript("OnEvent",function(self,event,first,second)
     if event=="ADDON_LOADED" then
         if first==addon then
             self:UnregisterEvent(event)
-            addonLoaded()
+            addonLoaded(self)
+        end
+        return
+    elseif event=="LOADING_SCREEN_DISABLED" then
+        self:UnregisterEvent(event)
+        if pendingNotice then
+            pendingNotice = nil
+            R.showStartupNotice()
         end
         return
     end

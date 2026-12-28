@@ -20,7 +20,8 @@ the same changes, compatibility information, and a direct link to the versioned 
    Update the three `UPDATE_LABEL_*` and `UPDATE_DETAIL_*` pairs for secondary changes.
    If the featured action changes, adjust the illustrated row in `Panel.lua` as well.
    Check both languages under Settings → About & Help → What’s New. A version mismatch
-   hides the notice. Existing players should see it once when the updated addon loads.
+   hides the notice. Existing players should see it once after the loading screen clears,
+   without opening RallyCall. Check title bar dragging on startup and replay.
 5. Run the generator from the repository root, replacing the example version as needed.
 
 ```sh

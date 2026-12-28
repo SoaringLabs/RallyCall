@@ -962,12 +962,30 @@ local function createUpdateNotice(parent, overlay, onDismiss)
     })
     footerText:SetWidth(contentW - okW - 12)
 
-    local closing
+    local closing, dragging
+    local function stopDrag()
+        if not dragging then return end
+        dragging = false
+        dialog:StopMovingOrSizing()
+    end
+    dialog:SetMovable(true)
+    dialog:SetClampedToScreen(true)
+    header:EnableMouse(true)
+    header:RegisterForDrag("LeftButton")
+    header:SetScript("OnDragStart", function()
+        if closing then return end
+        dragging = true
+        dialog:StartMoving()
+    end)
+    header:SetScript("OnDragStop", stopDrag)
+    shade:SetScript("OnHide", stopDrag)
+
     local function close()
         if closing then return end
         closing = true
+        stopDrag()
         if onDismiss then onDismiss() end
-        DS.transitionDialog(shade, dialog, shade:GetAlpha(), 0, function() shade:Hide() end)
+        DS.disappear(shade, "panel")
     end
     DS.createButton(header, {
         x = W - 2 - 6 - 24, y = 6, w = 24, h = 24,
@@ -1062,14 +1080,14 @@ local function createUpdateNotice(parent, overlay, onDismiss)
     end
 
     if overlay then shade:SetScript("OnMouseDown", close) end
-    -- A temporary UIParent hide during loading must not freeze the fade at zero.
-    shade:SetScript("OnHide", function(self)
-        if not self:IsShown() then self:SetScript("OnUpdate", nil) end
-    end)
     shade.Close = close
     function shade:Open()
         closing = false
-        DS.transitionDialog(self, dialog, self:IsShown() and self:GetAlpha() or 0, 1)
+        -- Only fade opacity. Reanchoring during the fade would undo a drag.
+        dialog:ClearAllPoints()
+        dialog:SetPoint("CENTER", self, "CENTER")
+        self:Show()
+        DS.appear(self, "panel")
         -- Measure after Show so wrapped strings use the current UI scale.
         layout()
     end
@@ -1084,17 +1102,12 @@ function R.showStartupNotice()
     local notice = createUpdateNotice(UIParent, nil, markShown)
     R.startupNotice = notice
     local escape = CreateFrame("Frame","RallyCallUpdateEscape",notice)
-    -- Login can hide every UISpecialFrame. Open immediately, but expose the
-    -- Escape target only after world entry and the first visible fade-in.
-    escape:RegisterEvent("PLAYER_ENTERING_WORLD")
-    escape:SetScript("OnEvent",function(self,event)
-        self:UnregisterEvent(event)
-        self:SetScript("OnUpdate",function(frame)
-            if notice:GetAlpha()<1 then return end
-            frame:SetScript("OnUpdate",nil)
-            table.insert(UISpecialFrames,"RallyCallUpdateEscape")
-            markShown()
-        end)
+    -- The child only receives updates while the notice is visible.
+    escape:SetScript("OnUpdate",function(self)
+        if notice:GetAlpha()<1 then return end
+        self:SetScript("OnUpdate",nil)
+        table.insert(UISpecialFrames,"RallyCallUpdateEscape")
+        markShown()
     end)
     escape:SetScript("OnHide",function(self)
         if not self:IsShown() and notice:IsShown() then notice:Close() end
