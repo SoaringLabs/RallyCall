@@ -831,7 +831,7 @@ events:SetScript("OnEvent",function(self,event,first,second)
         end
         return
     end
-    if loggedIn then R.recruitEvent(event) end
+    if loggedIn then R.recruitEvent(event,first) end
     if event=="PLAYER_LOGIN" then
         R.db.showIntro = R.db.showIntro ~= false
         R.db.directIntro = R.db.directIntro == true
@@ -884,8 +884,7 @@ events:SetScript("OnEvent",function(self,event,first,second)
             if not groupGone and not IsInGroup() then groupGone=true end
         elseif not C_LFGList.HasActiveEntryInfo() then entryGone=true end
         redrawPending=true
-    elseif event=="PLAYER_LEVEL_UP" or event=="LFG_LIST_AVAILABILITY_UPDATE" or
-        (event=="CVAR_UPDATE" and R.clean(first)=="disableSuggestedLevelActivityFilter") then
+    elseif R.isCatalogChange(event,first) then
         if R.invalidateCatalog then R.invalidateCatalog() end
         if not menuDirty then
             menuDirty=true

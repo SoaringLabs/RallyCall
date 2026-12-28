@@ -72,6 +72,11 @@ local function mapBefore(a,b)
     return nameBefore(a,b)
 end
 
+function R.isCatalogChange(event, first)
+    return event=="PLAYER_LEVEL_UP" or event=="LFG_LIST_AVAILABILITY_UPDATE"
+        or (event=="CVAR_UPDATE" and clean(first)=="disableSuggestedLevelActivityFilter")
+end
+
 function R.catalog(groupMaps,wanted)
     local groups={}
     local rows={}

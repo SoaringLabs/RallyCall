@@ -239,6 +239,20 @@ local function hasText(fragment)
     end
     return false
 end
+-- Mock widgets default to visible until explicitly hidden. Ignore labels
+-- retained under a hidden parent or in another window.
+local function showsLabel(container, label)
+    for _, widget in ipairs(frames) do
+        if widget.text == label then
+            local node = widget
+            while node and node.shown ~= false do
+                if node == container then return true end
+                node = node.parent
+            end
+        end
+    end
+    return false
+end
 local function checkArtwork()
     for _,w in ipairs(frames) do
         local value=(w.text or "").." "..(w.texture or "")
@@ -1044,7 +1058,8 @@ do
         R.invalidateCatalog()
         R.menu()
         category("地下城")
-        assert(not menu.realHeader:IsShown() and menu.scroll.view.point[3]==-4 and hasText("暂无可选活动"))
+        assert(not menu.realHeader:IsShown() and menu.scroll.view.point[3]==-4)
+        assert(showsLabel(menu, "当前没有可选的活动"))
         menu:OnEvent("QUEST_LOG_UPDATE")
         menu:OnEvent("CURRENCY_DISPLAY_UPDATE",3469)
         menu:OnEvent("LOOT_CLOSED")
@@ -3624,6 +3639,7 @@ do
     R.openRecruit()
     assert(grid.h==320)
     view:OnMouseWheel(-5)
+    R.recruitEvent("LFG_LIST_AVAILABILITY_UPDATE")
     assert(view:GetVerticalScroll()==108)
     for i=1,17 do click("副本"..i) end
     assert(hasText("已选 16 / 17"))
@@ -3636,12 +3652,34 @@ do
     local tabs=control("地下城").parent
     assert(tabs.w==710 and tabs.h==38 and control("地下城").underline:IsShown())
     assert(control("团队副本").h==32 and control("团队副本")._variant=="ghost")
+    local oldLevel = UnitLevel
+    UnitLevel = function() return 52 end
     click("团队副本")
+    assert(showsLabel(dialog, "尚未解锁团队副本"), "missing recruitment raid level hint")
+    assert(showsLabel(dialog, "角色达到 60 级后即可查看团队副本"))
+    assert(showsLabel(dialog, "当前等级：52 / 60"))
+    assert(not showsLabel(dialog, "已选 0 / 0") and not showsLabel(dialog, "请至少选择一项活动"))
+    assert(not control("发布招募")._enabled)
+    local language = R.locale
+    R.locale = "enUS"
+    R.recruitEvent("CVAR_UPDATE", "unrelatedSetting")
+    assert(showsLabel(dialog, "当前等级：52 / 60"))
+    R.recruitEvent("CVAR_UPDATE", "disableSuggestedLevelActivityFilter")
+    assert(showsLabel(dialog, "Raids not unlocked yet") and showsLabel(dialog, "Current level: 52 / 60"))
+    R.locale = language
+    R.recruitEvent("LFG_LIST_AVAILABILITY_UPDATE")
+    assert(showsLabel(dialog, "当前等级：52 / 60"))
+    UnitLevel = oldLevel
+    R.recruitEvent("PLAYER_LEVEL_UP", 60)
+    assert(showsLabel(dialog, "暂无可用的团队副本") and not showsLabel(dialog, "当前等级：52 / 60"))
     assert(view:GetVerticalScroll()==0)
     assert(control("团队副本").underline:IsShown() and not control("地下城").underline:IsShown())
     assert(not control("清空"):IsShown() and not control("副本17"):IsShown())
     click("任务和地图")
     assert(control("任务和地图").underline:IsShown())
+    assert(showsLabel(dialog, "当前没有可选的活动") and not showsLabel(dialog, "尚未解锁团队副本"))
+    click("团队副本")
+    assert(showsLabel(dialog, "暂无可用的团队副本") and not showsLabel(dialog, "当前等级：52 / 60"))
     click("自定义")
     assert(control("自定义").underline:IsShown())
     local save=control("发布招募")
@@ -3766,6 +3804,35 @@ do
         return find(function(w) return w.countBadge and w.caption and w.caption.text==name end)
     end
 
+    do
+        local oldLevel, raids = UnitLevel, availRaids
+        availRaids = {}
+        R.invalidateCatalog()
+        for _, tab in ipairs({"查找队伍", "查找玩家"}) do
+            UnitLevel = function() return 59 end
+            button(tab):OnClick()
+            selector:OnClick(); animate(.2)
+            findMenuRow("黑石深渊"):OnClick()
+            findCatBtn("团队副本"):OnClick()
+            assert(showsLabel(menu, "尚未解锁团队副本") and showsLabel(menu, "当前等级：59 / 60"), tab)
+            assert(menu.footer.summary.text == "地下城 1 项" and menu.footer.applyBtn._enabled)
+            findCatBtn("地下城"):OnClick()
+            assert(not showsLabel(menu, "尚未解锁团队副本") and findMenuRow("黑石深渊").checkMark:IsShown())
+            UnitLevel = oldLevel
+            findCatBtn("团队副本"):OnClick()
+            assert(showsLabel(menu, "暂无可用的团队副本"))
+            menu.footer.cancelBtn:OnClick(); animate(.2)
+        end
+        button("查找队伍"):OnClick()
+        availRaids = raids
+        R.invalidateCatalog()
+        UnitLevel = function() return 59 end
+        selector:OnClick(); animate(.2)
+        findCatBtn("团队副本"):OnClick()
+        assert(not showsLabel(menu, "尚未解锁团队副本") and findMenuRow("熔火之心"):IsShown())
+        menu.footer.cancelBtn:OnClick(); animate(.2)
+        UnitLevel = oldLevel
+    end
     -- 1. Open popover, check 5 dungeons (no cap of 3), verify draft-only behavior
     selector:OnClick()
     animate(.2)

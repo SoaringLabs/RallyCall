@@ -12,7 +12,7 @@ MODULES = ("Locales/enUS.lua", "Locales/zhCN.lua", "Locale.lua",
     "DesignSystem.lua", "Model.lua", "Client.lua", "Reals.lua", "Panel.lua", "Recruit.lua", "Main.lua")
 FILES = (
     "RallyCall.toc", "Bindings.xml", "Refresh.tga", "RallyCall.tga", "LICENSE",
-    "RallyPlate.tga", "RallyValley.blp", "RallyHorn.tga", "UsersThree.tga",
+    "RallyPlate.tga", "RallyValley.blp", "RallyHorn.tga", "RaidLock.tga", "UsersThree.tga",
     "User.tga", "GearSix.tga", "XRegular.tga", "PlusRegular.tga", "Phosphor-LICENSE.txt",
     *MODULES,
 )
