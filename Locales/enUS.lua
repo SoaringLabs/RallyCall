@@ -482,6 +482,26 @@ R.LOCALE.enUS = {
     FEEDBACK = "Issues",
     GITHUB_ISSUES_FEEDBACK = "GitHub Issues",
     ABOUT_HELP = "About & Help",
+    UPDATE_NOTICE = "What’s New",
+    UPDATE_OK = "Got it",
+    UPDATE_VERSION = "0.1.5",
+    UPDATE_CONTENT = {
+        headline = "Save a character intro",
+        lead = "Click Intro next to Whisper to avoid retyping your message.",
+        example = { context = "Group list", secondary = "Whisper", primary = "Intro" },
+        steps = {
+            "Write your intro once. Saving it won’t send a whisper.",
+            "Click |cffece7deIntro|r again to fill in a whisper. Press |cffece7deEnter|r to send. |cffece7deRight-click|r Intro to edit.",
+        },
+        hint = "In |cffcac2b5Settings → Intro|r, hide the button or choose Send directly. You’ll be asked to confirm before sending again to the same group.",
+        section = "Settings & interface",
+        changes = {
+            { "Grouped settings", "General, Intro, Interface and About & Help" },
+            { "Wider group list", "More room for recruitment notes" },
+            { "Interface", "Shorter hints. Menus and the main window fade out on close." },
+        },
+    },
+    UPDATE_FOOTER = "Shown once · Reopen in About & Help",
     -- Entrance zones, raid encounter fallbacks.
     ZONE_1413 = "The Barrens",
     ZONE_1422 = "Western Plaguelands",

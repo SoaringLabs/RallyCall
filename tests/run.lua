@@ -104,6 +104,11 @@ for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStr
     RegisterEvent UnregisterEvent AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
     methods[word]=function() end
 end
+function methods:SetMovable(value) self.movable=value end
+function methods:SetClampedToScreen(value) self.clamped=value end
+function methods:RegisterForDrag(button) self.dragButton=button end
+function methods:StartMoving() self.moving=true end
+function methods:StopMovingOrSizing() self.moving=false end
 function methods:SetPropagateKeyboardInput(value) self.propagate=value end
 function methods:EnableMouse(enabled) self.mouseEnabled=enabled end
 function methods:SetTextColor(r,g,b) self.textColor=table.concat({r,g,b},",") end
@@ -140,6 +145,7 @@ function methods:GetWidth() return self.w or 160 end
 function methods:GetStringWidth() return #(self.text or "")*5 end
 function methods:SetWordWrap(value) self.wrap=value end
 function methods:SetMaxLines(value) self.maxLines=value end
+function methods:GetLineHeight() return self.lineHeight or self.fontSize end
 function methods:GetStringHeight() return 15 end
 function methods:GetEffectiveScale() return 1 end
 function methods:GetLeft() return self.left or 10 end
@@ -182,9 +188,13 @@ function methods:GetUnboundedStringWidth() return self.naturalWidth or self:GetS
 RAID_CLASS_COLORS.MAGE={colorStr="ff69ccf0"}
 RAID_CLASS_COLORS.DRUID={colorStr="ffff7d0a"}
 RAID_CLASS_COLORS.PRIEST={colorStr="ffffffff"}
+local addonVersion
+for line in io.lines(root.."RallyCall.toc") do
+    addonVersion = line:match("^## Version: (.+)$") or addonVersion
+end
 C_AddOns={GetAddOnMetadata=function(name, field)
     assert(name=="RallyCall" and field=="Version")
-    return "test-version"
+    return addonVersion
 end}
 CLASS_ICON_TCOORDS={DRUID={.75,1,0,.25}}
 local active
@@ -252,6 +262,103 @@ for locale,strings in pairs(R.LOCALE) do
         end
     end
 end
+-- Both languages must describe the same blocks, including array lengths.
+do
+    local function compare(a,b)
+        assert(type(a)==type(b))
+        if type(a)=="string" then
+            assert(a:find("%S") and b:find("%S"))
+        else
+            for k,v in pairs(a) do compare(v,b[k]) end
+            for k in pairs(b) do assert(a[k]) end
+        end
+    end
+    local data=R.LOCALE.enUS.UPDATE_CONTENT
+    compare(data,R.LOCALE.zhCN.UPDATE_CONTENT)
+    for _,key in ipairs({"headline","lead","hint","section"}) do
+        assert(not data[key] or type(data[key])=="string",key)
+    end
+    for _,step in ipairs(data.steps or {}) do assert(type(step)=="string") end
+    assert(data.headline or data.lead or data.hint or #(data.steps or {})+#(data.changes or {})>0)
+    if data.example then
+        assert(type(data.example.context)=="string" and type(data.example.primary)=="string")
+        assert(not data.example.secondary or type(data.example.secondary)=="string")
+    end
+    for _,row in ipairs(data.changes or {}) do
+        assert(#row==2 and type(row[1])=="string" and type(row[2])=="string")
+    end
+end
+
+local function checkUpdateNotice(notice,addon)
+    addon=addon or R
+    local data=addon.L("UPDATE_CONTENT")
+    local labels,buttons,art,pips,view={},0,{},{},nil
+    local function plain(text)
+        return (text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""))
+    end
+    for _,widget in ipairs(frames) do
+        local parent=widget.parent
+        while parent and parent~=notice do parent=parent.parent end
+        if parent then
+            if widget.text then labels[plain(widget.text)]=widget end
+            if widget.texture then art[widget.texture]=widget end
+            if widget.kind=="Button" then buttons=buttons+1 end
+            if widget.kind=="ScrollFrame" then view=widget end
+            if widget.w==3 and widget.h==3 then pips[#pips+1]=widget end
+        end
+    end
+    local function label(value) return assert(labels[plain(value)],value) end
+    local ok=label(addon.L("UPDATE_OK")).parent
+    local dialog=ok.parent
+    assert(dialog.parent==notice and dialog.w==464 and dialog.point[1]=="CENTER")
+    assert(view.parent==dialog and label(addon.L("UPDATE_FOOTER")).parent==dialog)
+    label("v"..addon.updateVersion.." "..addon.L("UPDATE_NOTICE"))
+    assert(ok.w==84 and ok.h==28 and buttons==2)
+    local valley=art["Interface\\AddOns\\RallyCall\\RallyValley.blp"]
+    assert(art[R.DS.media.logo] and (not valley)==(not data.headline))
+    if valley then
+        assert(valley.w==224 and valley.h==82 and valley.coords[1]==0.36 and valley.coords[4]==0.64)
+        label(data.headline)
+    end
+    if data.lead then label(data.lead) end
+    if data.example then
+        local ex=data.example
+        local chip=label(ex.primary).parent
+        assert(not chip.mouseEnabled and not chip.OnClick and not chip.OnMouseDown)
+        assert(chip.parent.w==430 and chip.parent.h==36)
+        label(ex.context)
+        if ex.secondary then
+            local secondary=label(ex.secondary).parent
+            assert(secondary.point[2]==chip and not secondary.mouseEnabled)
+        end
+    end
+    for _,step in ipairs(data.steps or {}) do label(step) end
+    local function assertMarker(marker,text,gap)
+        local point=marker.point
+        assert(point[1]=="RIGHT" and point[2]==text and point[3]=="TOPLEFT")
+        assert(point[4]==-gap and point[5]==-text:GetLineHeight()/2)
+    end
+    local gear=art[R.DS.media.gearSix]
+    assert((not gear)==(not data.hint))
+    if gear then assertMarker(gear,label(data.hint),7) end
+    assert(#pips==#(data.changes or {}))
+    if data.section and #pips>0 then label(data.section) end
+    for i,pip in ipairs(pips) do
+        local title=pip.point[2]
+        assert(plain(title.text)==plain(data.changes[i][1]))
+        assertMarker(pip,title,8)
+        label(data.changes[i][2])
+    end
+    local header=label(addon.L("RALLYCALL")).parent
+    assert(header.parent==dialog and header.mouseEnabled and header.dragButton=="LeftButton")
+    assert(dialog.movable and dialog.clamped)
+    header:OnDragStart()
+    assert(dialog.moving and not addon.panel.moving)
+    dialog:SetPoint("TOPLEFT",UIParent,"TOPLEFT",45,-60)
+    header:OnDragStop()
+    assert(not dialog.moving)
+    return dialog,view,header,label
+end
 local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
 local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
@@ -262,13 +369,61 @@ do
     local original, hints = print, 0
     print=function(msg) if msg:find("/rally",1,true) then hints=hints+1 end end
     local firstLogin = RallyCallDB == nil
+    fire("ADDON_LOADED","SomeOtherAddon")
+    assert(not R.db and not R.startupNotice)
+    fire("ADDON_LOADED","RallyCall")
+    assert(R.updateVersion==addonVersion:gsub("%-dev$",""))
+    assert(R.db.lastUpdateVersion==(firstLogin and R.updateVersion or nil))
+    assert(not R.panel:IsShown() and R.buildPanel and #requests==0)
+    assert(not R.startupNotice)
     fire("PLAYER_LOGIN")
     print=original
     assert(hints==(firstLogin and 1 or 0))
     assert(R.db.showIntro==true and R.db.directIntro==false and R.introduction()=="")
+    fire("PLAYER_ENTERING_WORLD",true,false)
+    animate(.2)
+    assert(not R.startupNotice and not R.panel:IsShown() and R.buildPanel)
+    fire("LOADING_SCREEN_DISABLED")
+    if firstLogin then
+        assert(not R.startupNotice)
+    else
+        assert(R.startupNotice and not R.db.lastUpdateVersion)
+    end
+end
+local function testUpgrade()
+    local notice=assert(R.startupNotice)
+    assert(notice:IsShown() and notice.parent==UIParent and notice.strata=="DIALOG")
+    assert(not notice.mouseEnabled and notice.point[1]=="CENTER")
+    local dialog=checkUpdateNotice(notice)
+    animate(.2)
+    animate(.01)
+    assert(dialog.point[1]=="TOPLEFT","fade reset the dragged position")
+    fire("LOADING_SCREEN_DISABLED")
+    assert(R.startupNotice==notice)
+    local escape,ok
+    for _,widget in ipairs(frames) do
+        if widget.name=="RallyCallUpdateEscape" then escape=widget end
+        if widget.caption and widget.caption.text==R.L("UPDATE_OK") then ok=widget end
+    end
+    assert(ok.parent.parent==notice and ok.parent.mouseEnabled and notice:GetAlpha()==1)
+    assert(escape.parent==notice and escape:IsShown())
+    assert(R.db.lastUpdateVersion==R.updateVersion)
+    assert(UISpecialFrames[#UISpecialFrames]==escape.name)
+    escape:Hide()
+    animate(.05)
+    assert(notice:IsShown() and notice:GetAlpha()<1)
+    animate(.2)
+    assert(not notice:IsShown() and not R.panel:IsShown() and R.buildPanel)
+    fire("PLAYER_REGEN_ENABLED")
+    SlashCmdList.RALLYCALL()
+    animate(.2)
+    assert(R.panel:IsShown() and not notice:IsShown() and not R.updateNotice)
+    assert(#requests==0)
+    print("PASS draggable notice after loading, Escape and lazy panel open")
 end
 if arg[2]=="release" then
-    R.panel:Show()
+    testUpgrade()
+    assert(hasText("更新公告"))
     assert(hasText("查找队伍") and R.locale=="zhCN")
     assert(R.activityName(812,"客户端原名")=="客户端原名")
     assert(R.activityName(812,"")=="黑石塔下层")
@@ -284,7 +439,8 @@ end
 if arg[2]=="preview" then
     C_CurrencyInfo={GetCurrencyInfo=function() return {quantity=9} end}
     C_QuestLog={IsQuestFlaggedCompleted=function(id) return id==83971 end}
-    R.panel:Show()
+    testUpgrade()
+    assert(hasText("What’s New"))
     assert(hasText("Find Groups") and hasText("Dungeons") and not hasText("地下城"))
     -- Exercise the English controls with their real frame widths.
     for _,widget in ipairs(frames) do
@@ -517,6 +673,7 @@ end
 local entry=findWidget(function(w) return w.name=="RallyCallLauncher" end)
 entry:OnMouseDown()
 entry:OnClick()
+assert(not R.startupNotice and not R.updateNotice,"a new install should only see the welcome hint")
 assert(#requests==0 and R.panel:IsShown() and R.sortMode=="latest" and not hasText("显示单人"))
 assert(_G.settingsButton==nil,"settings button must stay local to RallyCall")
 checkArtwork()
@@ -1302,7 +1459,7 @@ assert(R.panel:GetWidth()==972 and hasText("团队"))
 local summary=findWidget(function(w) return w.text=="共 1 条" end)
 local order=findWidget(function(w) return w.text=="人数多优先" end)
 do
-    local version=findWidget(function(w) return w.text=="vtest-version" end)
+    local version=findWidget(function(w) return w.text=="v"..addonVersion end)
     assert(version.parent==summary.parent and version.point[2]+version.w==R.panel:GetWidth()-16)
     assert(version.fontSize<order.fontSize)
     local function checkFooterGaps()
@@ -2637,7 +2794,7 @@ do
         assert(R.panel:IsShown() and R.panel:GetAlpha()==1)
     end
     gear:OnClick()
-    assert(drawer:IsShown() and hasText("test-version"))
+    assert(drawer:IsShown() and hasText(addonVersion))
     local shade=drawer.parent
     assert(shade:IsShown() and shade.mouseEnabled and shade:GetFrameStrata()=="HIGH")
     assert(drawer:GetFrameLevel()>shade:GetFrameLevel() and shade:GetFrameLevel()>action:GetFrameLevel())
@@ -2732,6 +2889,27 @@ do
         local details=find(function(w) return w.text=="github.com/SoaringLabs/RallyCall" end).parent
         assert(details:IsShown() and not common:IsShown() and not appearance:IsShown())
         assert(about._state=="active" and about.accentBar:IsShown() and about.icon._kind=="info")
+        local replay=button("更新公告")
+        replay:OnClick()
+        animate(.2)
+        local notice=assert(R.updateNotice)
+        assert(notice:IsShown() and notice:GetFrameLevel()>drawer:GetFrameLevel())
+        local dialog,view,header=checkUpdateNotice(notice)
+        header:OnDragStart()
+        local initialHeight=dialog.h
+        R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
+        notice:OnMouseDown()
+        animate(.2)
+        assert(not dialog.moving and not notice:IsShown() and drawer:IsShown() and details:IsShown())
+        replay:OnClick()
+        animate(.2)
+        assert(dialog.point[1]=="CENTER" and view:GetVerticalScroll()==0 and dialog.h==initialHeight)
+        local close=find(function(w)
+            return w.icon and w.icon._kind=="xRegular" and w.parent.parent.parent==notice
+        end)
+        close:OnClick()
+        animate(.2)
+        assert(not notice:IsShown() and R.updateNotice==notice and R.db.lastUpdateVersion==addonVersion)
         button("界面外观"):OnClick()
         assert(appearance:IsShown() and not details:IsShown())
     end
@@ -3165,8 +3343,10 @@ do
     local login=frames[#frames]
     local originalPrint=print
     print=function(msg) assert(not msg:find("/rally",1,true)) end
+    login:OnEvent("ADDON_LOADED","RallyCall")
     login:OnEvent("PLAYER_LOGIN")
     print=originalPrint
+    assert(not restored.startupNotice and not restored.updateNotice)
     restored.panel:Show()
     assert(restored.db.delay==60 and restored.auto and restored.sortMode==R.sortMode)
     assert(restored.panel.scale==1.1 and restored.db.locked and restored.db.transparency==40)
@@ -3910,4 +4090,105 @@ do
     api.GetSearchResults, api.GetSearchResultInfo, api.GetSearchResultMemberCounts, api.GetSearchResultPlayerInfo = oldResults, oldResInfo, oldCounts, oldPlayer
     C_Map, C_SuperTrack, CreateVector2D, WorldMapFrame, GetCVarBool = oldMap, oldTrack, oldVector, oldWorldMap, oldCVar
     print("PASS RALLYCALL-32 multi-select, draft lifecycle, row entrance pins, map return, multi-hit UI, dedup, invalidation and shared tab results")
+end
+
+do
+    -- Simulate updates and rollbacks using the same account across UI reloads.
+    RallyCallDB={lastUpdateVersion="0.1.9"}
+    local function login(version,content,fixture)
+        local addon={}
+        addonVersion=version
+        for line in io.lines(root.."RallyCall.toc") do
+            local path=line:match("^([%w_/]+%.lua)%s*$")
+            if path then assert(loadfile(root..path))("RallyCall",addon) end
+        end
+        addon.LOCALE.zhCN.UPDATE_VERSION=content
+        if fixture then addon.LOCALE.zhCN.UPDATE_CONTENT=fixture end
+        local events=frames[#frames]
+        events:OnEvent("ADDON_LOADED","RallyCall")
+        assert(not addon.panel:IsShown() and addon.buildPanel)
+        assert(not addon.startupNotice)
+        events:OnEvent("PLAYER_LOGIN")
+        events:OnEvent("PLAYER_ENTERING_WORLD",false,true)
+        assert(not addon.startupNotice)
+        events:OnEvent("LOADING_SCREEN_DISABLED")
+        return addon,events
+    end
+    local upgraded,events=login("0.1.10","0.1.10")
+    local notice=assert(upgraded.startupNotice)
+    assert(notice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.9")
+    local escape=findWidget(function(w) return w.name=="RallyCallUpdateEscape" and w.parent==notice end)
+    animate(.2)
+    animate(.01)
+    assert(RallyCallDB.lastUpdateVersion=="0.1.10")
+    local ok=findWidget(function(w)
+        return w.caption and w.caption.text==upgraded.L("UPDATE_OK") and w.parent.parent==notice
+    end)
+    ok:OnClick()
+    animate(.2)
+    assert(not notice:IsShown() and not notice.OnUpdate)
+    assert(not escape:IsShown())
+    events:OnEvent("LOADING_SCREEN_DISABLED")
+    assert(upgraded.startupNotice==notice and not notice:IsShown())
+    RallyCall_Toggle()
+    assert(not notice:IsShown() and not upgraded.updateNotice)
+    upgraded.panel:Hide()
+    assert(not login("0.1.10","0.1.10").startupNotice)
+    assert(not login("0.1.10-dev","0.1.10").startupNotice)
+    local rollback=login("0.1.9","0.1.9")
+    assert(not rollback.startupNotice)
+    RallyCall_Toggle()
+    rollback.showUpdateNotice()
+    assert(rollback.updateNotice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.10")
+    local stale=login("0.2.0","0.1.10")
+    assert(not stale.updateVersion and not stale.startupNotice and RallyCallDB.lastUpdateVersion=="0.1.10")
+    local nextNotice=login("0.2.0","0.2.0").startupNotice
+    assert(nextNotice:IsShown())
+    nextNotice:Close()
+    assert(not login("0.2.0","0.2.0").startupNotice)
+    local fixes=login("0.2.1","0.2.1",{changes={{"Fix","One correction"}}})
+    local short,view=checkUpdateNotice(fixes.startupNotice,fixes)
+    view:OnMouseWheel(-1)
+    assert(short.h<160 and view:GetVerticalScroll()==0)
+    fixes.startupNotice:Close()
+
+    local feature=login("0.2.2","0.2.2",{
+        headline="Feature", example={context="Toolbar",primary="Filter"},
+        steps={"One","Two","Three","Four"}, hint="Tip",
+        changes={{"First","Description"},{"Second","Other"}},
+    })
+    local dialog,_,_,label=checkUpdateNotice(feature.startupNotice,feature)
+    local copy,title,nextTitle=label("Tip"),label("First"),label("Second")
+    local oldHeight,oldY=dialog.h,nextTitle.point[5]
+    copy.lineHeight,title.lineHeight=14,16
+    function copy:GetStringHeight() return 3*self.lineHeight+8 end
+    function title:GetStringHeight() return 2*self.lineHeight+4 end
+    feature.startupNotice:Open()
+    checkUpdateNotice(feature.startupNotice,feature)
+    local growth=(copy:GetStringHeight()-15)+(title:GetStringHeight()-15)
+    assert(dialog.h==oldHeight+growth and nextTitle.point[5]==oldY-growth)
+    feature.startupNotice:Close()
+
+    local many={section="Fixes",changes={}}
+    for i=1,40 do many.changes[i]={"Fix "..i,"Detail "..i} end
+    local long=login("0.2.3","0.2.3",many)
+    local window,scroll,_,lookup=checkUpdateNotice(long.startupNotice,long)
+    local body=lookup("Detail 40").parent
+    assert(window.h==560 and body.parent==scroll and body.h>scroll.h)
+    scroll:OnMouseWheel(-100)
+    assert(scroll:GetVerticalScroll()==body.h-scroll.h)
+    scroll:OnMouseWheel(1)
+    assert(scroll:GetVerticalScroll()<body.h-scroll.h)
+    local screenHeight=UIParent:GetHeight()
+    UIParent:SetHeight(480)
+    long.startupNotice:Open()
+    assert(scroll:GetVerticalScroll()==0 and window.h==408)
+    UIParent:SetHeight(screenHeight)
+    long.startupNotice:Close()
+    local stepsOnly=login("0.2.4","0.2.4",{steps={"Read the note","Try it"}})
+    local compact=checkUpdateNotice(stepsOnly.startupNotice,stepsOnly)
+    assert(compact.h<180)
+    stepsOnly.startupNotice:Close()
+    print("PASS fixes-only notice, optional example, dynamic steps, wrapping and scroll limits")
+    print("PASS update notice after loading, acknowledgment, reload, version ordering, dev parity, rollback and stale highlights")
 end

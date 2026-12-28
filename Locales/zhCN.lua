@@ -482,6 +482,26 @@ R.LOCALE.zhCN = {
     FEEDBACK = "反馈",
     GITHUB_ISSUES_FEEDBACK = "GitHub Issues",
     ABOUT_HELP = "关于与帮助",
+    UPDATE_NOTICE = "更新公告",
+    UPDATE_OK = "知道了",
+    UPDATE_VERSION = "0.1.5",
+    UPDATE_CONTENT = {
+        headline = "新增角色自荐",
+        lead = "「自荐」就在「密语」右边，找队不用反复打字。",
+        example = { context = "队伍列表", secondary = "密语", primary = "自荐" },
+        steps = {
+            "第一次点「|cffece7de自荐|r」，写下角色介绍。保存时不会发送。",
+            "再点填入密语框，按|cffece7de回车|r发送。|cffece7de右键|r可修改介绍。",
+        },
+        hint = "在「|cffcac2b5设置 → 自荐|r」可隐藏按钮或改为直接发送。同队重发需确认。",
+        section = "设置与界面",
+        changes = {
+            { "设置分组", "常用、自荐、界面外观、关于与帮助" },
+            { "队伍列表", "列表更宽，能看到更长的招募说明" },
+            { "界面细节", "精简搜索和招募提示，主窗口和菜单关闭时淡出" },
+        },
+    },
+    UPDATE_FOOTER = "每版仅提示一次 · 在「关于与帮助」回看",
     -- Entrance zones, raid encounter fallbacks.
     ZONE_1413 = "贫瘠之地",
     ZONE_1422 = "西瘟疫之地",

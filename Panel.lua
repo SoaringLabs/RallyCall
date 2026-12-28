@@ -1,5 +1,6 @@
 local addonName, R = ...
 local DS = R.DS
+R.version = C_AddOns and C_AddOns.GetAddOnMetadata(addonName, "Version") or ""
 
 local PANEL_W = 972
 local ROW_H, NOTE_INSET = 36, 1
@@ -691,16 +692,31 @@ local function characterLabel()
     return UnitName("player").."  ·  "..level.." "..classLabel(token)
 end
 
-local function createIntroEditor(parent, overlay, onSaved)
-    local shade = DS.createSurface(parent,{x=0,y=0,w=BODY_W,h=BODY_H,bg="bgShadow"})
-    shade:SetFrameLevel(overlay:GetFrameLevel()+20)
-    shade:EnableMouse(true)
-    shade:EnableMouseWheel(true)
+local function createDialogShell(parent, overlay, height, width)
+    local w = width or 420
+    local shade
+    if overlay then
+        shade = DS.createSurface(parent,{x=0,y=0,w=BODY_W,h=BODY_H,bg="bgShadow"})
+        shade:SetFrameLevel(overlay:GetFrameLevel()+20)
+        shade:EnableMouse(true)
+        shade:EnableMouseWheel(true)
+    else
+        -- Center the standalone notice without covering or blocking the game.
+        shade = CreateFrame("Frame",nil,parent)
+        shade:SetFrameStrata("DIALOG")
+        shade:SetPoint("CENTER",parent,"CENTER")
+        shade:SetSize(1,1)
+    end
     shade:Hide()
-    local dialog = DS.createSurface(shade,{w=420,h=296,bg="bgFrame",border="borderFrame",corners=true})
+    local dialog = DS.createSurface(shade,{w=w,h=height,bg="bgFrame",border="borderFrame",corners=true})
     dialog:EnableMouse(true)
-    local header = DS.createSurface(dialog,{x=1,y=1,w=418,h=36,bg="bgTitlebar"})
+    local header = DS.createSurface(dialog,{x=1,y=1,w=w-2,h=36,bg="bgTitlebar"})
     DS.addDivider(header,"HORIZONTAL",{})
+    return shade,dialog,header
+end
+
+local function createIntroEditor(parent, overlay, onSaved)
+    local shade,dialog,header = createDialogShell(parent,overlay,296)
     local title = DS.createText(header,{x=14,y=0,w=214,h=36,style="body",color="accentBright"})
     DS.createText(header,{x=230,y=0,w=140,h=36,style="caption",align="RIGHT",text=R.L("INTRO_CHARACTER")})
     local banner = DS.createSurface(dialog,{x=16,y=49,w=388,h=44,bg="accentTint",border="accentBorder"})
@@ -776,6 +792,343 @@ local function createIntroEditor(parent, overlay, onSaved)
         edit:SetFocus()
     end
     return shade
+end
+
+local function addNoticeArtwork(body)
+    -- Upper-right RallyValley.blp citadel silhouette dissolving into bgFrame
+    local valley = body:CreateTexture(nil, "BACKGROUND", nil, 1)
+    valley:SetTexture("Interface\\AddOns\\RallyCall\\RallyValley.blp")
+    valley:SetTexCoord(0.36, 1.00, 0.18, 0.64)
+    valley:SetSize(224, 82)
+    valley:SetPoint("TOPRIGHT", 0, 0)
+    valley:SetAlpha(0.86)
+    local bgR, bgG, bgB = DS.rgba("bgFrame")
+    local function addScrim(point, ox, oy, w, h, sublevel, dir, a1, a2)
+        local t = body:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+        t:SetPoint(point, valley, point, ox, oy)
+        t:SetSize(w, h)
+        if t.SetGradient and CreateColor then
+            t:SetColorTexture(1, 1, 1, 1)
+            t:SetGradient(dir, CreateColor(bgR, bgG, bgB, a1), CreateColor(bgR, bgG, bgB, a2))
+        else
+            t:SetColorTexture(bgR, bgG, bgB, (a1 + a2) * 0.5)
+        end
+    end
+    addScrim("TOPLEFT", 0, 0, 67, 82, 2, "HORIZONTAL", 1.00, 0.90)
+    addScrim("TOPLEFT", 67, 0, 90, 82, 2, "HORIZONTAL", 0.90, 0.36)
+    addScrim("TOPLEFT", 157, 0, 67, 82, 2, "HORIZONTAL", 0.36, 0.48)
+    addScrim("TOPLEFT", 0, 0, 224, 38, 3, "VERTICAL", 0.10, 0.22)
+    addScrim("BOTTOMLEFT", 0, 0, 224, 44, 3, "VERTICAL", 1.00, 0.10)
+end
+
+-- A non-interactive example row. Keep the highlighted action on the right.
+local function createNoticeExample(body, example, width)
+    local row = DS.createSurface(body, { w = width, h = 36, bg = "bgInput", border = "borderControl" })
+    local context = DS.createText(row, { size = 11, color = { 0.522, 0.494, 0.447, 1 }, text = example.context })
+    context:SetPoint("LEFT", row, "LEFT", 12, 0)
+    context:SetHeight(36)
+    local function chip(text, active)
+        local box = DS.createSurface(row, {
+            w = 48, h = 21, bg = active and "bgControlActive" or "transparent",
+            border = active and "borderFocus" or "borderSubtle",
+        })
+        local label = DS.createText(box, {
+            size = 11, align = "CENTER", text = text,
+            color = active and "accentBright" or { 0.541, 0.514, 0.471, 1 },
+        })
+        label:SetPoint("CENTER")
+        local w = math.min(128, math.max(48, math.ceil(measureWidth(label)) + 18))
+        box:SetWidth(w)
+        label:SetWidth(w - 12)
+        return box
+    end
+    local primary = chip(example.primary, true)
+    primary:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+    local sheen = primary:CreateTexture(nil, "ARTWORK")
+    sheen:SetPoint("TOPLEFT", 1, -1)
+    sheen:SetPoint("TOPRIGHT", -1, -1)
+    sheen:SetHeight(1)
+    local r,g,b = DS.rgba("accentBright")
+    sheen:SetColorTexture(r,g,b,0.16)
+    local available = width - 12 - 10 - primary:GetWidth() - 10
+    if example.secondary then
+        local secondary = chip(example.secondary, false)
+        secondary:SetPoint("RIGHT", primary, "LEFT", -6, 0)
+        available = available - secondary:GetWidth() - 6
+    end
+    local contextW = math.min(available, math.ceil(measureWidth(context)))
+    context:SetWidth(contextW)
+    local remaining = available - contextW
+    if remaining >= 39 then
+        local prev = row:CreateTexture(nil, "ARTWORK")
+        prev:SetSize(1, 12)
+        prev:SetPoint("LEFT", context, "RIGHT", 8, 0)
+        DS.setFill(prev, "borderSubtle")
+        remaining = remaining - 9
+        local sr,sg,sb = DS.rgba("textSecondary")
+        for i,w in ipairs({22,48,92}) do
+            if remaining < 26 then break end
+            local bar = row:CreateTexture(nil, "ARTWORK")
+            bar:SetSize(math.min(w, remaining - 8), 4)
+            bar:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+            bar:SetColorTexture(sr,sg,sb,i==3 and 0.09 or 0.15)
+            remaining = remaining - w - 8
+            prev = bar
+        end
+    end
+    return row
+end
+
+-- Build only configured blocks. Reflow after Show to use live font metrics.
+local function createNoticeBody(body, data, pad, width)
+    local function text(value, size, color, w, spacing)
+        if not value then return end
+        local fs = DS.createText(body, {
+            text = value, size = size, color = color, wrap = true, valign = "TOP", spacing = spacing or 4,
+        })
+        fs:SetWidth(w or width)
+        return fs
+    end
+    local function rule()
+        return DS.addDivider(body, "HORIZONTAL", { color = "borderSubtle" })
+    end
+    local headline = text(data.headline, R.locale=="zhCN" and 17 or 16.5, "textPrimary", width, 3)
+    if headline then addNoticeArtwork(body) end
+    local lead = text(data.lead, 12.5, {0.800,0.769,0.718,1}, 360, 5)
+    local example = data.example and createNoticeExample(body, data.example, width)
+    local steps = {}
+    for i,value in ipairs(data.steps or {}) do
+        steps[i] = text(value, 12.5, {0.824,0.792,0.741,1}, width, 5)
+    end
+    local hasFeature = headline or lead or example or #steps > 0
+    local hint = text(data.hint, 11.5, {0.627,0.596,0.545,1}, width - 19)
+    local gear, hintRule
+    if hint then
+        if hasFeature then hintRule = rule() end
+        gear = body:CreateTexture(nil, "ARTWORK")
+        gear:SetTexture(DS.media.gearSix)
+        gear:SetSize(12, 12)
+        gear:SetVertexColor(0.510, 0.478, 0.427, 1)
+    end
+
+    local rows = {}
+    local labelW = R.locale=="zhCN" and 62 or 108
+    for i,change in ipairs(data.changes or {}) do
+        local pip = body:CreateTexture(nil, "ARTWORK")
+        pip:SetSize(3, 3)
+        DS.setFill(pip, "accentDim")
+        rows[i] = {
+            pip = pip, label = text(change[1], 12, "textPrimary", labelW),
+            detail = text(change[2], 12, {0.710,0.682,0.631,1}, width - 17 - labelW),
+        }
+    end
+    local divider, section, line
+    if #rows > 0 then
+        if hasFeature or hint then divider = rule() end
+        if data.section then
+            section = text(data.section, 11, "accent")
+            line = DS.addDivider(body, "HORIZONTAL", { color = "borderFrame" })
+        end
+    end
+
+    local function place(widget, x, y)
+        widget:ClearAllPoints()
+        widget:SetPoint("TOPLEFT", body, "TOPLEFT", x, -y)
+    end
+    local function height(fs, minH, extra)
+        return math.max(minH, math.ceil(fs:GetStringHeight() or 0) + extra)
+    end
+    local function alignMarker(marker, fs, gap)
+        local first = fs.GetLineHeight and fs:GetLineHeight()
+        if not first or first <= 0 then first = select(2, fs:GetFont()) end
+        marker:ClearAllPoints()
+        marker:SetPoint("RIGHT", fs, "TOPLEFT", -gap, -first / 2)
+    end
+    return function()
+        local y = 0
+        local function block(widget, gap, h)
+            if not widget then return end
+            y = y + (y==0 and 17 or gap)
+            place(widget, pad, y)
+            y = y + h
+        end
+        if headline then block(headline, 0, height(headline, 21, 1)) end
+        if lead then block(lead, 5, height(lead, 19, 4)) end
+        block(example, 13, 36)
+        for i,step in ipairs(steps) do
+            block(step, i==1 and 12 or 4, height(step, 20, 5))
+        end
+        if hintRule then
+            hintRule:SetWidth(width)
+            block(hintRule, 11, 1)
+        end
+        if hint then
+            y = y + 13
+            place(hint, pad + 19, y)
+            alignMarker(gear, hint, 7)
+            y = y + height(hint, 12, 0)
+        end
+        if divider then
+            y = y + 13
+            place(divider, 0, y)
+            divider:SetWidth(width + 2 * pad)
+            y = y + 1
+        end
+        if #rows > 0 then y = y + 13 end
+        if section then
+            place(section, pad, y)
+            local remaining = width - math.ceil(measureWidth(section)) - 9
+            line:SetShown(remaining > 0)
+            if remaining > 0 then
+                line:ClearAllPoints()
+                line:SetPoint("TOPRIGHT", body, "TOPRIGHT", -pad, -(y + 8))
+                line:SetWidth(remaining)
+            end
+            y = y + height(section, 16, 2) + 9
+        end
+        for i,item in ipairs(rows) do
+            if i > 1 then y = y + 6 end
+            place(item.label, pad + 13, y)
+            alignMarker(item.pip, item.label, 8)
+            place(item.detail, pad + 17 + labelW, y)
+            y = y + math.max(height(item.label, 18, 4), height(item.detail, 18, 4))
+        end
+        return y + 14
+    end
+end
+
+local function createUpdateNotice(parent, overlay, onDismiss)
+    local W, pad = 464, 16
+    local left, contentW = 1 + pad, W - 2 - 2 * pad
+    local shade, dialog, header = createDialogShell(parent, overlay, 1, W)
+
+    -- Eyebrow titlebar: 20x20 emblem + brand · vX.Y.Z What's New + close button
+    local emblem = DS.createSurface(header, { x = 14, y = 8, w = 20, h = 20, bg = "bgEmblem", border = "borderSubtle" })
+    DS.createLogo(emblem, 16)
+    local brand = DS.createText(header, { size = 12.5, color = "textSecondary", text = R.L("RALLYCALL") })
+    brand:SetPoint("LEFT", emblem, "RIGHT", 8, 0)
+    brand:SetHeight(36)
+    local dot = DS.createText(header, { size = 11, color = "textFaint", text = "·" })
+    dot:SetPoint("LEFT", brand, "RIGHT", 8, 0)
+    dot:SetHeight(36)
+    local meta = DS.createText(header, {
+        size = 11.5, color = "textMuted",
+        text = "v" .. R.updateVersion .. " " .. R.L("UPDATE_NOTICE"),
+    })
+    meta:SetPoint("LEFT", dot, "RIGHT", 8, 0)
+    meta:SetPoint("RIGHT", header, "RIGHT", -36, 0)
+    meta:SetHeight(36)
+
+    local scroll = DS.createScrollArea(dialog, { x = 1, y = 37, w = W - 2, h = 1, trackOffset = -8 })
+    local layoutBody = createNoticeBody(scroll.child, R.L("UPDATE_CONTENT"), pad, contentW)
+
+    -- Footer bar (OK button remains parented to dialog)
+    local footerRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderSubtle" })
+    local footerBg = dialog:CreateTexture(nil, "BACKGROUND", nil, 1)
+    DS.setFill(footerBg, "bgFooter")
+    local okW, okH = 84, 28
+    local footerText = DS.createText(dialog, {
+        style = "caption", color = "textMuted", wrap = true, spacing = 3,
+        valign = "TOP", text = R.L("UPDATE_FOOTER"),
+    })
+    footerText:SetWidth(contentW - okW - 12)
+
+    local closing, dragging
+    local function stopDrag()
+        if not dragging then return end
+        dragging = false
+        dialog:StopMovingOrSizing()
+    end
+    dialog:SetMovable(true)
+    dialog:SetClampedToScreen(true)
+    header:EnableMouse(true)
+    header:RegisterForDrag("LeftButton")
+    header:SetScript("OnDragStart", function()
+        if closing then return end
+        dragging = true
+        dialog:StartMoving()
+    end)
+    header:SetScript("OnDragStop", stopDrag)
+    shade:SetScript("OnHide", stopDrag)
+
+    local function close()
+        if closing then return end
+        closing = true
+        stopDrag()
+        if onDismiss then onDismiss() end
+        DS.disappear(shade, "panel")
+    end
+    DS.createButton(header, {
+        x = W - 2 - 6 - 24, y = 6, w = 24, h = 24,
+        variant = "ghost", icon = "xRegular", iconSize = 13, iconOnly = true, onClick = close,
+    })
+    local okBtn = DS.createButton(dialog, {
+        x = W - 1 - pad - okW, y = 0, w = okW, h = okH,
+        variant = "primary", label = R.L("UPDATE_OK"), onClick = close,
+    })
+
+    local function layout()
+        local footerTextH = math.max(14, math.ceil(footerText:GetStringHeight() or 0))
+        local footerH = math.max(48, footerTextH + 20)
+        local bodyH = layoutBody()
+        local screenH = UIParent:GetHeight() * UIParent:GetEffectiveScale() / dialog:GetEffectiveScale()
+        local maxH = math.min(560, math.floor(screenH * 0.85))
+        local viewport = math.min(bodyH, math.max(60, maxH - 37 - footerH - 2))
+        scroll:SetViewportHeight(viewport)
+        scroll:SetContentHeight(bodyH)
+        scroll:ScrollTo(0)
+        local footerTop = 37 + viewport + 1
+        footerRule:ClearAllPoints()
+        footerRule:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, 1 - footerTop)
+        footerRule:SetPoint("TOPRIGHT", dialog, "TOPRIGHT", -1, 1 - footerTop)
+        footerBg:ClearAllPoints()
+        footerBg:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, -footerTop)
+        footerBg:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -1, 1)
+        footerText:ClearAllPoints()
+        footerText:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -(footerTop + math.floor((footerH - footerTextH) / 2)))
+        okBtn:ClearAllPoints()
+        okBtn:SetPoint("TOPLEFT", dialog, "TOPLEFT", W - 1 - pad - okW, -(footerTop + math.floor((footerH - okH) / 2)))
+        dialog:SetHeight(footerTop + footerH + 1)
+    end
+
+    if overlay then shade:SetScript("OnMouseDown", close) end
+    shade.Close = close
+    function shade:Open()
+        closing = false
+        -- Only fade opacity. Reanchoring during the fade would undo a drag.
+        dialog:ClearAllPoints()
+        dialog:SetPoint("CENTER", self, "CENTER")
+        self:Show()
+        DS.appear(self, "panel")
+        -- Measure after Show so wrapped strings use the current UI scale.
+        layout()
+    end
+    return shade
+end
+
+function R.showStartupNotice()
+    -- A click during the fade also counts as seeing the notice.
+    local function markShown()
+        R.db.lastUpdateVersion = R.updateVersion
+    end
+    local notice = createUpdateNotice(UIParent, nil, markShown)
+    R.startupNotice = notice
+    local escape = CreateFrame("Frame","RallyCallUpdateEscape",notice)
+    -- The child only receives updates while the notice is visible.
+    escape:SetScript("OnUpdate",function(self)
+        if notice:GetAlpha()<1 then return end
+        self:SetScript("OnUpdate",nil)
+        table.insert(UISpecialFrames,"RallyCallUpdateEscape")
+        markShown()
+    end)
+    escape:SetScript("OnHide",function(self)
+        if not self:IsShown() and notice:IsShown() then notice:Close() end
+    end)
+    notice:HookScript("OnHide",function(self)
+        if not self:IsShown() then escape:Hide() end
+    end)
+    escape:Show()
+    notice:Open()
 end
 
 local Reals = R.Reals
@@ -1418,7 +1771,7 @@ local footerBar = DS.createSurface(body, {
 })
 DS.addDivider(footerBar, "HORIZONTAL", { edge = "TOP", color = "borderSubtle" })
 
-local version = C_AddOns and C_AddOns.GetAddOnMetadata(addonName, "Version") or ""
+local version = R.version
 local versionLabel, versionDivider
 if version ~= "" then
     versionLabel = DS.createText(footerBar, {
@@ -3688,6 +4041,13 @@ function R.editIntroduction()
     introEditor:Open(settingsOpen)
 end
 
+function R.showUpdateNotice()
+    tip:Hide()
+    if R.startupNotice then R.startupNotice:Hide() end
+    R.updateNotice = R.updateNotice or createUpdateNotice(body,settingsShade)
+    R.updateNotice:Open()
+end
+
 local function buildSettings()
     local db = R.db
     local function label(parent,x,y,w,h,text,style,color,align)
@@ -3927,6 +4287,10 @@ local function buildSettings()
     info(197,R.L("HOTKEY"),R.L("KEYBINDING_PATH"))
     info(228,R.L("OPEN_SOURCE"),"github.com/SoaringLabs/RallyCall")
     info(259,R.L("FEEDBACK"),R.L("GITHUB_ISSUES_FEEDBACK"))
+    if R.updateVersion then
+        DS.createButton(about,{x=15,y=306,w=110,h=28,variant="secondary",
+            label=R.L("UPDATE_NOTICE"),onClick=R.showUpdateNotice})
+    end
     drawer:HookScript("OnShow",function() selectPage(1) end)
 end
 
@@ -3959,6 +4323,7 @@ frame:SetScript("OnEvent", function(_,event)
         return
     end
     if not frame:IsShown() then return end
+    if R.updateNotice and R.updateNotice:IsShown() then return end
     if blockMenu and blockMenu:IsOpen() and not blockMenu:IsMouseOver() then blockMenu:Close() end
     if blockedModal and blockedModal:IsOpen()
         and not blockedModal.dialog:IsMouseOver()
@@ -3976,6 +4341,7 @@ end)
 
 function R.dismiss()
     R.cancelResend()
+    if R.updateNotice and not frame:IsShown() then R.updateNotice:Hide() end
     if introEditor then introEditor:Hide() end
     if blockMenu and (blockMenu:IsOpen() or not frame:IsShown()) then blockMenu:Hide() end
     if blockedModal then blockedModal.shade:Hide() end

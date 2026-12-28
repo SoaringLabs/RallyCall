@@ -9,6 +9,7 @@ local SEARCH_TIMEOUT=30
 local changed,byResult,freshRows=nil,{},{}
 local hiddenAt,resume,menuDirty,redrawPending
 local combat=false
+local loggedIn,firstLogin
 local groupGone,entryGone
 local function paused() return combat or InCombatLockdown() end
 
@@ -66,11 +67,17 @@ function R.closePanel()
     R.DS.disappear(frame, "panel")
 end
 escape:SetScript("OnHide",function(self)
-    if not self:IsShown() then R.closePanel() end
+    if self:IsShown() or not frame:IsShown() or closing:IsShown() then return end
+    if R.updateNotice and R.updateNotice:IsShown() then
+        R.updateNotice:Close()
+        self:Show()
+    else
+        R.closePanel()
+    end
 end)
 
 function RallyCall_Toggle()
-    if not R.db then return end
+    if not loggedIn then return end
     if closing:IsShown() then
         closing:Hide()
         escape:Show()
@@ -766,24 +773,69 @@ local function resumeSearch()
     end
 end
 
+-- Keep the highest version seen across characters, including after a rollback.
+local function versionParts(version)
+    if type(version)~="string" then return end
+    local major,minor,patch=version:match("^(%d+)%.(%d+)%.(%d+)$")
+    return tonumber(major),tonumber(minor),tonumber(patch)
+end
+local function newerVersion(current, previous)
+    local major,minor,patch=versionParts(current)
+    local a,b,c=versionParts(previous)
+    if not major then return false end
+    if not a then return true end
+    if major~=a then return major>a end
+    if minor~=b then return minor>b end
+    return patch>c
+end
+
+-- Our saved variables are available before login and before the main UI exists.
+local pendingNotice
+local function addonLoaded(events)
+    firstLogin = RallyCallDB == nil
+    RallyCallDB = RallyCallDB or {}
+    R.db = RallyCallDB
+    R.initLocale()
+    local version = R.version:gsub("^[vV]",""):gsub("%-dev$","")
+    if version ~= R.L("UPDATE_VERSION") then return end
+    R.updateVersion = version
+    if not newerVersion(version,R.db.lastUpdateVersion) then return end
+    if firstLogin then
+        R.db.lastUpdateVersion = version
+    else
+        pendingNotice = true
+        events:RegisterEvent("LOADING_SCREEN_DISABLED")
+    end
+end
+
 local events=CreateFrame("Frame")
-for _,event in ipairs({"PLAYER_LOGIN","PLAYER_REGEN_ENABLED","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
+for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_REGEN_ENABLED","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
     "LFG_LIST_ENTRY_EXPIRED_TIMEOUT","LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS",
     "LFG_LIST_ENTRY_CREATION_FAILED","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED",
     "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_UPDATE_SEARCH_RESULTS","LFG_LIST_ACTIVE_ENTRY_UPDATE",
     "GROUP_ROSTER_UPDATE","CHAT_MSG_WHISPER_INFORM","PLAYER_LEVEL_UP","CVAR_UPDATE","LFG_LIST_AVAILABILITY_UPDATE"}) do
     events:RegisterEvent(event)
 end
-events:SetScript("OnEvent",function(_,event,first,second)
-    if R.db then R.recruitEvent(event) end
+events:SetScript("OnEvent",function(self,event,first,second)
+    if event=="ADDON_LOADED" then
+        if first==addon then
+            self:UnregisterEvent(event)
+            addonLoaded(self)
+        end
+        return
+    elseif event=="LOADING_SCREEN_DISABLED" then
+        self:UnregisterEvent(event)
+        if pendingNotice then
+            pendingNotice = nil
+            R.showStartupNotice()
+        end
+        return
+    end
+    if loggedIn then R.recruitEvent(event) end
     if event=="PLAYER_LOGIN" then
-        local firstLogin = RallyCallDB == nil
-        RallyCallDB=RallyCallDB or {}
-        R.db=RallyCallDB
         R.db.showIntro = R.db.showIntro ~= false
         R.db.directIntro = R.db.directIntro == true
         if type(R.db.blockedLeaders)~="table" then R.db.blockedLeaders={} end
-        R.initLocale()
         BINDING_HEADER_RALLYCALL=R.L("RALLYCALL")
         BINDING_NAME_RALLYCALL_TOGGLE=R.L("MAIN_WINDOW_TOGGLE_BINDING")
         if R.db.delay~=60 then R.db.delay=30 end
@@ -791,10 +843,11 @@ events:SetScript("OnEvent",function(_,event,first,second)
         R.sortMode=R.nextSort[R.db.sortMode] and R.db.sortMode or "latest"
         R.db.angle=R.db.angle or 2.5
         R.initPanel()
+        loggedIn=true
         if firstLogin then
             print(R.DS.colorize(R.L("RALLYCALL"),"accent").."  "..R.L("TYPE_RALLY_COMMAND"))
         end
-    elseif not R.db then return
+    elseif not loggedIn then return
     elseif event=="PLAYER_REGEN_DISABLED" then
         combat=true
         changed=nil
