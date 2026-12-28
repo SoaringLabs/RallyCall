@@ -692,7 +692,8 @@ local function characterLabel()
     return UnitName("player").."  ·  "..level.." "..classLabel(token)
 end
 
-local function createDialogShell(parent, overlay, height)
+local function createDialogShell(parent, overlay, height, width)
+    local w = width or 420
     local shade
     if overlay then
         shade = DS.createSurface(parent,{x=0,y=0,w=BODY_W,h=BODY_H,bg="bgShadow"})
@@ -707,9 +708,9 @@ local function createDialogShell(parent, overlay, height)
         shade:SetSize(1,1)
     end
     shade:Hide()
-    local dialog = DS.createSurface(shade,{w=420,h=height,bg="bgFrame",border="borderFrame",corners=true})
+    local dialog = DS.createSurface(shade,{w=w,h=height,bg="bgFrame",border="borderFrame",corners=true})
     dialog:EnableMouse(true)
-    local header = DS.createSurface(dialog,{x=1,y=1,w=418,h=36,bg="bgTitlebar"})
+    local header = DS.createSurface(dialog,{x=1,y=1,w=w-2,h=36,bg="bgTitlebar"})
     DS.addDivider(header,"HORIZONTAL",{})
     return shade,dialog,header
 end
@@ -794,40 +795,282 @@ local function createIntroEditor(parent, overlay, onSaved)
 end
 
 local function createUpdateNotice(parent, overlay)
-    local shade,dialog,header = createDialogShell(parent,overlay,1)
-    DS.createText(header,{x=14,y=0,w=232,h=36,style="body",color="accentBright",text=R.L("UPDATE_NOTICE")})
-    DS.createText(header,{x=250,y=0,w=124,h=36,style="caption",color="accent",align="RIGHT",text="v"..R.updateVersion})
+    local W, pad = 464, 16
+    local left, contentW = 1 + pad, W - 2 - 2 * pad
+    local isEnglish = R.locale ~= "zhCN"
+    local shade, dialog, header = createDialogShell(parent, overlay, 1, W)
 
-    local y = 53
-    for i=1,2 do
-        DS.createText(dialog,{x=18,y=y,w=384,h=20,style="body",color="accent",text=R.L("UPDATE_TITLE_"..i)})
-        local text = DS.createText(dialog,{x=18,y=y+24,style="meta",wrap=true,spacing=4,
-            valign="TOP",text=R.L("UPDATE_TEXT_"..i)})
-        text:SetWidth(384)
-        local height = math.max(16,math.ceil(text:GetStringHeight() or 0))
-        y = y+24+height+14
+    -- Eyebrow titlebar: 20x20 emblem + brand · vX.Y.Z What's New + close button
+    local emblem = DS.createSurface(header, { x = 14, y = 8, w = 20, h = 20, bg = "bgEmblem", border = "borderSubtle" })
+    DS.createLogo(emblem, 16)
+    local brand = DS.createText(header, { size = 12.5, color = "textSecondary", text = R.L("RALLYCALL") })
+    brand:SetPoint("LEFT", emblem, "RIGHT", 8, 0)
+    brand:SetHeight(36)
+    local dot = DS.createText(header, { size = 11, color = "textFaint", text = "·" })
+    dot:SetPoint("LEFT", brand, "RIGHT", 8, 0)
+    dot:SetHeight(36)
+    local meta = DS.createText(header, {
+        size = 11.5, color = "textMuted",
+        text = "v" .. (R.updateVersion or R.L("UPDATE_VERSION")) .. " " .. R.L("UPDATE_NOTICE"),
+    })
+    meta:SetPoint("LEFT", dot, "RIGHT", 8, 0)
+    meta:SetPoint("RIGHT", header, "RIGHT", -36, 0)
+    meta:SetHeight(36)
+
+    -- Upper-right RallyValley.blp citadel silhouette dissolving into bgFrame
+    local valley = dialog:CreateTexture(nil, "BACKGROUND", nil, 1)
+    valley:SetTexture("Interface\\AddOns\\RallyCall\\RallyValley.blp")
+    valley:SetTexCoord(0.36, 1.00, 0.18, 0.64)
+    valley:SetSize(224, 82)
+    valley:SetPoint("TOPRIGHT", -1, -37)
+    valley:SetAlpha(0.86)
+    local bgR, bgG, bgB = DS.rgba("bgFrame")
+    local function addScrim(point, ox, oy, w, h, sublevel, dir, a1, a2)
+        local t = dialog:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+        t:SetPoint(point, valley, point, ox, oy)
+        t:SetSize(w, h)
+        if t.SetGradient and CreateColor then
+            t:SetColorTexture(1, 1, 1, 1)
+            t:SetGradient(dir, CreateColor(bgR, bgG, bgB, a1), CreateColor(bgR, bgG, bgB, a2))
+        else
+            t:SetColorTexture(bgR, bgG, bgB, (a1 + a2) * 0.5)
+        end
     end
-    y = y+4
-    DS.addDivider(dialog,"HORIZONTAL",{y=y})
-    dialog:SetHeight(y+54)
+    addScrim("TOPLEFT", 0, 0, 67, 82, 2, "HORIZONTAL", 1.00, 0.90)
+    addScrim("TOPLEFT", 67, 0, 90, 82, 2, "HORIZONTAL", 0.90, 0.36)
+    addScrim("TOPLEFT", 157, 0, 67, 82, 2, "HORIZONTAL", 0.36, 0.48)
+    addScrim("TOPLEFT", 0, 0, 224, 38, 3, "VERTICAL", 0.10, 0.22)
+    addScrim("BOTTOMLEFT", 0, 0, 224, 44, 3, "VERTICAL", 1.00, 0.10)
+
+    local flowColor = { 0.824, 0.792, 0.741, 1 }
+    local noteColor = { 0.627, 0.596, 0.545, 1 }
+    local detailColor = { 0.710, 0.682, 0.631, 1 }
+    local mutedChipColor = { 0.541, 0.514, 0.471, 1 }
+    local listLabelColor = { 0.522, 0.494, 0.447, 1 }
+
+    -- Hero headline and lead
+    local headline = DS.createText(dialog, {
+        size = isEnglish and 16.5 or 17, color = "textPrimary", wrap = true, spacing = 3,
+        valign = "TOP", text = R.L("UPDATE_HEADLINE"),
+    })
+    headline:SetWidth(contentW)
+    local lead = DS.createText(dialog, {
+        size = 12.5, color = { 0.800, 0.769, 0.718, 1 }, wrap = true, spacing = 5,
+        valign = "TOP", text = R.L("UPDATE_LEAD"),
+    })
+    lead:SetWidth(360)
+
+    -- Minimal group-list row schematic (pure display, non-interactive)
+    local schematic = DS.createSurface(dialog, { w = contentW, h = 36, bg = "bgInput", border = "borderControl" })
+    local listLabel = DS.createText(schematic, { size = 11, color = listLabelColor, text = R.L("UPDATE_LIST") })
+    listLabel:SetPoint("LEFT", schematic, "LEFT", 12, 0)
+    listLabel:SetHeight(36)
+    local listSep = schematic:CreateTexture(nil, "ARTWORK")
+    listSep:SetSize(1, 12)
+    listSep:SetPoint("LEFT", listLabel, "RIGHT", 8, 0)
+    DS.setFill(listSep, "borderSubtle")
+    local sr, sg, sb = DS.rgba("textSecondary")
+    local function addSkel(prev, w, alpha)
+        local bar = schematic:CreateTexture(nil, "ARTWORK")
+        bar:SetSize(w, 4)
+        bar:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+        bar:SetColorTexture(sr, sg, sb, alpha)
+        return bar
+    end
+    local skel1 = addSkel(listSep, 22, 0.15)
+    local skel2 = addSkel(skel1, 48, 0.15)
+    local skel3 = addSkel(skel2, 92, 0.09)
+
+    local introChip = DS.createSurface(schematic, { w = 48, h = 21, bg = "bgControlActive", border = "borderFocus" })
+    introChip:SetPoint("RIGHT", schematic, "RIGHT", -10, 0)
+    local introSheen = introChip:CreateTexture(nil, "ARTWORK")
+    introSheen:SetPoint("TOPLEFT", 1, -1)
+    introSheen:SetPoint("TOPRIGHT", -1, -1)
+    introSheen:SetHeight(1)
+    local ar, ag, ab = DS.rgba("accentBright")
+    introSheen:SetColorTexture(ar, ag, ab, 0.16)
+    local introChipLabel = DS.createText(introChip, {
+        size = 11, align = "CENTER", color = "accentBright", text = R.L("INTRO"),
+    })
+    introChipLabel:SetPoint("CENTER", introChip, "CENTER", 0, 0)
+
+    local whisperChip = DS.createSurface(schematic, { w = 48, h = 21, bg = "transparent", border = "borderSubtle" })
+    whisperChip:SetPoint("RIGHT", introChip, "LEFT", -6, 0)
+    local whisperChipLabel = DS.createText(whisperChip, {
+        size = 11, align = "CENTER", color = mutedChipColor, text = R.L("WHISPER"),
+    })
+    whisperChipLabel:SetPoint("CENTER", whisperChip, "CENTER", 0, 0)
+
+    -- Two-line usage flow and settings note
+    local flow1 = DS.createText(dialog, {
+        size = 12.5, color = flowColor, wrap = true, spacing = 5, valign = "TOP", text = R.L("UPDATE_FLOW_1"),
+    })
+    flow1:SetWidth(contentW)
+    local flow2 = DS.createText(dialog, {
+        size = 12.5, color = flowColor, wrap = true, spacing = 5, valign = "TOP", text = R.L("UPDATE_FLOW_2"),
+    })
+    flow2:SetWidth(contentW)
+
+    local settingsRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderSubtle" })
+    local gear = dialog:CreateTexture(nil, "ARTWORK")
+    gear:SetTexture(DS.media.gearSix)
+    gear:SetSize(12, 12)
+    gear:SetVertexColor(0.510, 0.478, 0.427, 1)
+    local settingsCopy = DS.createText(dialog, {
+        size = 11.5, color = noteColor, wrap = true, spacing = 4, valign = "TOP", text = R.L("UPDATE_SETTINGS"),
+    })
+    settingsCopy:SetWidth(contentW - 19)
+
+    local heroRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderSubtle" })
+
+    -- Lower half: secondary polish section (two-column rows with bronze pips)
+    local sectionLabel = DS.createText(dialog, {
+        style = "caption", color = "accent", text = R.L("UPDATE_SECTION"),
+    })
+    sectionLabel:SetHeight(16)
+    local sectionRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderFrame" })
+
+    local labelW = isEnglish and 108 or 62
+    local detailX = left + 13 + labelW + 4
+    local detailW = (left + contentW) - detailX
+    local polish = {}
+    for i = 1, 3 do
+        local pip = dialog:CreateTexture(nil, "ARTWORK")
+        pip:SetSize(3, 3)
+        DS.setFill(pip, "accentDim")
+        local label = DS.createText(dialog, {
+            size = 12, color = "textPrimary", wrap = true, spacing = 4,
+            valign = "TOP", text = R.L("UPDATE_LABEL_" .. i),
+        })
+        label:SetWidth(labelW)
+        local detail = DS.createText(dialog, {
+            size = 12, color = detailColor, wrap = true, spacing = 4,
+            valign = "TOP", text = R.L("UPDATE_DETAIL_" .. i),
+        })
+        detail:SetWidth(detailW)
+        polish[i] = { pip = pip, label = label, detail = detail }
+    end
+
+    -- Footer bar (OK button remains parented to dialog)
+    local footerRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderSubtle" })
+    local footerBg = dialog:CreateTexture(nil, "BACKGROUND", nil, 1)
+    DS.setFill(footerBg, "bgFooter")
+    local okW, okH = 84, 28
+    local footerText = DS.createText(dialog, {
+        style = "caption", color = "textMuted", wrap = true, spacing = 3,
+        valign = "TOP", text = R.L("UPDATE_FOOTER"),
+    })
+    footerText:SetWidth(contentW - okW - 12)
 
     local closing
     local function close()
         if closing then return end
         closing = true
-        DS.transitionDialog(shade,dialog,shade:GetAlpha(),0,function() shade:Hide() end)
+        DS.transitionDialog(shade, dialog, shade:GetAlpha(), 0, function() shade:Hide() end)
     end
-    DS.createButton(header,{x=386,y=6,w=24,h=24,variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=close})
-    DS.createButton(dialog,{x=320,y=y+12,w=84,h=28,variant="primary",label=R.L("UPDATE_OK"),onClick=close})
-    if overlay then shade:SetScript("OnMouseDown",close) end
+    DS.createButton(header, {
+        x = W - 2 - 6 - 24, y = 6, w = 24, h = 24,
+        variant = "ghost", icon = "xRegular", iconSize = 13, iconOnly = true, onClick = close,
+    })
+    local okBtn = DS.createButton(dialog, {
+        x = W - 1 - pad - okW, y = 0, w = okW, h = okH,
+        variant = "primary", label = R.L("UPDATE_OK"), onClick = close,
+    })
+
+    local function placeRule(rule, y, insetL, insetR)
+        rule:ClearAllPoints()
+        rule:SetPoint("TOPLEFT", dialog, "TOPLEFT", insetL, -y)
+        rule:SetPoint("TOPRIGHT", dialog, "TOPRIGHT", -insetR, -y)
+    end
+    local function textHeight(fs, minH, padH)
+        return math.max(minH, math.ceil(fs:GetStringHeight() or 0) + padH)
+    end
+
+    local function layout()
+        local introChipW = math.max(48, math.ceil(measureWidth(introChipLabel)) + 18)
+        local whisperChipW = math.max(48, math.ceil(measureWidth(whisperChipLabel)) + 18)
+        introChip:SetWidth(introChipW)
+        whisperChip:SetWidth(whisperChipW)
+        local skelStart = 12 + math.ceil(measureWidth(listLabel)) + 8 + 1 + 8 + 22 + 8 + 48 + 8
+        local skelAvail = contentW - (10 + introChipW + 6 + whisperChipW + 10) - skelStart
+        skel3:SetShown(skelAvail >= 18)
+        if skelAvail >= 18 then skel3:SetWidth(math.min(92, skelAvail)) end
+
+        local y = 37 + 17
+        headline:ClearAllPoints()
+        headline:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
+        y = y + textHeight(headline, 21, 1) + 5
+
+        lead:ClearAllPoints()
+        lead:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
+        y = y + textHeight(lead, 19, 4) + 13
+
+        schematic:ClearAllPoints()
+        schematic:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
+        y = y + 36 + 12
+
+        flow1:ClearAllPoints()
+        flow1:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
+        y = y + textHeight(flow1, 20, 5) + 4
+
+        flow2:ClearAllPoints()
+        flow2:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
+        y = y + textHeight(flow2, 20, 5) + 11
+
+        placeRule(settingsRule, y, left, left)
+        y = y + 1 + 9
+        gear:ClearAllPoints()
+        gear:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -(y + 3))
+        settingsCopy:ClearAllPoints()
+        settingsCopy:SetPoint("TOPLEFT", dialog, "TOPLEFT", left + 19, -y)
+        y = y + textHeight(settingsCopy, 17, 4) + 14
+
+        placeRule(heroRule, y, 1, 1)
+        y = y + 1 + 13
+
+        sectionLabel:ClearAllPoints()
+        sectionLabel:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -y)
+        placeRule(sectionRule, y + 8, left + math.ceil(measureWidth(sectionLabel)) + 9, left)
+        y = y + 16 + 9
+
+        for i = 1, 3 do
+            local item = polish[i]
+            item.pip:ClearAllPoints()
+            item.pip:SetPoint("TOPLEFT", dialog, "TOPLEFT", left + 2, -(y + 7))
+            item.label:ClearAllPoints()
+            item.label:SetPoint("TOPLEFT", dialog, "TOPLEFT", left + 13, -y)
+            item.detail:ClearAllPoints()
+            item.detail:SetPoint("TOPLEFT", dialog, "TOPLEFT", detailX, -y)
+            local h = math.max(18, math.ceil(math.max(item.label:GetStringHeight() or 0, item.detail:GetStringHeight() or 0)) + 4)
+            y = y + h + (i < 3 and 6 or 0)
+        end
+        y = y + 14
+
+        placeRule(footerRule, y, 1, 1)
+        local footerTop = y + 1
+        local footerTextH = math.max(14, math.ceil(footerText:GetStringHeight() or 0))
+        local footerH = math.max(48, footerTextH + 20)
+        footerBg:ClearAllPoints()
+        footerBg:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, -footerTop)
+        footerBg:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -1, 1)
+        footerText:ClearAllPoints()
+        footerText:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -(footerTop + math.floor((footerH - footerTextH) / 2)))
+        okBtn:ClearAllPoints()
+        okBtn:SetPoint("TOPLEFT", dialog, "TOPLEFT", W - 1 - pad - okW, -(footerTop + math.floor((footerH - okH) / 2)))
+        dialog:SetHeight(footerTop + footerH + 1)
+    end
+
+    if overlay then shade:SetScript("OnMouseDown", close) end
     -- A temporary UIParent hide during loading must not freeze the fade at zero.
-    shade:SetScript("OnHide",function(self)
-        if not self:IsShown() then self:SetScript("OnUpdate",nil) end
+    shade:SetScript("OnHide", function(self)
+        if not self:IsShown() then self:SetScript("OnUpdate", nil) end
     end)
     shade.Close = close
     function shade:Open()
         closing = false
-        DS.transitionDialog(self,dialog,self:IsShown() and self:GetAlpha() or 0,1)
+        DS.transitionDialog(self, dialog, self:IsShown() and self:GetAlpha() or 0, 1)
+        -- Measure after Show so wrapped strings use the current UI scale.
+        layout()
     end
     return shade
 end

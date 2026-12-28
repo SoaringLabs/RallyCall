@@ -256,6 +256,49 @@ for locale,strings in pairs(R.LOCALE) do
         end
     end
 end
+-- Inspect only this notice. The panel behind it contains real whisper and intro buttons.
+local function checkUpdateNotice(notice)
+    local labels,buttons,art={},0,{}
+    local function plain(text)
+        return (text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""))
+    end
+    for _,widget in ipairs(frames) do
+        local parent=widget.parent
+        while parent and parent~=notice do parent=parent.parent end
+        if parent then
+            if widget.text then labels[plain(widget.text)]=widget end
+            if widget.texture then art[widget.texture]=widget end
+            if widget.kind=="Button" then buttons=buttons+1 end
+        end
+    end
+    local function label(key)
+        return assert(labels[plain(R.L(key))],key)
+    end
+    local dialog=label("UPDATE_OK").parent.parent
+    assert(dialog.parent==notice and dialog.w==464 and dialog.point[1]=="CENTER")
+    assert(labels["v"..R.updateVersion.." "..R.L("UPDATE_NOTICE")])
+    assert(label("UPDATE_OK").parent.w==84 and label("UPDATE_OK").parent.h==28)
+    assert(buttons==2,"only the close and acknowledgment buttons are interactive")
+    for _,key in ipairs({"WHISPER","INTRO"}) do
+        local chip=label(key).parent
+        assert(not chip.mouseEnabled and not chip.OnClick and not chip.OnMouseDown,key)
+    end
+    local row=label("INTRO").parent.parent
+    assert(row.w==430 and row.h==36 and label("WHISPER").parent.parent==row)
+    assert(label("WHISPER").parent.point[2]==label("INTRO").parent)
+    local valley=assert(art["Interface\\AddOns\\RallyCall\\RallyValley.blp"])
+    assert(art[R.DS.media.logo] and valley.w==224 and valley.h==82)
+    assert(valley.coords[1]==0.36 and valley.coords[2]==1 and valley.coords[3]==0.18 and valley.coords[4]==0.64)
+    assert(label("UPDATE_HEADLINE").fontSize>label("UPDATE_LEAD").fontSize)
+    for _,key in ipairs({"LIST","FLOW_1","FLOW_2","SETTINGS","SECTION","FOOTER"}) do
+        label("UPDATE_"..key)
+    end
+    for i=1,3 do
+        assert(label("UPDATE_LABEL_"..i).fontSize<=label("UPDATE_HEADLINE").fontSize)
+        label("UPDATE_DETAIL_"..i)
+    end
+    return dialog,label("UPDATE_FLOW_2")
+end
 local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
 local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
@@ -282,7 +325,7 @@ do
         -- Hiding an ancestor fires OnHide without changing the child's shown flag.
         notice:OnHide()
         assert(notice.OnUpdate and notice:IsShown())
-        assert(hasText(R.L("UPDATE_TEXT_1")) and hasText(R.L("UPDATE_TEXT_2")))
+        checkUpdateNotice(notice)
     end
     fire("PLAYER_LOGIN")
     print=original
@@ -331,7 +374,7 @@ if arg[2]=="preview" then
     C_CurrencyInfo={GetCurrencyInfo=function() return {quantity=9} end}
     C_QuestLog={IsQuestFlaggedCompleted=function(id) return id==83971 end}
     testUpgrade()
-    assert(hasText("What's New"))
+    assert(hasText("What’s New"))
     assert(hasText("Find Groups") and hasText("Dungeons") and not hasText("地下城"))
     -- Exercise the English controls with their real frame widths.
     for _,widget in ipairs(frames) do
@@ -2785,12 +2828,19 @@ do
         animate(.2)
         local notice=assert(R.updateNotice)
         assert(notice:IsShown() and notice:GetFrameLevel()>drawer:GetFrameLevel())
+        local dialog,flow=checkUpdateNotice(notice)
+        local initialHeight=dialog.h
         R.panel:OnEvent("GLOBAL_MOUSE_DOWN")
         notice:OnMouseDown()
         animate(.2)
         assert(not notice:IsShown() and drawer:IsShown() and details:IsShown())
+        -- Simulate two additional wrapped lines when reopening at a different UI scale.
+        local originalHeight=flow:GetStringHeight()
+        function flow:GetStringHeight() return originalHeight+40 end
         replay:OnClick()
         animate(.2)
+        assert(flow.wrap and dialog.h==initialHeight+40)
+        flow.GetStringHeight=nil
         local close=find(function(w)
             return w.icon and w.icon._kind=="xRegular" and w.parent.parent.parent==notice
         end)

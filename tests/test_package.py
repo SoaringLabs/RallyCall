@@ -105,8 +105,10 @@ class PackageTests(unittest.TestCase):
             version = re.search(r"^## Version: (.+)$", toc, re.MULTILINE)[1]
             for strings in (en, zh):
                 self.assertEqual(strings["UPDATE_VERSION"], version)
-                for key in ("NOTICE", "OK", "TITLE_1", "TEXT_1", "TITLE_2", "TEXT_2"):
-                    self.assertTrue(strings["UPDATE_" + key].strip())
+                for key in ("NOTICE", "OK", "HEADLINE", "LEAD", "LIST", "FLOW_1", "FLOW_2",
+                            "SETTINGS", "SECTION", "LABEL_1", "DETAIL_1", "LABEL_2", "DETAIL_2",
+                            "LABEL_3", "DETAIL_3", "FOOTER"):
+                    self.assertTrue(strings["UPDATE_" + key].strip(), key)
             for key, value in en.items():
                 self.assertNotRegex(value, r"[\u3400-\u9fff、，。]", key)
                 fmt = r"%[.0-9]*[sdf%]"
