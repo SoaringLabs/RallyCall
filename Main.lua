@@ -799,8 +799,11 @@ local function addonLoaded()
     if version ~= R.L("UPDATE_VERSION") then return end
     R.updateVersion = version
     if not newerVersion(version,R.db.lastUpdateVersion) then return end
-    if not firstLogin then R.showStartupNotice() end
-    R.db.lastUpdateVersion = version
+    if firstLogin then
+        R.db.lastUpdateVersion = version
+    else
+        R.showStartupNotice()
+    end
 end
 
 local events=CreateFrame("Frame")

@@ -794,7 +794,7 @@ local function createIntroEditor(parent, overlay, onSaved)
     return shade
 end
 
-local function createUpdateNotice(parent, overlay)
+local function createUpdateNotice(parent, overlay, onDismiss)
     local W, pad = 464, 16
     local left, contentW = 1 + pad, W - 2 - 2 * pad
     local isEnglish = R.locale ~= "zhCN"
@@ -966,6 +966,7 @@ local function createUpdateNotice(parent, overlay)
     local function close()
         if closing then return end
         closing = true
+        if onDismiss then onDismiss() end
         DS.transitionDialog(shade, dialog, shade:GetAlpha(), 0, function() shade:Hide() end)
     end
     DS.createButton(header, {
@@ -1076,10 +1077,25 @@ local function createUpdateNotice(parent, overlay)
 end
 
 function R.showStartupNotice()
-    local notice = createUpdateNotice(UIParent)
+    -- A click during the fade also counts as seeing the notice.
+    local function markShown()
+        R.db.lastUpdateVersion = R.updateVersion
+    end
+    local notice = createUpdateNotice(UIParent, nil, markShown)
     R.startupNotice = notice
     local escape = CreateFrame("Frame","RallyCallUpdateEscape",notice)
-    table.insert(UISpecialFrames,"RallyCallUpdateEscape")
+    -- Login can hide every UISpecialFrame. Open immediately, but expose the
+    -- Escape target only after world entry and the first visible fade-in.
+    escape:RegisterEvent("PLAYER_ENTERING_WORLD")
+    escape:SetScript("OnEvent",function(self,event)
+        self:UnregisterEvent(event)
+        self:SetScript("OnUpdate",function(frame)
+            if notice:GetAlpha()<1 then return end
+            frame:SetScript("OnUpdate",nil)
+            table.insert(UISpecialFrames,"RallyCallUpdateEscape")
+            markShown()
+        end)
+    end)
     escape:SetScript("OnHide",function(self)
         if not self:IsShown() and notice:IsShown() then notice:Close() end
     end)

@@ -313,7 +313,7 @@ do
     assert(not R.db and not R.startupNotice)
     fire("ADDON_LOADED","RallyCall")
     assert(R.updateVersion==addonVersion:gsub("%-dev$",""))
-    assert(R.db.lastUpdateVersion==R.updateVersion)
+    assert(R.db.lastUpdateVersion==(firstLogin and R.updateVersion or nil))
     assert(not R.panel:IsShown() and R.buildPanel and #requests==0)
     local notice=R.startupNotice
     if firstLogin then
@@ -333,6 +333,21 @@ do
     assert(R.db.showIntro==true and R.db.directIntro==false and R.introduction()=="")
     assert(R.startupNotice==notice and not R.panel:IsShown() and R.buildPanel)
 end
+local function finishNoticeLoading(notice,escape)
+    -- Login can close all registered special frames before the player sees them.
+    local function closeSpecialFrames()
+        for _,name in ipairs(UISpecialFrames) do
+            if name==escape.name then escape:Hide() end
+        end
+    end
+    closeSpecialFrames()
+    animate(.2)
+    assert(notice:IsShown() and notice:GetAlpha()==1,"notice closed during loading")
+    escape:OnEvent("PLAYER_ENTERING_WORLD")
+    closeSpecialFrames()
+    animate(.2)
+    assert(notice:IsShown() and escape:IsShown())
+end
 local function testUpgrade()
     local notice=assert(R.startupNotice)
     animate(.2)
@@ -343,6 +358,9 @@ local function testUpgrade()
     end
     assert(ok.parent.parent==notice and ok.parent.mouseEnabled and notice:GetAlpha()==1)
     assert(escape.parent==notice and escape:IsShown())
+    finishNoticeLoading(notice,escape)
+    assert(R.db.lastUpdateVersion==R.updateVersion)
+    assert(UISpecialFrames[#UISpecialFrames]==escape.name)
     escape:Hide()
     animate(.05)
     assert(notice:IsShown() and notice:GetAlpha()<1)
@@ -4047,15 +4065,16 @@ do
     end
     local upgraded,events=login("0.1.10","0.1.10")
     local notice=assert(upgraded.startupNotice)
-    assert(notice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.10")
-    animate(.2)
+    assert(notice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.9")
+    local escape=findWidget(function(w) return w.name=="RallyCallUpdateEscape" and w.parent==notice end)
+    finishNoticeLoading(notice,escape)
+    assert(RallyCallDB.lastUpdateVersion=="0.1.10")
     local ok=findWidget(function(w)
         return w.caption and w.caption.text==upgraded.L("UPDATE_OK") and w.parent.parent==notice
     end)
     ok:OnClick()
     animate(.2)
     assert(not notice:IsShown() and not notice.OnUpdate)
-    local escape=findWidget(function(w) return w.name=="RallyCallUpdateEscape" and w.parent==notice end)
     assert(not escape:IsShown())
     events:OnEvent("PLAYER_LOGIN")
     RallyCall_Toggle()
@@ -4071,6 +4090,9 @@ do
     assert(rollback.updateNotice:IsShown() and RallyCallDB.lastUpdateVersion=="0.1.10")
     local stale=login("0.2.0","0.1.10")
     assert(not stale.updateVersion and not stale.startupNotice and RallyCallDB.lastUpdateVersion=="0.1.10")
-    assert(login("0.2.0","0.2.0").startupNotice:IsShown())
+    local nextNotice=login("0.2.0","0.2.0").startupNotice
+    assert(nextNotice:IsShown())
+    nextNotice:Close()
+    assert(not login("0.2.0","0.2.0").startupNotice)
     print("PASS update notice at addon load, acknowledgment, reload, version ordering, dev parity, rollback and stale highlights")
 end
