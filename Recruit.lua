@@ -171,6 +171,7 @@ local function build()
     ui.count=DS.createText(f,{x=82,y=88,w=230,h=24,style="meta"})
     ui.clear=button(f,350,88,52,24,R.L("CLEAR"),function() form.ids={};paint() end,"ghost")
     ui.list=DS.createScrollArea(f,{x=14,y=120,w=388,h=212,step=36})
+    ui.empty=R.createActivityEmptyState(f,{x=1,y=112,w=410,h=233})
     DS.createSurface(f,{x=411,y=77,w=1,h=268,bg="borderFrame"})
     ui.roleTitle=text(f,424,88,274,24,"")
     for i,key in ipairs(roles) do
@@ -214,8 +215,10 @@ end
 
 -- Update only the footer while typing in Blizzard's native comment field.
 validate=function(d)
+    local empty=#d.items==0
     local reason
     if d.readonly then reason=R.L("ONLY_THE_LEADER_CAN_MANAGE_THIS_LISTING")
+    elseif empty then reason=nil
     elseif #d.selection==0 then reason=R.L("SELECT_AT_LEAST_ONE_ACTIVITY")
     elseif d.full then reason=R.L("SOME_ACTIVITIES_ARE_FULL")
     elseif #d.selection>limit then reason=R.L("ACTIVITY_LIMIT_EXCEEDED")
@@ -227,7 +230,7 @@ validate=function(d)
             if not note or not note:find("%S") then reason=R.L("ADD_A_RECRUITMENT_NOTE") end
         end
     end
-    d.valid=not reason and not pending
+    d.valid=not empty and not reason and not pending
     ui.save:SetControlEnabled(d.valid)
     ui.status:SetText(reason or d.failure or "")
 end
@@ -250,10 +253,17 @@ paint=function()
         ui.cats[i]:SetState(c.id==d.cat and "active" or "default")
         ui.cats[i]:SetControlEnabled(writable)
     end
-    ui.count:SetText(R.L("SELECTED_COUNT"):format(#d.selection,#d.items))
+    local empty=#d.items==0
+    ui.count:SetShown(not empty)
+    ui.count:SetText(empty and "" or R.L("SELECTED_COUNT"):format(#d.selection,#d.items))
     local canChoose=writable and not d.auto
     ui.clear:SetShown(canChoose and #d.selection>0)
     ui.list:SetContentHeight(math.max(0,math.ceil(#d.items/2)*36-4))
+    if empty then
+        ui.empty:SetCategory(d.cat)
+    else
+        ui.empty:Hide()
+    end
     for i=1,math.max(#d.items,#ui.rows) do
         local a=d.items[i]
         local b=ui.rows[i]
@@ -464,9 +474,27 @@ function R.trimRecruit()
     end
 end
 
-function R.recruitEvent(event)
+function R.recruitEvent(event,arg1)
     if not R.panel:IsShown() and not pending and not savedMessage and not form then return end
     if event=="PLAYER_REGEN_DISABLED" then R.closeRecruit();return end
+    if R.isCatalogChange(event,arg1) then
+        if form and form.items and not pending and #form.items==0 then
+            local target=form
+            local function refresh()
+                if form~=target or pending or #form.items>0 then return end
+                local catalog=call(R.catalog)
+                if catalog then
+                    form.catalog=catalog
+                    selectCategory(form.cat)
+                end
+            end
+            refresh()
+            if event=="PLAYER_LEVEL_UP" and C_Timer and C_Timer.After then
+                C_Timer.After(0,refresh)
+            end
+        end
+        return
+    end
     if event=="LFG_LIST_ENTRY_EXPIRED_TIMEOUT" or event=="LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS" then
         if active()~=false or (pending and not pending.edit) then return end
         local reason=event=="LFG_LIST_ENTRY_EXPIRED_TIMEOUT" and R.L("LISTING_EXPIRED_PUBLISH_AGAIN") or R.L("THE_GROUP_IS_FULL_LISTING_ENDED")

@@ -2487,8 +2487,53 @@ local catalog,catalogAt
 function R.invalidateCatalog()
     catalogAt=nil
 end
-local noActivities = DS.createText(menu, {
-    x=CATEGORY_W, y=38, w=ITEM_W, h=24, align="CENTER", color="textMuted", text=R.L("NO_ACTIVITIES_AVAILABLE"),
+
+-- The client catalog takes precedence, even below the usual raid level.
+function R.createActivityEmptyState(parent, opts)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetSize(opts.w, opts.h)
+    box:SetPoint("TOPLEFT", opts.x, -opts.y)
+    box:Hide()
+
+    -- The 712-unit dialog is 950 pixels wide in the reference screenshot.
+    -- Anchor all four elements to the center so the selector can resize.
+    local width = opts.w - 40
+    local icon = box:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\AddOns\\RallyCall\\RaidLock.tga")
+    icon:SetSize(26, 26)
+    icon:SetPoint("CENTER", box, "CENTER", 0, 39)
+    local title = DS.createText(box, {w=width,h=17,style="control",align="CENTER"})
+    local desc = DS.createText(box, {w=width,h=16,style="micro",color="textMuted",align="CENTER"})
+    desc:SetPoint("CENTER", box, "CENTER", 0, -16)
+    local level = DS.createText(box, {w=width,h=14,style="micro",color="textFaint",align="CENTER"})
+    level:SetPoint("CENTER", box, "CENTER", 0, -38)
+
+    function box:SetCategory(category)
+        local raid = category == 114
+        local current = raid and R.clean(UnitLevel("player"))
+        local required = 60
+        local locked = type(current) == "number" and current > 0 and current < required
+        icon:SetShown(locked)
+        desc:SetShown(locked)
+        level:SetShown(locked)
+        title:ClearAllPoints()
+        title:SetPoint("CENTER", self, "CENTER", 0, locked and 7 or 0)
+        DS.setTextColor(title, locked and "textPrimary" or "textMuted")
+        if locked then
+            title:SetText(R.L("RAIDS_LOCKED_TITLE"))
+            desc:SetText(R.L("RAIDS_LOCKED_DESC"):format(required))
+            level:SetText(R.L("RAIDS_LOCKED_LEVEL"):format(current, required))
+        else
+            title:SetText(R.L(raid and "NO_RAIDS_AVAILABLE" or "NO_ACTIVITIES_AVAILABLE"))
+        end
+        self:Show()
+        return locked
+    end
+    return box
+end
+
+local menuEmpty = R.createActivityEmptyState(menu, {
+    x=CATEGORY_W, y=4, w=MENU_W-CATEGORY_W-1, h=#R.categories*MENU_ROW_H,
 })
 local function progressColor(lock)
     if lock.killed == 0 then return "textMuted" end
@@ -3269,9 +3314,16 @@ showCategory = function(category, keepScroll)
         menuItems[i]:Hide()
     end
     for i=headers+1,#groupButtons do groupButtons[i]:Hide() end
-    noActivities:SetShown(y == 0)
 
-    local minListH = math.max(MENU_ROW_H, #R.categories * MENU_ROW_H)
+    local minListH = #R.categories * MENU_ROW_H
+    if y == 0 then
+        if menuEmpty:SetCategory(category) then
+            minListH = math.max(minListH, 6 * MENU_ROW_H)
+        end
+        menuEmpty:SetHeight(minListH)
+    else
+        menuEmpty:Hide()
+    end
     local height = math.min(MENU_MAX_H, math.max(minListH, y))
     menuScroll:SetViewportHeight(height)
     menuScroll:SetContentHeight(math.max(height, y))
@@ -3283,7 +3335,7 @@ showCategory = function(category, keepScroll)
     catDivider:SetPoint("TOPLEFT", CATEGORY_W - 1, 0)
     catDivider:SetPoint("BOTTOMLEFT", CATEGORY_W - 1, footerH)
     updateMenuFooter()
-    if category == 114 and RequestRaidInfo then pcall(RequestRaidInfo) end
+    if category == 114 and y > 0 and RequestRaidInfo then pcall(RequestRaidInfo) end
 end
 
 closeMenu = function(revert, instant)
