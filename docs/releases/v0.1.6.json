@@ -1,0 +1,20 @@
+{
+  "version": "0.1.6",
+  "title": "Daily dungeon rewards and in-game release notes",
+  "changes": {
+    "new": [
+      [
+        "**Daily Tarnished Undermine Real progress.** The **Currency** column in the dungeon selector shows how many eligible bosses have a reward record today. Hover over a dungeon to see each boss’s record and coin count. Bosses that drop multiple coins count once. A boss with no reward record may already have been killed. The reward record for Vitrix is inferred.",
+        "**雷亚尔每日进度。** 选择地下城时，「货币」一栏会显示今天已有「褪色的安德麦雷亚尔」奖励记录的首领数和可掉落的首领总数。鼠标移到地下城上可查看各首领的记录和掉落枚数。掉落多枚的首领只计一次。「无记录」的首领也可能已经被击杀。翠鳞的奖励记录仍为推断，已标为「候选」。"
+      ],
+      [
+        "**In-game release notes.** After you update, **What’s New** appears once per account when the loading screen clears. Drag the title bar to move it, press Escape to close it, or reopen it from **Settings → About & Help → What’s New**.",
+        "**游戏内更新公告。** 升级后，加载画面结束时会显示更新公告，每个账号每版只提示一次。拖动标题栏可移动窗口，按 Esc 可关闭，之后可在「设置 → 关于与帮助 → 更新公告」回看。"
+      ]
+    ]
+  },
+  "support": [
+    "For WoW Forever. The UI supports English and Simplified Chinese. In-game testing was limited to the Chinese region.",
+    "适用于《魔兽世界：无限》。界面支持英文和简体中文，目前仅在国服进行过实机测试。"
+  ]
+}
