@@ -991,7 +991,7 @@ end
 
 local function createUpdateNotice(parent, overlay, onDismiss)
     local W, pad = 464, DS.space.xl
-    local left, contentW = 1 + pad, W - 2 - 2 * pad
+    local contentW = W - 2 - 2 * pad
     local shade, dialog, header = createNoticeShell(parent, overlay, W)
 
     -- Eyebrow titlebar: 20x20 emblem + brand · vX.Y.Z What's New + close button
@@ -1019,12 +1019,8 @@ local function createUpdateNotice(parent, overlay, onDismiss)
     local footerRule = DS.addDivider(dialog, "HORIZONTAL", { color = "borderSubtle" })
     local footerBg = dialog:CreateTexture(nil, "BACKGROUND", nil, 1)
     DS.setFill(footerBg, "bgFooter")
-    local okW, okH = 84, DS.size.controlMd
-    local footerText = DS.createText(dialog, {
-        style = "caption", color = "textMuted", wrap = true, spacing = 3,
-        valign = "TOP", text = R.L("UPDATE_FOOTER"),
-    })
-    footerText:SetWidth(contentW - okW - 12)
+    local okW, okH, footerPadY = 84, DS.size.controlMd, 10
+    local footerH = okH + 2 * footerPadY
 
     local closing, dragging
     local function stopDrag()
@@ -1061,8 +1057,6 @@ local function createUpdateNotice(parent, overlay, onDismiss)
     })
 
     local function layout()
-        local footerTextH = math.max(14, math.ceil(footerText:GetStringHeight() or 0))
-        local footerH = math.max(48, footerTextH + 20)
         local bodyH = layoutBody()
         local screenH = UIParent:GetHeight() * UIParent:GetEffectiveScale() / dialog:GetEffectiveScale()
         local maxH = math.min(560, math.floor(screenH * 0.85))
@@ -1077,10 +1071,8 @@ local function createUpdateNotice(parent, overlay, onDismiss)
         footerBg:ClearAllPoints()
         footerBg:SetPoint("TOPLEFT", dialog, "TOPLEFT", 1, -footerTop)
         footerBg:SetPoint("BOTTOMRIGHT", dialog, "BOTTOMRIGHT", -1, 1)
-        footerText:ClearAllPoints()
-        footerText:SetPoint("TOPLEFT", dialog, "TOPLEFT", left, -(footerTop + math.floor((footerH - footerTextH) / 2)))
         okBtn:ClearAllPoints()
-        okBtn:SetPoint("TOPLEFT", dialog, "TOPLEFT", W - 1 - pad - okW, -(footerTop + math.floor((footerH - okH) / 2)))
+        okBtn:SetPoint("TOPLEFT", dialog, "TOPLEFT", W - 1 - pad - okW, -(footerTop + footerPadY))
         dialog:SetHeight(footerTop + footerH + 1)
     end
 
@@ -1493,7 +1485,7 @@ bar.closeButton = DS.createButton(bar, {
 -- Session-local choices survive dungeon changes and pause in raids.
 local filters, roleGroups = {}, {}
 local roleChoices = {[2]="none", [3]="has"}
-local controls = DS.createSurface(query, {x=selectX+selectW+14, y=0, w=500, h=QUERY_H})
+local controls = DS.createSurface(query, {x=selectX+selectW+14, y=0, w=420, h=QUERY_H})
 DS.addDivider(controls, "VERTICAL", {x=0, insetTop=9, insetBottom=9, color="borderControl"})
 
 local function addRoleGroup(x, role, label)
@@ -1521,9 +1513,6 @@ local function clearFilters()
     if players then R.resetPlayerFilters() else filters = {} end
     R.draw(true)
 end
-local resetFilters = DS.createButton(controls, {
-    x=430, y=TITLE_CONTROL_Y, w=64, h=DS.size.controlSm, label=R.L("RESET"), icon="close", variant="ghost", onClick=clearFilters,
-})
 local playerBar=DS.createSurface(query,{x=selectX+selectW,y=0,w=refreshX-selectX-selectW,h=QUERY_H})
 local classMenu,updateChoices
 local function buildPlayerFilters()
@@ -2140,15 +2129,13 @@ local function draw(reset)
     positionNote(noteHeader, descriptionX, 0)
     actionHeader:SetPoint("TOPLEFT",contactLeft(),0)
     actionHeader:SetWidth(R.db.showIntro and actionW or whisperW)
-    local active = next(filters) ~= nil
     local showFilters = not players and R.selected ~= nil and R.selected.category == 2
     controls:SetShown(showFilters)
-    resetFilters:SetShown(showFilters and active)
     for role, group in pairs(roleGroups) do
         local choice = filters[role]
         group:Select(choice == "none" and 2 or choice == "has" and 3 or 1, not showFilters)
     end
-    local applied = showFilters and active
+    local applied = showFilters and next(filters) ~= nil
     local stats,counts
     if players then
         display,stats,counts=R.players(R.rows,pinned,classes,roles)
@@ -4266,15 +4253,69 @@ local function buildSettings()
     art:SetAlpha(.26)
     label(scene,14,20,256,24,R.L("RALLYCALL").."  "..version,"body","textPrimary")
     label(scene,14,47,256,22,R.L("TAGLINE").."  ·  SoaringLabs","caption","accent")
-    local function info(y,key,value)
+    -- Both links share one full-row field so the complete Issues URL fits.
+    local field=DS.createInput(about,{w=284,h=DS.size.controlSm,fontSize=DS.type.caption.size})
+    local edit=field.edit
+    local url
+    DS.raiseOverlay(field)
+    -- Let the field handle clicks so a caret can't replace the selection.
+    edit:EnableMouse(false)
+    field:SetScript("OnMouseUp",function() edit:HighlightText() end)
+    edit:HookScript("OnTextChanged",function(self,userInput)
+        if userInput then
+            self:SetText(url)
+            self:HighlightText()
+        end
+    end)
+    edit:HookScript("OnEditFocusLost",function() field:Hide() end)
+    field:SetScript("OnEvent",function(self)
+        if not self:IsMouseOver() then self:ClearFocus() end
+    end)
+    field:HookScript("OnHide",function(self)
+        self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+    end)
+    field:Hide()
+    about:HookScript("OnHide",function() field:Hide() end)
+
+    local function info(y,key,value,address)
         label(about,15,y,66,30,key,"caption","textMuted")
-        label(about,81,y,218,30,value,"caption","textSecondary")
         DS.addDivider(about,"HORIZONTAL",{y=y+30,insetLeft=15,insetRight=15})
+        if not address then
+            label(about,81,y,218,30,value,"caption","textSecondary")
+            return
+        end
+        local link=DS.createSurface(about,{kind="Button",x=81,y=y,w=218,h=30})
+        link.caption=label(link,0,0,200,30,value,"caption","textSecondary")
+        link.icon=DS.createSurface(link,{x=206,y=9,w=9,h=9,border="accent"})
+        DS.createSurface(link.icon,{x=3,y=3,w=9,h=9,bg="bgFrame",border="accent"})
+        link.icon:Hide()
+        local function clearHover()
+            DS.setTextColor(link.caption,"textSecondary")
+            link.icon:Hide()
+        end
+        link:SetScript("OnEnter",function()
+            DS.setTextColor(link.caption,"accent")
+            link.icon:Show()
+        end)
+        link:SetScript("OnLeave",clearHover)
+        link:SetScript("OnHide",clearHover)
+        link:SetScript("OnClick",function()
+            clearHover()
+            url=address
+            field:ClearAllPoints()
+            field:SetPoint("TOPLEFT",15,-y-3)
+            field:SetValue(url,true)
+            field:Show()
+            field:RegisterEvent("GLOBAL_MOUSE_DOWN")
+            field:SetFocus()
+            edit:HighlightText()
+        end)
     end
+    local repository="github.com/SoaringLabs/RallyCall"
     info(166,R.L("COMMAND"),R.L("COMMAND_VALUE"):format("/rally"))
     info(197,R.L("HOTKEY"),R.L("KEYBINDING_PATH"))
-    info(228,R.L("OPEN_SOURCE"),"github.com/SoaringLabs/RallyCall")
-    info(259,R.L("FEEDBACK"),R.L("GITHUB_ISSUES_FEEDBACK"))
+    info(228,R.L("OPEN_SOURCE"),repository,"https://"..repository)
+    info(259,R.L("FEEDBACK"),R.L("GITHUB_ISSUES_FEEDBACK"),"https://"..repository.."/issues")
     if R.updateVersion then
         DS.createButton(about,{x=15,y=306,w=110,h=DS.size.controlMd,variant="secondary",
             label=R.L("UPDATE_NOTICE"),onClick=R.showUpdateNotice})

@@ -333,9 +333,13 @@ local function checkUpdateNotice(notice,addon)
     local ok=label(addon.L("UPDATE_OK")).parent
     local dialog=ok.parent
     assert(dialog.parent==notice and dialog.w==464 and dialog.point[1]=="CENTER")
-    assert(view.parent==dialog and label(addon.L("UPDATE_FOOTER")).parent==dialog)
+    assert(view.parent==dialog)
+    for _,text in pairs(labels) do
+        assert(text.parent~=dialog,"notice footer should only contain the confirmation button")
+    end
     label("v"..addon.updateVersion.." "..addon.L("UPDATE_NOTICE"))
     assert(ok.w==84 and ok.h==28 and buttons==2)
+    assert(ok.point[4]+ok.w==dialog.w-17 and -ok.point[5]+ok.h==dialog.h-11)
     local valley=art["Interface\\AddOns\\RallyCall\\RallyValley.blp"]
     assert(art[R.DS.media.logo] and (not valley)==(not data.headline))
     if valley then
@@ -390,6 +394,71 @@ local function mouseDown()
             frame:OnEvent("GLOBAL_MOUSE_DOWN")
         end
     end
+end
+local function checkAboutLinks()
+    local repository="github.com/SoaringLabs/RallyCall"
+    local source,issues,field
+    for _,w in ipairs(frames) do
+        if w.caption and w.caption.text==repository then source=w end
+        if w.caption and w.caption.text=="GitHub Issues" then issues=w end
+    end
+    assert(source and issues and source.OnClick and issues.OnClick,"expected two copyable About links")
+    local page=source.parent
+    local drawer=page.parent
+    for _,w in ipairs(frames) do
+        if w.parent==page and w.edit then field=w end
+    end
+    assert(page:IsShown() and field and not field:IsShown())
+    local edit=field.edit
+    function edit:SetFocus()
+        if not self.focused then self.focused=true; self:OnEditFocusGained() end
+    end
+    function edit:ClearFocus()
+        if self.focused then self.focused=false; self:OnEditFocusLost() end
+    end
+    function edit:HighlightText() self.selected=self.text end
+    local tip=R.DS.getTooltip()
+    drawer.over=true
+    for _,link in ipairs({source,issues}) do
+        local url="https://"..repository..(link==issues and "/issues" or "")
+        local normal=link.caption.textColor
+        assert(not link.icon:IsShown())
+        link:OnEnter()
+        assert(link.caption.textColor~=normal and link.icon:IsShown() and not tip:IsShown())
+        link:OnLeave()
+        assert(link.caption.textColor==normal and not link.icon:IsShown())
+        link:OnEnter()
+        mouseDown()
+        link:OnClick()
+        assert(not link.icon:IsShown() and field:IsShown() and edit.focused and edit.selected==url)
+        assert(field.point[3]==link.point[3]-3 and field.w-16>=edit:GetStringWidth())
+        assert(not tip:IsShown(),"selecting an About link should not show a tooltip")
+        field.over=true
+        mouseDown()
+        edit.selected=nil
+        field:OnMouseUp()
+        assert(field:IsShown() and edit.selected==url)
+        field.over=false
+        edit.text,edit.selected="pasted",nil
+        edit:OnTextChanged(true)
+        assert(edit.text==url and edit.selected==url)
+    end
+    mouseDown()
+    assert(not field:IsShown() and not edit.focused and drawer:IsShown())
+    assert(not field.events.GLOBAL_MOUSE_DOWN and source.caption.text==repository and issues.caption.text=="GitHub Issues")
+    source:OnClick()
+    edit:OnEscapePressed()
+    assert(not field:IsShown() and page:IsShown() and drawer:IsShown())
+    issues:OnClick()
+    edit:OnEnterPressed()
+    assert(not field:IsShown() and not edit.focused)
+    source:OnClick()
+    page:Hide()
+    page:Show()
+    assert(not field:IsShown() and not edit.focused)
+    drawer.over=nil
+    print("PASS About links, full selection without a tooltip, input protection and focus cleanup")
+    return page
 end
 local done="LFG_LIST_SEARCH_RESULTS_RECEIVED"
 if arg[2]=="preview" or arg[2]=="release" then
@@ -476,6 +545,10 @@ if arg[2]=="preview" then
     for _,widget in ipairs(frames) do
         if widget._kind=="gearSix" and widget.parent.kind=="Button" then widget.parent:OnClick(); break end
     end
+    for _,widget in ipairs(frames) do
+        if widget.caption and widget.caption.text=="About & Help" then widget:OnClick(); break end
+    end
+    checkAboutLinks()
     for _,widget in ipairs(frames) do
         if widget.caption and widget.caption.text=="Blocked" then widget:OnClick(); break end
     end
@@ -1687,9 +1760,9 @@ do
         return findWidget(function(w) return w.caption and w.caption.text==label end)
     end
     local before=#requests
-    local tank,heal,reset=button("无坦克"),button("有治疗"),button("重置")
+    local tank,heal=button("无坦克"),button("有治疗")
     local controls=tank.parent.parent
-    assert(not hasText("队伍筛选") and not reset:IsShown() and controls:IsShown())
+    assert(not hasText("队伍筛选") and controls:IsShown())
     assert(controls.parent.h==38 and controls.point[2]==272)
     R.selected=nil
     R.draw(true)
@@ -1725,8 +1798,10 @@ do
     R.draw()
     animate(.09)
     assert(t.point[2]==58 and not t.OnUpdate)
-    assert(tank._state=="active" and reset:IsShown() and owner:IsShown())
+    assert(tank._state=="active" and owner:IsShown())
+    assert(not showsLabel(controls.parent,"重置"),"group filters should not show a reset button")
     heal:OnClick()
+    assert(not showsLabel(controls.parent,"重置"))
     assert(not owner:IsShown() and summary.text=="0 / 1 条")
     R.status() -- a status tick must not replace the filtered empty state
     local clear=button("清空职责筛选")
@@ -1744,7 +1819,7 @@ do
     R.pin=pin
     R.selected,R.rows=c,{raid}
     R.draw()
-    assert(not controls:IsShown() and not reset:IsShown())
+    assert(not controls:IsShown())
     assert(owner.row==raid and not clear:GetParent():IsShown() and teamHeader:IsShown() and comp:IsShown())
     R.selected,R.rows=a,{first}
     R.draw()
@@ -1754,17 +1829,19 @@ do
     button("有坦克"):OnClick()
     assert(tank._state~="active" and not owner:IsShown())
     clear:OnClick()
-    assert(owner.row==first and not reset:IsShown())
+    assert(owner.row==first and not clear:GetParent():IsShown())
     button("无治疗"):OnClick()
     button("无坦克"):OnClick()
     animate(.18)
     assert(t.point[2]==58 and h.point[2]==58)
-    reset:OnClick()
+    tank.parent.buttons[1]:OnClick()
+    assert(tank.parent.selected==1 and heal.parent.selected==2 and summary.text=="1 / 1 条")
+    heal.parent.buttons[1]:OnClick()
     animate(.09)
     assert(t.point[2]==h.point[2] and t.point[2]>2 and t.point[2]<58)
     animate(.09)
     assert(t.point[2]==2 and h.point[2]==2 and not t.OnUpdate and not h.OnUpdate)
-    assert(not reset:IsShown() and summary.text=="共 1 条" and #requests==before)
+    assert(summary.text=="共 1 条" and #requests==before)
     print("PASS compact role controls, unobstructed hover, local redraw, empty reset, pinned exception and raid suspension")
 end
 do
@@ -2932,7 +3009,7 @@ do
         assert(not R.db.auto and not R.nextRefresh and off.parent.selected==1)
         local about=button("关于与帮助")
         about:OnClick()
-        local details=find(function(w) return w.text=="github.com/SoaringLabs/RallyCall" end).parent
+        local details=checkAboutLinks()
         assert(details:IsShown() and not common:IsShown() and not appearance:IsShown())
         assert(about._state=="active" and about.accentBar:IsShown() and about.icon._kind=="info")
         local replay=button("更新公告")
@@ -2955,7 +3032,7 @@ do
         end)
         close:OnClick()
         animate(.2)
-        assert(not notice:IsShown() and R.updateNotice==notice and R.db.lastUpdateVersion==addonVersion)
+        assert(not notice:IsShown() and R.updateNotice==notice and R.db.lastUpdateVersion==R.updateVersion)
         button("界面外观"):OnClick()
         assert(appearance:IsShown() and not details:IsShown())
     end
@@ -3278,6 +3355,7 @@ do
     pick:OnClick()
     button("清空职业"):OnClick()
     assert(grid:IsOpen() and pick.caption.text=="全部职业" and tank._state=="active")
+    assert(showsLabel(tank.parent,"重置"),"player filters should retain their reset button")
     pick.over=true
     mouseDown()
     assert(grid:IsOpen(), "clicking the trigger must not dismiss before OnClick")
@@ -4058,7 +4136,7 @@ do
     -- Role filter, blocking, whispering, and current group (R.pin) work in multi-select
     button("无治疗"):OnClick()
     assert(summary.text == "1 / 4 条")
-    button("重置"):OnClick()
+    button("无治疗"):OnClick()
     assert(summary.text == "共 4 条")
 
     -- Current group matches any selected activity in multi-select
