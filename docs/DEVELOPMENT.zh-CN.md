@@ -8,7 +8,7 @@
 
 `SoaringUI.json` 声明组件和纹理。生成的 `SoaringUI.lua` 放在 TOC 同级供本地测试，不纳入 Git。正式包和开发包都包含它，复用根目录的纹理和许可证，玩家无需额外安装。
 
-升级时审阅源码和组件清单，执行 `python3 scripts/soaring_ui.py /path/to/SoaringUI --pin`，核对后一起提交清单和 RallyCall 锁文件。锁文件校验配置与安装文件。升级后重新验证两种构建。
+当前内嵌 SoaringUI 1.0.0。升级时将相邻的 SoaringUI 仓库切换到目标版本，在 RallyCall 根目录执行 `python3 ../SoaringUI/scripts/soaringui.py upgrade . --dry-run` 预览差异，确认后将 `--dry-run` 换为 `--pin`。同步更新 `tests/run.lua` 的运行库版本断言，一起提交组件清单和锁文件，重新验证正式包与开发包。生成的 Lua 不提交。
 
 使用 Lua 5.1 运行 `lua5.1 tests/run.lua` 验证功能，运行 `lua5.1 tests/run.lua . perf` 检查控件复用、成员读取、战斗及休眠行为。后者使用模拟时钟和客户端接口，实际耗时与内存需在游戏中测量。
 
