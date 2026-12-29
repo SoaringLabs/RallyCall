@@ -502,7 +502,6 @@ R.LOCALE.zhCN = {
             { "回看公告", "可在「设置 → 关于与帮助 → 更新公告」再次查看。" },
         },
     },
-    UPDATE_FOOTER = "每版仅提示一次 · 在「关于与帮助」回看",
     -- Entrance zones, raid encounter fallbacks.
     ZONE_1413 = "贫瘠之地",
     ZONE_1422 = "西瘟疫之地",

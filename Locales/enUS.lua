@@ -502,7 +502,6 @@ R.LOCALE.enUS = {
             { "Replay", "Open Settings → About & Help → What’s New to read this again." },
         },
     },
-    UPDATE_FOOTER = "Shown once · Reopen in About & Help",
     -- Entrance zones, raid encounter fallbacks.
     ZONE_1413 = "The Barrens",
     ZONE_1422 = "Western Plaguelands",

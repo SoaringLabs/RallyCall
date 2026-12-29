@@ -130,8 +130,10 @@ class PackageTests(unittest.TestCase):
             version = re.search(r"^## Version: (.+)$", toc, re.MULTILINE)[1]
             for strings in (en, zh):
                 self.assertEqual(strings["UPDATE_VERSION"], version)
-                for key in ("NOTICE", "OK", "FOOTER"):
+                for key in ("NOTICE", "OK"):
                     self.assertTrue(strings["UPDATE_" + key].strip(), key)
+                self.assertNotIn("UPDATE_FOOTER", strings)
+                self.assertNotIn("COPY_LINK_HINT", strings)
             for key, value in en.items():
                 fmt = r"%[.0-9]*[sdf%]"
                 self.assertEqual(re.findall(fmt, value), re.findall(fmt, zh[key]), key)
