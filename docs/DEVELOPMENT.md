@@ -8,7 +8,7 @@ Before running tests on a fresh checkout, check out [SoaringUI](https://github.c
 
 `SoaringUI.json` lists the components and textures. The generated `SoaringUI.lua` stays beside the TOC for local testing and is excluded from Git. Both ZIP variants include it and reuse the root textures and licenses. Players need no separate addon.
 
-For an intentional upgrade, review the source and component selection, run `python3 scripts/soaring_ui.py /path/to/SoaringUI --pin`, then review and commit the manifest and RallyCall lock together. The lock checks the configuration and installed files. Retest both packages.
+RallyCall embeds SoaringUI 1.0.0. From the RallyCall root, preview an upgrade with `python3 ../SoaringUI/scripts/soaringui.py upgrade . --dry-run` using a checkout of the target release. After review, replace `--dry-run` with `--pin`. Update the runtime version assertion in `tests/run.lua`, commit the manifest and lock together, and test both packages. The generated Lua stays out of Git.
 
 Run these commands from the repository root with Lua 5.1 and Python 3.
 

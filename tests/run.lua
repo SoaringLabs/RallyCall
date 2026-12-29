@@ -4,7 +4,7 @@ local R={}
 local function loadPart(name) assert(loadfile(root..name..".lua"))("RallyCall",R) end
 function GetLocale() return "zhCN" end
 loadPart("SoaringUI")
-assert(R.SoaringUI and R.SoaringUI.version=="0.2.0" and R.DS == R.SoaringUI, "RallyCall must use the embedded SoaringUI runtime")
+assert(R.SoaringUI and R.SoaringUI.version=="1.0.0" and R.DS == R.SoaringUI, "RallyCall must use the embedded SoaringUI runtime")
 loadPart("Model")
 local function row(key,n,max,age)
     return {key=key,n=n,activity={max=max},created=-age,comment="任务"}
