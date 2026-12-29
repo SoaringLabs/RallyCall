@@ -17,4 +17,5 @@ Client.lua
 Reals.lua
 Panel.lua
 Recruit.lua
+RaidRules.lua
 Main.lua

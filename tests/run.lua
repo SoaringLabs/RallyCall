@@ -663,6 +663,8 @@ if arg[2]=="preview" then
         end
         local owner=button("Whisper").parent
         assert(owner.intro.caption.text=="Intro" and hasText("General") and hasText("Interface"))
+        button("Raid Rules"):OnClick()
+        assert(hasText("Raid Rules") and hasText("Post in raid chat when players join") and hasText("Save rules"))
         assert(hasText("Show Intro in the group list") and hasText("Press Enter") and hasText("Send directly"))
         assert(owner.action.w==64 and owner.intro.w==52 and owner.note.w==329)
         assert(owner.intro.point[2]+owner.intro.w==owner.w-R.DS.space.lg)
@@ -2323,7 +2325,7 @@ do
     assert(R.saveIntroduction("   /1 priest/dps ") and R.introduction()=="／1 priest/dps")
     R.db.introductions["Player-2"]=" /w another test"
     assert(R.introduction()=="／w another test")
-    assert(R.saveIntroduction(string.rep("中",80)) and R.introLength(R.introduction())==80)
+    assert(R.saveIntroduction(string.rep("中",80)) and R.chatLength(R.introduction())==80)
     UnitGUID=originalGUID
     click("RightButton");animate(.2)
     assert(shade:IsShown() and edit:GetText()=="奶牧 还缺治疗吗？")
@@ -2965,6 +2967,7 @@ do
         animate(.2)
         assert(not dialog.parent:IsShown() and drawer:IsShown() and R.panel:IsShown())
     end
+    assert(loadfile("tests/raid_rules.lua"))(R,frames,fire,advance,button,gear,animate)
     button("界面外观"):OnClick()
     assert(appearance:IsShown())
     -- Simulate a collector that re-parents icons and tracks only explicit Show/Hide calls.
