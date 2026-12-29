@@ -488,18 +488,14 @@ R.LOCALE.enUS = {
     ABOUT_HELP = "About & Help",
     UPDATE_NOTICE = "What’s New",
     UPDATE_OK = "Got it",
-    UPDATE_VERSION = "0.1.6",
+    UPDATE_VERSION = "0.1.7",
     UPDATE_CONTENT = {
-        headline = "Daily dungeon rewards",
-        lead = "Check today’s Tarnished Undermine Real progress before you pick a dungeon.",
-        steps = {
-            "The |cffece7deCurrency|r column shows bosses recorded today out of all eligible bosses.",
-            "Hover over a dungeon to see each boss’s record. A ×2 or ×3 means extra coins. The boss still counts once.",
-        },
-        hint = "A boss with no reward record may already have been killed.",
-        section = "What’s New",
+        section = "Improvements",
         changes = {
-            { "Replay", "Open Settings → About & Help → What’s New to read this again." },
+            { "Raids", "If the raid list is empty below level 60, you’ll see your level and the level required to unlock raids." },
+            { "Role filters", "Click a selected role to turn it off. If the filters hide every group, click Clear Role Filters to see them all." },
+            { "About & Help", "Click the repository or GitHub Issues link to select the full address for copying." },
+            { "Escape", "Press Esc to close the topmost dialog or settings panel first. The group finder stays open." },
         },
     },
     -- Entrance zones, raid encounter fallbacks.

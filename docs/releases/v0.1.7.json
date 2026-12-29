@@ -1,0 +1,28 @@
+{
+  "version": "0.1.7",
+  "title": "Clearer raid level requirements and simpler group filters",
+  "changes": {
+    "improved": [
+      [
+        "If the raid list is empty below level 60, the activity selector and **Create Group** now show your current level and the level required to unlock raids. Any raids the game makes available still appear.",
+        "角色未满 60 级且团本列表为空时，「选择活动」和「创建队伍」都会显示当前等级和解锁等级。游戏已开放的团队副本仍会正常列出。"
+      ],
+      [
+        "Removed the extra **Reset** button from **Find Groups**. Click a selected role to turn it off, or use **Clear Role Filters** if the filters hide every group. **Find Players** keeps its own **Reset** button.",
+        "「查找队伍」移除了多余的「重置」按钮。再点一次已选职责即可取消，若筛选后没有匹配的队伍，可点击「清空职责筛选」。「查找玩家」仍保留「重置」按钮。"
+      ],
+      [
+        "In **Settings → About & Help**, click the repository or GitHub Issues link to select the full address for copying. **What’s New** no longer repeats the reminder at the bottom.",
+        "在「设置 → 关于与帮助」中，点击开源或反馈链接即可选中完整网址，方便复制。「更新公告」底部也移除了重复提示。"
+      ],
+      [
+        "Pressing Esc now closes the topmost dialog or settings panel first, keeping the group finder open while the dialog fades out.",
+        "按 Esc 会先关闭最上层的弹窗或设置面板。即使在关闭动画期间再次按 Esc，组队主窗口也会保持打开。"
+      ]
+    ]
+  },
+  "support": [
+    "For WoW Forever 1.60.1. The UI supports English and Simplified Chinese. In-game testing has been limited to the Chinese region.",
+    "适用于《魔兽世界：无限》1.60.1。界面支持英文和简体中文，目前仅在国服进行过实机测试。"
+  ]
+}
