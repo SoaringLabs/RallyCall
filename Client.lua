@@ -419,10 +419,19 @@ local function withLiveRoles(row)
     return pin
 end
 
-local function readRoster(row,previous)
+local function playerArea(detail)
+    local name=detail and clean(detail.areaName)
+    if type(name)=="string" and name:find("%S") and not name:find("|",1,true) then
+        return R.nativeName(name)
+    end
+end
+
+local function readRoster(row,previous,leader)
     local id,n=row.id,row.n
     for i=1,math.min(n,40) do
         local m=read(api.GetSearchResultPlayerInfo,id,i)
+        -- A solo player is also the leader. Never inherit an older roster's location.
+        if n==1 and not row.delisted then row.areaName=playerArea(m) or playerArea(leader) end
         local old=previous and previous.members[i]
         if m then
             if n==1 then
@@ -515,7 +524,7 @@ local function listing(id,selected,previous,cache,capturedInfo)
         end
     end
     if n==1 or delisted or capturedInfo then
-        readRoster(row,previous)
+        readRoster(row,previous,leader)
     else
         row.lazyRoster=true
     end

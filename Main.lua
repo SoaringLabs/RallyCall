@@ -492,6 +492,7 @@ local function snapshot(completed, requireMatch, changes)
         -- Keep solo identity and role filters stable if the player joined a group.
         local row=prev.n==1 and prev or latest or prev
         row.delisted=true
+        row.areaName=nil
         row.created=prev.created
         row.sortN=prev.sortN or prev.n
         row.filterRoles=prev.filterRoles or prev.roles
@@ -518,6 +519,11 @@ local function snapshot(completed, requireMatch, changes)
                     if not prev.delisted and not prev.latest then R.captureUpdate(prev) end
                     rows[#rows+1]=retain(prev,prev.latest)
                 else
+                    -- A temporarily unreadable listing keeps its row, but its location is unknown.
+                    if prev.areaName then
+                        prev.areaName=nil
+                        redrawPending=true
+                    end
                     rows[#rows+1]=prev
                 end
             end

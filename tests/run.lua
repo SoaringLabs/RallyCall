@@ -152,6 +152,7 @@ function methods:SetWidth(w) self.w=w end
 function methods:GetWidth() return self.w or 160 end
 function methods:GetStringWidth() return #(self.text or "")*5 end
 function methods:SetWordWrap(value) self.wrap=value end
+function methods:IsTruncated() return self.truncated==true end
 function methods:SetMaxLines(value) self.maxLines=value end
 function methods:GetLineHeight() return self.lineHeight or self.fontSize end
 function methods:GetStringHeight() return 15 end
@@ -732,6 +733,17 @@ if arg[2]=="preview" then
     end
     for _,widget in ipairs(frames) do
         if widget.text=="Find Players" then widget.parent:OnClick(); break end
+    end
+    do
+        local player=C_LFGList.GetSearchResultPlayerInfo
+        info.numMembers=1
+        C_LFGList.GetSearchResultPlayerInfo=function() return {areaName="西瘟疫之地"} end
+        R.request()
+        fire(done)
+        assert(showsLabel(R.panel,"Zone") and showsLabel(R.panel,"Western Plaguelands"))
+        C_LFGList.GetSearchResultPlayerInfo=player
+        info.numMembers=4
+        print("PASS English player zone header and native area preview")
     end
     R.menu()
     R.openRecruit()
@@ -3307,7 +3319,7 @@ do
     local invited={}
     C_PartyInfo={InviteUnit=function(name) invited[#invited+1]=name end}
     C_LFGList.GetSearchResultPlayerInfo=function()
-        return {classFilename="DRUID",level=59,lfgRoles={tank=true,healer=true,dps=false}}
+        return {classFilename="DRUID",level=59,areaName="西瘟疫之地",lfgRoles={tank=true,healer=true,dps=false}}
     end
     info.numMembers,info.partyGUID,info.leaderName,info.isDelisted=1,"solo5","小熊-一区",false
     R.request()
@@ -3325,7 +3337,67 @@ do
     assert(b.parent.parent.h==468 and b.parent.parent.point[3]==-101)
     assert(b.number.fontSize==14 and b.note.fontSize==12)
     for _,icon in pairs(b.icons) do assert(icon:GetWidth()==21 and icon:GetHeight()==21) end
-    assert(b.h==36 and b.action.w==54 and b.invite.w==70 and b.note.point[2]==398)
+    assert(b.h==36 and b.action.w==54 and b.invite.w==70)
+    do
+        local header=find(function(w) return w.text=="所在区域" end)
+        assert(header:IsShown() and b.area.text=="西瘟疫之地")
+        assert(b.area.point[2]==header.point[2] and b.area.w==header.w and b.area.wrap and b.area.maxLines==2)
+        assert(b.area.point[2]>=320+2*24+21 and b.note.point[2]>=b.area.point[2]+b.area.w+R.DS.space.sm)
+        assert(b.note.w>=280 and b.note.point[2]+b.note.w<b.action.point[2])
+        local player,leader,list=C_LFGList.GetSearchResultPlayerInfo,C_LFGList.GetSearchResultLeaderInfo,C_LFGList.GetSearchResultInfo
+        local area,fallback="奥特兰克山脉","铁炉堡"
+        C_LFGList.GetSearchResultPlayerInfo=function()
+            local m=player()
+            m.areaName=area
+            return m
+        end
+        C_LFGList.GetSearchResultLeaderInfo=function() return {areaName=fallback} end
+        local function update()
+            fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+            advance(.5)
+        end
+        update()
+        assert(b.area.text==area,"update the current player in place")
+        area=nil
+        update()
+        assert(b.area.text==fallback,"use the same solo listing's leader detail")
+        local secret,prior={},issecretvalue
+        issecretvalue=function(value) return value==secret end
+        for _,bad in ipairs({"", "  ", "|Kt123|k", 123, secret}) do
+            area,fallback=bad,bad
+            update()
+            assert(b.area.text=="—" and not b.row.areaName)
+        end
+        issecretvalue=prior
+        area="A very long zone name that does not fit in two lines"
+        update()
+        b.area.truncated=true
+        b:OnEnter()
+        assert(showsLabel(R.DS.getTooltip(),area))
+        C_LFGList.GetSearchResultInfo=function() return nil end
+        update()
+        assert(b.area.text=="—" and not showsLabel(R.DS.getTooltip(),area),"lost detail must clear both surfaces")
+        b:OnLeave()
+        b.area.truncated=nil
+        C_LFGList.GetSearchResultInfo=list
+        update()
+        assert(b.area.text==area)
+        local originalKey,originalName=info.partyGUID,info.leaderName
+        info.partyGUID,info.leaderName="anotherSolo","另一名玩家"
+        area,fallback=nil,nil
+        R.request()
+        before=before+1
+        fire(done)
+        assert(b.row.key=="anotherSolo" and b.area.text=="—","same result ID must not carry the old zone")
+        info.partyGUID,info.leaderName=originalKey,originalName
+        C_LFGList.GetSearchResultPlayerInfo=player
+        C_LFGList.GetSearchResultLeaderInfo=leader
+        R.request()
+        before=before+1
+        fire(done)
+        assert(b.area.text=="西瘟疫之地")
+        print("PASS solo zone sources, layout, incremental updates, invalid values and lost listing detail")
+    end
     local tank=find(function(w) return w.count and w.caption and w.caption.text=="坦克" end)
     local dps=find(function(w) return w.count and w.caption and w.caption.text=="输出" end)
     local mage=find(function(w) return w.group and w.count and w.caption.text=="|cff69ccf0法师|r" end)
@@ -3385,11 +3457,13 @@ do
         local rows=R.rows
         local extra=copyRow(b.row)
         extra.key,extra.class,extra.roles="extra","MAGE",{DAMAGER=1}
+        extra.areaName=nil
         R.rows={b.row,extra}
         R.draw(true)
         assert(mage._enabled and dps._enabled)
         mage:OnClick()
         assert(grid:IsOpen() and pick.caption.text=="|cff69ccf0法师|r" and tank.count.text=="0")
+        assert(b.row==extra and b.area.text=="—","recycled row leaked another player's zone")
         druid:OnClick()
         assert(pick.caption.text=="|cff69ccf0法师|r、|cffff7d0a德鲁伊|r" and tank.count.text=="1")
         local third=copyRow(extra)
@@ -3446,6 +3520,7 @@ do
     assert(R.manualLoading and not b.row and tank._state=="active")
     fire(done)
     assert(not R.manualLoading and tank._state=="active" and b.invite._iconShown and b.action._iconShown)
+    assert(b.area.text=="西瘟疫之地")
     UnitIsGroupLeader=function() return false end
     UnitIsGroupAssistant=function() return false end
     do
@@ -3490,6 +3565,7 @@ do
     b.row.own=true
     R.draw()
     assert(b.me:IsShown() and not b.invite:IsShown() and not b.action:IsShown() and tank.count.text=="0")
+    assert(b.area.text=="西瘟疫之地")
     local cached=b.row
     local live={tank=true,healer=true,dps=false}
     C_LFGListRoles={GetRoles=function() return live end}
@@ -3515,7 +3591,9 @@ do
     fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
     advance(.5)
     assert(b.row.delisted and b.statusTag:IsShown() and not b.invite:IsShown() and not b.action:IsShown())
+    assert(b.area.text=="—" and not b.row.areaName)
     button("查找队伍"):OnClick()
+    assert(not showsLabel(R.panel,"所在区域"))
     assert(not b:IsShown() and #requests==before)
     assert(b.parent.parent.h==468 and b.parent.parent.point[3]==-101)
     button("查找玩家"):OnClick()
