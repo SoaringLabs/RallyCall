@@ -368,9 +368,9 @@ local function selectionMap(selected)
 end
 
 local function base(a,info,cache,byId)
-    local names, matchedIDs, matchedNames, otherIDs, otherNames = {}, {}, {}, {}, {}
+    local names, matched, otherNames = {}, {}, {}
     local seen = {}
-    local maxCap = a and a.max or nil
+    local mixedCaps = false
     for _,id in ipairs(clean(info.activityIDs) or {}) do
         local key=clean(id)
         if key and not seen[key] then
@@ -381,22 +381,17 @@ local function base(a,info,cache,byId)
             if entry then
                 names[#names+1]=entry.name
                 if hit then
-                    matchedIDs[#matchedIDs+1] = key
-                    matchedNames[#matchedNames+1] = entry.name
-                    if maxCap and entry.max and entry.max > maxCap then
-                        maxCap = entry.max
-                    end
+                    matched[#matched+1] = entry
+                    if entry.max ~= a.max then mixedCaps = true end
                 else
-                    otherIDs[#otherIDs+1] = key
                     otherNames[#otherNames+1] = entry.name
                 end
             end
         end
     end
     return {
-        activity=a, max=(maxCap ~= (a and a.max)) and maxCap or nil, names=names,
-        matchedIDs=matchedIDs, matchedNames=matchedNames,
-        otherIDs=otherIDs, otherNames=otherNames,
+        activity=a, names=names, matchedActivities=matched, otherNames=otherNames,
+        mixedCaps=mixedCaps,
         comment=R.displayComment(info.comment) or "", members={}, roles={},
     }
 end
@@ -503,11 +498,9 @@ local function listing(id,selected,previous,cache,capturedInfo)
     if previous then
         if #row.names==0 then
             row.names=previous.names
-            row.matchedIDs=previous.matchedIDs
-            row.matchedNames=previous.matchedNames
-            row.otherIDs=previous.otherIDs
+            row.matchedActivities=previous.matchedActivities
+            row.mixedCaps=previous.mixedCaps
             row.otherNames=previous.otherNames
-            if not row.max then row.max=previous.max end
         end
         if row.comment=="" then row.comment=previous.comment end
         if not row.leader or row.leader=="" then row.leader=previous.leader end

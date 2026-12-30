@@ -111,6 +111,13 @@ local function addRoster(row)
     end
 end
 
+local function groupSize(row, activity)
+    -- A cross-listed party may already exceed the smaller dungeon's limit.
+    if activity.max and row.n <= activity.max then
+        return row.n .. "/" .. activity.max
+    end
+end
+
 local function showRowTooltip(b)
     if blockMenu and blockMenu:IsOpen() then return end
     local row = b.row
@@ -160,10 +167,15 @@ local function showRowTooltip(b)
         tip:AddDivider(6, 6)
     end
     if #row.names > 1 then
-        local matched, other = row.matchedNames, row.otherNames
+        local matched, other = row.matchedActivities, row.otherNames
         if matched and other and #matched > 0 and #matched + #other == #row.names then
-            tip:AddLine(R.L("MATCHED_ACTIVITIES_LINE"):format(table.concat(matched, R.L("LIST_SEPARATOR"))), "accentBright", { style = "caption", wrap = true, spacing = 2, padTop = 2 })
-            if other and #other > 0 then
+            local labels = {}
+            for i, activity in ipairs(matched) do
+                local size = not players and row.mixedCaps and groupSize(row, activity)
+                labels[i] = size and (activity.name .. " " .. size) or activity.name
+            end
+            tip:AddLine(R.L("MATCHED_ACTIVITIES_LINE"):format(table.concat(labels, R.L("LIST_SEPARATOR"))), "accentBright", { style = "caption", wrap = true, spacing = 2, padTop = 2 })
+            if #other > 0 then
                 tip:AddLine(R.L("OTHER_ACTIVITIES_LINE"):format(table.concat(other, R.L("LIST_SEPARATOR"))), "textMuted", { style = "caption", wrap = true, spacing = 2, padTop = 2 })
             end
         else
@@ -536,7 +548,6 @@ local function paint(b, row, showTeam, descriptionX)
     -- Preserve intact native protected comment tokens without wrapping markup.
     if not b.invite then positionNote(b.note, descriptionX, NOTE_INSET) end
     b.note:SetText(row.comment ~= "" and row.comment or DS.colorize(R.L("NO_RECRUITMENT_NOTE"), muted and "delistedText" or "textFaint"))
-    local cap = row.max or row.activity.max
     DS.setTextColor(b.note, muted and "delistedText" or "textPrimary")
     DS.setTextColor(b.number, muted and "delistedText" or "countText")
     if muted and not b.statusIcon then
@@ -549,7 +560,7 @@ local function paint(b, row, showTeam, descriptionX)
     b.action:SetShown(not muted)
     if muted then b._btnHover = false end
     if not b.invite then
-        b.number:SetText(cap and (row.n .. "/" .. cap) or R.L("PLAYER_COUNT"):format(row.n))
+        b.number:SetText(groupSize(row, row.activity) or R.L("PLAYER_COUNT"):format(row.n))
         b.composition:SetCounts(showTeam and showsTeam(row.activity) and row.roles, muted)
     end
     if muted and row.leader and row.leader ~= "" then

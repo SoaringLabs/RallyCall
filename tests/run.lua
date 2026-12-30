@@ -650,10 +650,20 @@ if arg[2]=="preview" then
         assert(hasText("2 items"))
         C_LFGList.GetSearchResultInfo = function()
             return { leaderName = "EnLead", numMembers = 4, partyGUID = "enmulti", age = 10,
-                comment = "LFM", isDelisted = false, activityIDs = { 812, 797, 811 } }
+                comment = "LFM", isDelisted = false, activityIDs = { 812, 797, 837 } }
         end
         fire(done)
         assert(hasText("+2") and not hasText("Matched 2"))
+        R.selectActivities({ R.activity(812,"Lower Blackrock Spire",2,55,5), R.activity(837,"Upper Blackrock Spire",2,58,10) })
+        fire(done)
+        local listing
+        for _,w in ipairs(frames) do
+            if w.row and w.row.key == "enmulti" and w.number and w:IsShown() then listing = w; break end
+        end
+        assert(listing and listing.number.text == "4/5")
+        listing:OnEnter()
+        assert(showsLabel(R.DS.getTooltip(), "Matched: Lower Blackrock Spire 4/5, Upper Blackrock Spire 4/10"))
+        listing:OnLeave()
         C_LFGList.Search = oldSearch
         C_LFGList.GetSearchResultInfo = oldInfo
         R.select(R.activity(812,"Lower Blackrock Spire",2,55,5))
@@ -4482,7 +4492,7 @@ do
     -- 6. List multi-hit vs cross-listed rows, capacity, tooltip, partyGUID dedup, filters, block, contact
     resultSet = { 101, 102, 103, 104, 105 }
     resultMap = {
-        -- Multi-hit (2) + cross-listed (1 unselected 809), listed with LBRS first then UBRS -> cap must be 10
+        -- Multi-hit (2) + cross-listed (1 unselected 809), listed with LBRS first then UBRS -> display the LBRS cap
         [101] = { partyGUID="multi-1", numMembers=4, age=10, leaderName="盾墙队长", isDelisted=false,
             comment="黑下黑上连刷", activityIDs={812, 837, 809}, _counts={TANK=1, HEALER=0, DAMAGER=3} },
         -- Duplicate partyGUID for multi-1 -> must be deduplicated cleanly
@@ -4510,15 +4520,42 @@ do
     assert(rMulti3.activity.text:find("+2",1,true))
     assert(rMulti1.activity.text:find("黑石塔下层",1,true) and rMulti1.activity.text:find("+2",1,true))
     assert(not rSingle1.activity.text:find("+",1,true))
-    assert(rMulti1.number.text == "4/10", "multi-matched LBRS+UBRS should report higher capacity 10")
+    assert(rMulti1.number.text == "4/5", "LBRS row must use its own capacity even when UBRS also matches")
     assert(rCross1.activity.text:find("黑石塔下层",1,true) and rCross1.activity.text:find("+1",1,true))
     assert(rCross1.number.text == "3/5" and rSingle1.number.text == "8/10")
     assert(summary.text == "共 4 条")
 
-    -- Row tooltip shows matched vs cross-listed distinction
+    -- RALLYCALL-51: only matched activities with different limits need individual sizes.
     rMulti1:OnEnter()
-    assert(tip:IsOwned(rMulti1) and hasText("已命中：黑石塔下层、黑石塔上层") and hasText("兼报：玛拉顿"))
+    assert(tip:IsOwned(rMulti1) and showsLabel(tip, "已命中：黑石塔下层 4/5、黑石塔上层 4/10"))
+    assert(showsLabel(tip, "兼报：玛拉顿"))
+    local function updateMulti(count, ids)
+        resultMap[101].numMembers = count
+        resultMap[101].activityIDs = ids or resultMap[101].activityIDs
+        fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+        advance(.5)
+        return findListRow("multi-1")
+    end
+    assert(updateMulti(3).number.text == "3/5")
+    assert(tip:IsOwned(rMulti1) and showsLabel(tip, "已命中：黑石塔下层 3/5、黑石塔上层 3/10"))
     rMulti1:OnLeave()
+    rMulti3:OnEnter()
+    assert(showsLabel(tip, "已命中：黑石深渊、斯坦索姆（主门）、通灵学院"), "same-size matches stay compact")
+    rMulti3:OnLeave()
+
+    -- The first match wins even with a cross-listing first and a repeated ID.
+    local upperFirst = updateMulti(4, {809, 837, 812, 837})
+    assert(upperFirst.activity.text:find("黑石塔上层",1,true) and upperFirst.number.text == "4/10")
+    assert(upperFirst.activity.text:find("+2",1,true) and #R.rows == 4)
+    upperFirst:OnEnter()
+    assert(showsLabel(tip, "已命中：黑石塔上层 4/10、黑石塔下层 4/5"))
+    upperFirst:OnLeave()
+    local oversized = updateMulti(6, {812, 837, 809})
+    assert(oversized.number.text == "6 人")
+    oversized:OnEnter()
+    assert(showsLabel(tip, "已命中：黑石塔下层、黑石塔上层 6/10"))
+    oversized:OnLeave()
+    assert(updateMulti(4).number.text == "4/5")
 
     -- Role filter, blocking, whispering, and current group (R.pin) work in multi-select
     button("无治疗"):OnClick()
@@ -4530,8 +4567,29 @@ do
     local oldActive = active
     active = { activityIDs = { 816, 809 }, partyGUID = "my-multi", comment = "自己队" }
     local pinnedMulti = R.pin(R.activeSelection(), R.rows)
-    assert(pinnedMulti and pinnedMulti.activity.id == 816 and #pinnedMulti.matchedNames == 1 and #pinnedMulti.otherNames == 1)
+    assert(pinnedMulti and pinnedMulti.activity.id == 816 and #pinnedMulti.matchedActivities == 1 and #pinnedMulti.otherNames == 1)
     active = oldActive
+    do
+        local oldMembers, oldRaid = GetNumGroupMembers, IsInRaid
+        local groupSize = 4
+        GetNumGroupMembers = function() return groupSize end
+        IsInRaid = function() return groupSize > 5 end
+        active = { activityIDs = { 812, 837 }, partyGUID = "my-mixed", comment = "自己队黑下黑上" }
+        R.draw()
+        local pinned = findListRow("my-mixed")
+        assert(pinned.row.pinned and pinned.activity.text:find("黑石塔下层",1,true) and pinned.activity.text:find("+1",1,true))
+        assert(pinned.number.text == "4/5")
+        pinned:OnEnter()
+        assert(tip:IsOwned(pinned) and showsLabel(tip, "已命中：黑石塔下层 4/5、黑石塔上层 4/10"))
+        groupSize = 6
+        R.draw()
+        assert(findListRow("my-mixed") == pinned and pinned.number.text == "6 人")
+        assert(tip:IsOwned(pinned) and showsLabel(tip, "已命中：黑石塔下层、黑石塔上层 6/10"))
+        assert(not showsLabel(tip, "已命中：黑石塔下层 6/5、黑石塔上层 6/10"))
+        pinned:OnLeave()
+        active, GetNumGroupMembers, IsInRaid = oldActive, oldMembers, oldRaid
+        R.draw()
+    end
 
     -- Block & whisper on a multi-select row
     R.db.blockedLeaders["猎人队长"] = true
@@ -4559,8 +4617,18 @@ do
             comment="MC+BWL", activityIDs={839, 840}, _counts={TANK=3, HEALER=7, DAMAGER=20} }
     }
     fire(done)
-    assert(not R.searchStart and #R.rows == 1 and R.rows[1].matchedNames[1] == "熔火之心" and R.rows[1].matchedNames[2] == "黑翼之巢")
+    assert(not R.searchStart and #R.rows == 1)
+    local raidMatches = R.rows[1].matchedActivities
+    assert(raidMatches[1].name == "熔火之心" and raidMatches[2].name == "黑翼之巢")
     resultSet, resultMap = savedResSet, savedResMap
+    -- Missing capacity on the first match must not borrow the second match's limit.
+    R.selectActivities({ R.activity(812,"黑石塔下层",2,55,0), R.activity(837,"黑石塔上层",2,58,10) })
+    fire(done)
+    local unknown = findListRow("multi-1")
+    assert(unknown.number.text == "4 人")
+    unknown:OnEnter()
+    assert(showsLabel(tip, "已命中：黑石塔下层、黑石塔上层 4/10"))
+    unknown:OnLeave()
     R.selectActivities({
         R.activity(837,"黑石塔上层",2,58,10), R.activity(812,"黑石塔下层",2,55,5),
         R.activity(811,"黑石深渊",2,52,5), R.activity(816,"斯坦索姆（主门）",2,58,5),
@@ -4578,6 +4646,11 @@ do
     advance(.5)
     local rDelisted = findListRow("multi-1")
     assert(rDelisted.row.delisted and rDelisted.activity.text:find("+2",1,true))
+    assert(rDelisted.number.text == "4/5")
+    rDelisted:OnEnter()
+    assert(showsLabel(tip, "已命中：黑石塔下层 4/5、黑石塔上层 4/10"))
+    rDelisted:OnLeave()
+    print("PASS RALLYCALL-51 multi-activity limits, live roster changes, unknown limits and delisted rows")
 
     -- 7. Hover preserves the level range and double-click searches one activity.
     selector:OnClick(); animate(.2)
@@ -4609,15 +4682,30 @@ do
     assert(#R.activeSelection() == 2 and #searches == beforeTab)
     resultSet = {201,202}
     resultMap = {
-        [201]={partyGUID="team",numMembers=3,age=20,leaderName="队长甲",isDelisted=false,activityIDs={837}},
-        [202]={partyGUID="solo",numMembers=1,age=10,leaderName="玩家乙",isDelisted=false,activityIDs={812}},
+        [201]={partyGUID="team",numMembers=3,age=20,leaderName="队长甲",isDelisted=false,activityIDs={837,812}},
+        [202]={partyGUID="solo",numMembers=1,age=10,leaderName="玩家乙",isDelisted=false,activityIDs={812,837}},
     }
     fire(done)
     local sharedRows = R.rows
     assert(#sharedRows == 2 and summary.text == "共 1 位玩家",summary.text)
-    assert(findListRow("solo").activity.text == "黑石塔下层")
+    do
+        local soloRow = findListRow("solo")
+        assert(soloRow.activity.text:find("黑石塔下层",1,true) and soloRow.activity.text:find("+1",1,true))
+        assert(soloRow.number.text == "60")
+        soloRow:OnEnter()
+        assert(tip:IsOwned(soloRow) and showsLabel(tip, "已命中：黑石塔下层、黑石塔上层"))
+        assert(not showsLabel(tip, "已命中：黑石塔下层 1/5、黑石塔上层 1/10"))
+        soloRow:OnLeave()
+    end
     button("查找队伍"):OnClick()
-    assert(summary.text == "共 1 条" and findListRow("team").activity.text == "黑石塔上层")
+    do
+        local teamRow = findListRow("team")
+        assert(summary.text == "共 1 条" and teamRow.activity.text:find("黑石塔上层",1,true) and teamRow.activity.text:find("+1",1,true))
+        assert(teamRow.number.text == "3/10")
+        teamRow:OnEnter()
+        assert(tip:IsOwned(teamRow) and showsLabel(tip, "已命中：黑石塔上层 3/10、黑石塔下层 3/5"))
+        teamRow:OnLeave()
+    end
     assert(R.rows == sharedRows and #searches == beforeTab)
     button("查找玩家"):OnClick()
     selector:OnClick(); animate(.2)
