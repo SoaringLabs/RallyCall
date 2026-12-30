@@ -1509,7 +1509,7 @@ bar.closeButton = DS.createButton(bar, {
     onClick = function() R.closePanel() end,
 })
 
--- Session-local choices survive dungeon changes and pause in raids.
+-- Session-local group filters. Only the role choices pause outside dungeons.
 local filters, roleGroups = {}, {}
 local roleChoices = {[2]="none", [3]="has"}
 local controls = DS.createSurface(query, {x=selectX+selectW+14, y=0, w=420, h=QUERY_H})
@@ -1531,13 +1531,23 @@ local function addRoleGroup(x, role, label)
 end
 addRoleGroup(12, "TANK", R.L("TANK"))
 addRoleGroup(224, "HEALER", R.L("HEALER"))
+local singleW = english and 110 or 98
+local singleActivity = DS.createCheckbox(query, {
+    x=refreshX-DS.space.lg-singleW, y=TITLE_CONTROL_Y, w=singleW, h=DS.size.controlSm,
+    label=R.L("SINGLE_ACTIVITY_ONLY"), value=false, onChange=function() R.draw(true) end,
+})
 local classes,roles={},{}
 function R.resetPlayerFilters()
     for k in pairs(classes) do classes[k]=nil end
     for k in pairs(roles) do roles[k]=nil end
 end
 local function clearFilters()
-    if players then R.resetPlayerFilters() else filters = {} end
+    if players then
+        R.resetPlayerFilters()
+    else
+        if controls:IsShown() then filters = {} end
+        singleActivity:SetValue(false, true)
+    end
     R.draw(true)
 end
 local playerBar=DS.createSurface(query,{x=selectX+selectW,y=0,w=refreshX-selectX-selectW,h=QUERY_H})
@@ -2032,14 +2042,10 @@ local function updateEmptyState(count)
     end
     if welcome then welcome:Hide() end
     clearEmpty:SetShown(filteredOut)
-    clearEmpty:SetLabel(players and R.L("CLEAR_PLAYER_FILTERS") or R.L("CLEAR_ROLE_FILTERS"))
+    clearEmpty:SetLabel(R.L(players and "CLEAR_PLAYER_FILTERS"
+        or singleActivity:GetValue() and "CLEAR_GROUP_FILTERS" or "CLEAR_ROLE_FILTERS"))
     if filteredOut then
         emptyState:SetMessage(R.L(players and "NO_MATCHING_PLAYERS" or "NO_MATCHING_GROUPS"))
-        emptyState:Show()
-        return
-    end
-    if filteredOut then
-        emptyState:SetMessage(R.L("NO_MATCHING_GROUPS"),R.L("TRY_WIDER_CLASSES_ROLES"))
         emptyState:Show()
         return
     end
@@ -2108,8 +2114,7 @@ function R.repaint(key)
     end
 end
 
--- A leader change may hide or restore a group even when its party ID is unchanged.
--- Fall back to the normal model path whenever any of those may change.
+-- Rebuild the list when an update can change visibility or sort order.
 function R.patchRows(rows,old)
     if #rows~=#old then return false end
     local replacements={}
@@ -2119,6 +2124,7 @@ function R.patchRows(rows,old)
         if r~=prev then
             if r.key~=prev.key or r.own or prev.own or prev.delisted
                 or R.blocked(r)~=R.blocked(prev)
+                or (not players and singleActivity:GetValue() and r.multiActivity~=prev.multiActivity)
                 or r.n~=prev.n or r.created~=prev.created or r.class~=prev.class
                 or r.roles.TANK~=prev.roles.TANK or r.roles.HEALER~=prev.roles.HEALER
                 or r.roles.DAMAGER~=prev.roles.DAMAGER then return false end
@@ -2158,19 +2164,23 @@ local function draw(reset)
     positionNote(noteHeader, descriptionX, 0)
     actionHeader:SetPoint("TOPLEFT",contactLeft(),0)
     actionHeader:SetWidth(R.db.showIntro and actionW or whisperW)
-    local showFilters = not players and R.selected ~= nil and R.selected.category == 2
-    controls:SetShown(showFilters)
+    local showGroups = not players and R.selected ~= nil
+    local showRoles = showGroups and R.selected.category == 2
+    singleActivity:SetShown(showGroups)
+    controls:SetShown(showRoles)
     for role, group in pairs(roleGroups) do
         local choice = filters[role]
-        group:Select(choice == "none" and 2 or choice == "has" and 3 or 1, not showFilters)
+        group:Select(choice == "none" and 2 or choice == "has" and 3 or 1, not showRoles)
     end
-    local applied = showFilters and next(filters) ~= nil
-    local stats,counts
+    local applied,stats,counts
     if players then
         display,stats,counts=R.players(R.rows,pinned,classes,roles)
         applied=updateChoices(counts)
     else
-        display,stats=R.visible(R.rows,pinned,R.sortMode,applied and filters or nil,true)
+        local roleFilters = showRoles and next(filters) and filters or nil
+        local singleOnly = showGroups and singleActivity:GetValue()
+        applied = singleOnly or roleFilters ~= nil
+        display,stats=R.visible(R.rows,pinned,R.sortMode,roleFilters,true,singleOnly)
     end
 
     listScroll:SetContentHeight(#display * ROW_H)

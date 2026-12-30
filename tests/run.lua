@@ -268,6 +268,23 @@ local function showsLabel(container, label)
     end
     return false
 end
+local function singleActivityControl(label)
+    local caption,heal,refresh
+    local hasHealer=R.L("ROLE_FILTER_HAS"):format(R.L("HEALER"))
+    for _,w in ipairs(frames) do
+        if w.text==label then caption=w end
+        if w.caption and w.caption.text==hasHealer then heal=w.parent end
+        if w.caption and w.caption.text==R.L("REFRESH") and w.icon and w.icon._kind=="refresh" then refresh=w end
+        if caption and heal and refresh then break end
+    end
+    assert(caption and heal and refresh, "expected a single-activity checkbox in the group toolbar")
+    local box=caption.parent
+    assert(box.parent.parent.parent==R.panel and box.parent==refresh.parent)
+    assert(box.point[3]==refresh.point[3] and caption.w>=caption:GetStringWidth())
+    assert(heal.parent.point[2]+heal.point[2]+heal.w+R.DS.space.md<=box.point[2])
+    assert(box.point[2]+box.w+R.DS.space.md<=refresh.point[2])
+    return box
+end
 local function checkArtwork()
     for _,w in ipairs(frames) do
         local value=(w.text or "").." "..(w.texture or "")
@@ -665,6 +682,12 @@ if arg[2]=="preview" then
         listing:OnEnter()
         assert(showsLabel(R.DS.getTooltip(), "Matched: Lower Blackrock Spire 4/5, Upper Blackrock Spire 4/10"))
         listing:OnLeave()
+        local single=singleActivityControl("Single activity")
+        assert(single:IsShown() and not single:GetValue())
+        single:OnClick()
+        assert(not listing:IsShown() and showsLabel(R.panel,"No matching groups") and showsLabel(R.panel,"Clear Group Filters"))
+        single:OnClick()
+        assert(listing:IsShown() and #multiCalls==2)
         C_LFGList.Search = oldSearch
         C_LFGList.GetSearchResultInfo = oldInfo
         R.select(R.activity(812,"Lower Blackrock Spire",2,55,5))
@@ -5057,6 +5080,81 @@ do
     selector.clearBtn:OnClick()
     assert(#R.activeSelection() == 0 and not R.selected and summary.text == "未选择活动")
     assert(not selector.countPill:IsShown() and not toolbarEntrance:IsShown())
+
+    -- RALLYCALL-49: count what each group listed, regardless of the search or available activity names.
+    do
+        local single=singleActivityControl("仅单项招募")
+        assert(not single:IsShown() and not single:GetValue())
+        local lower=R.activity(812,"黑石塔下层",2,55,5)
+        local upper=R.activity(837,"黑石塔上层",2,58,10)
+        resultSet={301,302,303,304,305,306}
+        resultMap={
+            [301]={partyGUID="lower",numMembers=3,age=5,leaderName="甲",activityIDs={812,812}},
+            [302]={partyGUID="upper",numMembers=4,age=6,leaderName="乙",activityIDs={837}},
+            [303]={partyGUID="both",numMembers=3,age=7,leaderName="丙",activityIDs={837,812}},
+            [304]={partyGUID="extra",numMembers=3,age=8,leaderName="丁",activityIDs={812,809}},
+            [305]={partyGUID="unknown",numMembers=3,age=9,leaderName="戊",activityIDs={812,99999}},
+            [306]={partyGUID="player",numMembers=1,age=10,leaderName="己",activityIDs={812,837}},
+        }
+        R.selectActivities({lower,upper})
+        fire(done)
+        local before,snapshot=#searches,R.rows
+        assert(single:IsShown() and not single:GetValue() and summary.text=="共 5 条")
+        single:OnClick()
+        assert(summary.text=="2 / 5 条" and findListRow("lower"):IsShown() and findListRow("upper"):IsShown())
+        button("查找玩家"):OnClick()
+        assert(not single:IsShown() and summary.text=="共 1 位玩家" and findListRow("player"):IsShown())
+        button("查找队伍"):OnClick()
+        assert(single:IsShown() and single:GetValue() and summary.text=="2 / 5 条")
+        local oldActive,oldMembers=active,GetNumGroupMembers
+        active={activityIDs={812,837},partyGUID="mine"}
+        GetNumGroupMembers=function() return 3 end
+        R.db.blockedLeaders["乙"]=true
+        R.draw()
+        assert(summary.text=="1 / 4 条（另置顶 1）" and findListRow("mine").row.pinned and findListRow("lower"):IsShown())
+        button("无坦克"):OnClick()
+        assert(summary.text=="0 / 4 条（另置顶 1）" and findListRow("mine").row.pinned)
+        R.status()
+        button("清空队伍筛选"):OnClick()
+        assert(not single:GetValue() and summary.text=="共 5 条")
+        assert(R.rows==snapshot and #searches==before and #R.activeSelection()==2)
+        active,GetNumGroupMembers=oldActive,oldMembers
+        R.db.blockedLeaders["乙"]=nil
+
+        -- With just one search target, altering only the listing IDs must still re-filter the row.
+        R.select(lower)
+        fire(done)
+        before=#searches
+        single:OnClick()
+        assert(summary.text=="1 / 4 条" and findListRow("lower"):IsShown())
+        local function updateLower(ids,delisted)
+            resultMap[301].activityIDs,resultMap[301].isDelisted=ids,delisted
+            fire("LFG_LIST_SEARCH_RESULT_UPDATED",301)
+            advance(.5)
+        end
+        updateLower({812,837})
+        assert(summary.text=="0 / 4 条" and showsLabel(R.panel,"没有符合条件的队伍"))
+        updateLower({812})
+        assert(summary.text=="1 / 4 条" and findListRow("lower"):IsShown())
+        updateLower({812,99999})
+        updateLower({},true)
+        assert(summary.text=="0 / 4 条" and #searches==before)
+        single:OnClick()
+        assert(summary.text=="共 4 条" and findListRow("lower").row.delisted)
+
+        resultSet={307}
+        resultMap[307]={partyGUID="raids",numMembers=20,activityIDs={839,840}}
+        R.select(R.activity(839,"熔火之心",114,60,40))
+        fire(done)
+        before=#searches
+        assert(single:IsShown() and summary.text=="共 1 条")
+        single:OnClick()
+        assert(summary.text=="0 / 1 条" and showsLabel(R.panel,"清空队伍筛选"))
+        button("清空队伍筛选"):OnClick()
+        assert(not single:GetValue() and summary.text=="共 1 条" and #searches==before)
+        R.select(nil)
+        print("PASS RALLYCALL-49 local single-activity filter, distinct IDs, live updates, pins, players and raids")
+    end
 
     -- Restore mocks
     api.GetAvailableActivities, api.GetActivityInfoTable, api.Search = oldAvail, oldInfoTable, oldSearch

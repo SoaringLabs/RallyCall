@@ -27,6 +27,8 @@ R.LOCALE.enUS = {
     WINDOW_SCALE_ACTUAL = "UI Scale (effective: %d%%)",
     MINI_BUTTON_HELP = "Click to open or close RallyCall. Drag to move.",
 
+    SINGLE_ACTIVITY_ONLY = "Single activity",
+    CLEAR_GROUP_FILTERS = "Clear Group Filters",
     CLEAR_ROLE_FILTERS = "Clear Role Filters",
     CLEAR_PLAYER_FILTERS = "Clear Filters",
     TOTAL_COUNT = "Total: %d",

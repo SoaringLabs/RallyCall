@@ -370,11 +370,14 @@ end
 local function base(a,info,cache,byId)
     local names, matched, otherNames = {}, {}, {}
     local seen = {}
+    local activityCount = 0
     local mixedCaps = false
     for _,id in ipairs(clean(info.activityIDs) or {}) do
         local key=clean(id)
         if key and not seen[key] then
             seen[key] = true
+            -- An unselected activity still counts even if its name is unavailable.
+            activityCount = activityCount + 1
             local hit = byId and byId[key]
             local entry = hit or (cache and cache[key]) or activity(key)
             if not hit and cache then cache[key]=entry end
@@ -391,7 +394,7 @@ local function base(a,info,cache,byId)
     end
     return {
         activity=a, names=names, matchedActivities=matched, otherNames=otherNames,
-        mixedCaps=mixedCaps,
+        multiActivity=activityCount>1, mixedCaps=mixedCaps,
         comment=R.displayComment(info.comment) or "", members={}, roles={},
     }
 end
@@ -532,6 +535,7 @@ local function listing(id,selected,previous,cache,capturedInfo)
     if previous then
         if #row.names==0 then
             row.names=previous.names
+            row.multiActivity=previous.multiActivity
             row.matchedActivities=previous.matchedActivities
             row.mixedCaps=previous.mixedCaps
             row.otherNames=previous.otherNames

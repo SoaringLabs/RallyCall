@@ -27,6 +27,8 @@ R.LOCALE.zhCN = {
     WINDOW_SCALE_ACTUAL = "窗口缩放（实际 %d%%）",
     MINI_BUTTON_HELP = "点击找队伍，拖动调整位置",
 
+    SINGLE_ACTIVITY_ONLY = "仅单项招募",
+    CLEAR_GROUP_FILTERS = "清空队伍筛选",
     CLEAR_ROLE_FILTERS = "清空职责筛选",
     CLEAR_PLAYER_FILTERS = "清空玩家筛选",
     TOTAL_COUNT = "共 %d 条",

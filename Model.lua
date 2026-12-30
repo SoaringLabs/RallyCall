@@ -36,7 +36,7 @@ function R.blocked(row)
         and R.db.blockedLeaders[row.leader]==true
 end
 
-function R.visible(rows, pinned, mode, filters, groupsOnly)
+function R.visible(rows, pinned, mode, filters, groupsOnly, singleActivityOnly)
     local stats = {total=0, matched=0, unknown=0, blocked=0}
     local out,seen={},{}
     local function add(row,own)
@@ -51,6 +51,7 @@ function R.visible(rows, pinned, mode, filters, groupsOnly)
                 return
             end
             stats.total = stats.total + 1
+            if singleActivityOnly and row.multiActivity then return end
             if filters then
                 local match, unknown = matchesRoles(row.filterRoles or row.roles, filters)
                 if unknown then stats.unknown = stats.unknown + 1 end
