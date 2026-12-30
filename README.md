@@ -28,7 +28,9 @@ Open **Choose Activity** to pick one or more activities in the same category (du
 
 ### Looking for a group?
 
-Click **Size** to put the fullest parties first. `+N` after the activity name counts all other activities listed by the group. Hover to see which ones match your search. Hover over a dungeon group to see each member’s class, level, and role. For raids, you’ll see a breakdown by class. Players choose their own roles, so check the note before you whisper.
+Click **Size** to put the fullest parties first. The size limit belongs to the activity shown in the row. `+N` counts the group’s other activities. Hover to see which ones match your search. If their limits differ, the tooltip shows the group size and limit for each match.
+
+Hover over a dungeon group to see each member’s class, level, and role. For raids, you’ll see a breakdown by class. Players choose their own roles, so check the note before you whisper.
 
 **Whisper** opens chat. The check mark appears once you send a message. Click a row to dim a group you’ve ruled out. It stays dim when the list refreshes.
 
