@@ -2,6 +2,8 @@ local _,R=...
 local DS,clean=R.DS,R.clean
 local LIMIT,JOIN_DELAY=5,3
 local reminder,seen,batch,refreshPicker
+local formingRaid=false
+local HOME=LE_PARTY_CATEGORY_HOME
 
 local function saved()
     local all=R.db.raidRules
@@ -21,29 +23,47 @@ local function validate(lines)
     return slots
 end
 
--- Ignore incomplete snapshots. Raid indices move when subgroups change.
-local function roster()
+-- Compare peers by GUID across party and raid unit tokens. An incomplete
+-- snapshot must never replace the initial membership of an existing group.
+local function roster(raid)
     local me=clean(UnitGUID("player"))
-    local count=clean(GetNumGroupMembers())
-    if not me or not count then return end
+    local count=clean(GetNumGroupMembers(HOME))
+    if not me or not count or count<1 then return end
     local members={}
     for i=1,count do
-        local id=clean(UnitGUID("raid"..i))
+        local unit=raid and "raid"..i or (i==1 and "player" or "party"..(i-1))
+        local id=clean(UnitGUID(unit))
         if not id or members[id] then return end
         members[id]=true
     end
-    if members[me] then return members end
+    if not members[me] then return end
+    members[me]=nil
+    return members
+end
+
+-- Capture before submitting, but activate only after the listing is confirmed.
+-- A solo leader has zero peers, even if someone joins before confirmation.
+function R.raidListingSnapshot()
+    if not IsInGroup(HOME) then return {members={}} end
+    return {members=roster(IsInRaid(HOME))}
 end
 
 local function leading()
-    return clean(IsInRaid()) and clean(UnitIsGroupLeader("player"))
+    return clean(IsInRaid(HOME)) and clean(UnitIsGroupLeader("player",HOME))
+end
+
+local function channel()
+    if not clean(UnitIsGroupLeader("player",HOME)) then return end
+    if clean(IsInRaid(HOME)) then return "RAID" end
+    if formingRaid and IsInGroup(HOME) then return "PARTY" end
 end
 
 local function announce(round)
     if round~=batch then return end
-    if not leading() then R.setRaidReminder(nil); return end
+    local target=channel()
+    if not target then R.setRaidReminder(nil); return end
     if InCombatLockdown() then round.paused=true; return end
-    local members=roster()
+    local members=roster(target=="RAID")
     local present=false
     for id in pairs(round.joined) do
         if members and members[id] then present=true; break end
@@ -51,17 +71,20 @@ local function announce(round)
     batch=nil
     if not present then return end
     local send=C_ChatInfo and C_ChatInfo.SendChatMessage
-    local ok,result=pcall(send,reminder,"RAID")
+    local ok,result=pcall(send,reminder,target)
     if not ok or result==false then print(R.L("RALLYCALL").."  "..R.L("RAID_FAILED")) end
 end
 
 local function updateRoster()
-    if not leading() then
-        -- A listing can be created solo, before the party converts to a raid.
-        if seen or (IsInGroup() and not clean(UnitIsGroupLeader("player"))) then R.setRaidReminder(nil) end
+    local target=channel()
+    if not target then
+        -- Keep a confirmed solo listing armed while waiting for the first join.
+        if not formingRaid or IsInGroup(HOME) then R.setRaidReminder(nil) end
         return
     end
-    local members=roster()
+    -- Promotion changes the channel, not the membership history or timer.
+    if target=="RAID" then formingRaid=false end
+    local members=roster(target=="RAID")
     if not members then return end
     -- Do not announce to players already present when a reminder is selected.
     if not seen then seen=members; return end
@@ -81,8 +104,9 @@ end
 -- Only templates persist. Keep a copy of the chosen text for this group.
 function R.raidReminder() return reminder end
 
-function R.setRaidReminder(value)
-    reminder,seen,batch=value,nil,nil
+function R.setRaidReminder(value,listing)
+    formingRaid=value~=nil and listing~=nil
+    reminder,seen,batch=value,listing and listing.members,nil
     if reminder then updateRoster() end
     if refreshPicker then refreshPicker() end
 end
@@ -90,7 +114,7 @@ end
 function R.raidRulesEvent(event,login,reload)
     if event=="GROUP_LEFT" or (event=="PLAYER_ENTERING_WORLD" and (login or reload)) then
         R.setRaidReminder(nil)
-    elseif event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" and reminder and not seen and not IsInGroup()
+    elseif event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" and formingRaid and not IsInGroup(HOME)
         and clean(C_LFGList.HasActiveEntryInfo())==false then
         R.setRaidReminder(nil)
     elseif event=="GROUP_ROSTER_UPDATE" or event=="PARTY_LEADER_CHANGED" or event=="PLAYER_ENTERING_WORLD" then

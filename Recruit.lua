@@ -421,7 +421,7 @@ local function finish(request,ok)
         return
     end
     if not request.remove and (not request.edit or request.reminder~=R.raidReminder()) then
-        R.setRaidReminder(request.reminder)
+        R.setRaidReminder(request.reminder,request.reminderSnapshot)
     elseif request.remove and not grouped() then
         R.setRaidReminder(nil)
     end
@@ -450,7 +450,10 @@ submit=function(remove)
     end
     confirm=nil
     local request={edit=d.edit,remove=remove,ids=d.selection,submitting=true}
-    if d.cat==114 then request.reminder=d.reminder end
+    if not remove and d.cat==114 and d.reminder then
+        request.reminder=d.reminder
+        request.reminderSnapshot=R.raidListingSnapshot()
+    end
     pending=request
     entry()
     local ok,result
