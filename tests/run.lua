@@ -176,7 +176,12 @@ function methods:IsOwned() return false end
 function methods:SetVerticalScroll(v) self.scroll=v end
 function methods:GetVerticalScroll() return self.scroll or 0 end
 function methods:Hide() self.shown=false;if self.OnHide then self:OnHide() end end
-function methods:Show() self.shown=true;if self.OnShow then self:OnShow() end end
+function methods:Show()
+    -- Reversing an exit animation does not fire OnShow for a visible frame.
+    if self.shown then return end
+    self.shown=true
+    if self.OnShow then self:OnShow() end
+end
 function methods:SetShown(v) if v then self:Show() else self:Hide() end end
 function methods:IsShown() return self.shown end
 function CreateFrame(kind,name,parent)
