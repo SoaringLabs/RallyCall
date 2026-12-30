@@ -357,6 +357,7 @@ R.LOCALE.enUS = {
     INVITE = "Invite",
     LEADER = "Leader",
     LEADER_CONTACTED = "Contacted",
+    ZONE = "Zone",
     LEVEL = "Level",
     LISTING_CANCELLED = "Listing removed.",
     LISTING_CHANGED_OPEN_IT_AGAIN = "The listing changed. Reopen it to continue.",

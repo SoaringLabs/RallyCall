@@ -405,24 +405,58 @@ local function applySoloRoles(row,roles)
     end
 end
 
+local function areaText(value)
+    local name=clean(value)
+    if type(name)=="string" and name:find("%S") and not name:find("|",1,true) then
+        return R.nativeName(name)
+    end
+end
+
+local function playerArea(detail)
+    return detail and areaText(detail.areaName)
+end
+
+local function currentArea()
+    return areaText(read(GetRealZoneText)) or areaText(read(GetZoneText))
+end
+
+local lastPinLive, lastPinArea = false, nil
+
 -- Solo listings have independent role flags. The party assignment can be NONE
 -- even with several LFG roles selected. Keep the existing data if unavailable.
-local function withLiveRoles(row)
-    if row.n~=1 or not C_LFGListRoles then return row end
-    local live=read(C_LFGListRoles.GetRoles)
-    if type(live)~="table" then return row end
-    -- Never overwrite the search snapshot with the player's current selection.
+local function withLiveSolo(row, fallbackArea)
+    if row.n~=1 then return row end
+    local live=C_LFGListRoles and read(C_LFGListRoles.GetRoles)
+    local area
+    if fallbackArea and not row.delisted and not row.areaName and (number(read(GetNumGroupMembers)) or 0)<=1 then
+        area=currentArea()
+        lastPinLive,lastPinArea=true,area
+    end
+    if type(live)~="table" and not area then return row end
+    -- Never overwrite the search snapshot with the player's current selection or zone.
     local pin={roles={}}
     for key,value in pairs(row) do if key~="roles" then pin[key]=value end end
     for key,value in pairs(row.roles) do pin.roles[key]=value end
-    applySoloRoles(pin,live)
+    if type(live)=="table" then applySoloRoles(pin,live) end
+    if area then pin.areaName=area end
     return pin
 end
 
-local function readRoster(row,previous)
+function R.needsZoneRedraw()
+    if not lastPinLive then return false end
+    local active=read(api.GetActiveEntryInfo)
+    if not (active and clean(active.activityIDs)) or (number(read(GetNumGroupMembers)) or 0)>1 then
+        return false
+    end
+    return currentArea()~=lastPinArea
+end
+
+local function readRoster(row,previous,leader)
     local id,n=row.id,row.n
     for i=1,math.min(n,40) do
         local m=read(api.GetSearchResultPlayerInfo,id,i)
+        -- A solo player is also the leader. Never inherit an older roster's location.
+        if n==1 and not row.delisted then row.areaName=playerArea(m) or playerArea(leader) end
         local old=previous and previous.members[i]
         if m then
             if n==1 then
@@ -515,7 +549,7 @@ local function listing(id,selected,previous,cache,capturedInfo)
         end
     end
     if n==1 or delisted or capturedInfo then
-        readRoster(row,previous)
+        readRoster(row,previous,leader)
     else
         row.lazyRoster=true
     end
@@ -525,7 +559,11 @@ end
 -- Capture the event before the shared search cache drops the result ID.
 function R.captureUpdate(prev)
     local info=read(api.GetSearchResultInfo,prev.id)
-    if not info then return end
+    if not info then
+        -- Recheck a solo location, but keep a party's final roster before eviction.
+        if prev.latest and prev.latest.n==1 then prev.recheck=true end
+        return
+    end
     -- Preserve the first roster before eviction, but defer repeat notifications
     -- for a still-active roster of the same size to the batch reconciliation.
     if prev.latest and not clean(info.isDelisted) and not prev.delisted
@@ -600,7 +638,8 @@ function R.raidReminderAllowed()
     return true
 end
 
-function R.pin(selected,rows)
+function R.pin(selected,rows,showZone)
+    lastPinLive,lastPinArea=false,nil
     local byId = selectionMap(selected)
     local active=read(api.GetActiveEntryInfo)
     local ids=active and clean(active.activityIDs)
@@ -613,7 +652,7 @@ function R.pin(selected,rows)
     end
     local own
     for _,r in ipairs(rows) do if r.own and not r.gone then own=r;break end end
-    if own and (not ids or matched) then return withLiveRoles(own) end
+    if own and (not ids or matched) then return withLiveSolo(own, ids~=nil and showZone~=false) end
     if not ids then return end
     local primary = matched
     for _,id in ipairs(ids) do
@@ -635,7 +674,7 @@ function R.pin(selected,rows)
         if row.roles[role] then row.roles[role]=row.roles[role]+1 end
         row.members[i]={class=clean(class),level=clean(UnitLevel(unit)),role=role,leader=leader}
     end
-    return withLiveRoles(row)
+    return withLiveSolo(row, showZone~=false)
 end
 
 function R.inviteAction(row)

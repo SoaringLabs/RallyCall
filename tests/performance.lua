@@ -184,6 +184,12 @@ print("PASS duplicate update burst and quick reopen resetting idle deadline")
 
 -- Both pools stay bounded independently even after switching tabs at depth.
 for i=101,500 do ids[i]=i end
+local readPlayer=api.GetSearchResultPlayerInfo
+api.GetSearchResultPlayerInfo=function(id,index)
+    local member=readPlayer(id,index)
+    member.areaName=id%2==1 and ("Zone "..id) or nil
+    return member
+end
 api.GetSearchResultInfo=function(id)
     local result=info(id)
     result.numMembers=1
@@ -200,12 +206,17 @@ end
 tab:OnClick()
 local playerCount,playerRow=countRows()
 assert(playerCount==15 and playerRow.invite and #R.rows==500)
+assert(playerRow.area.text=="Zone 1")
 local playerView=playerRow.parent.parent
 stable=#frames
 for i=1,488 do playerView:OnMouseWheel(-1) end
 local found=false
 for _,w in ipairs(frames) do
-    if w.row and w.row.id==500 then found=true end
+    if w.row and w.invite then
+        local id=w.row.id
+        assert(w.area.text==(id%2==1 and ("Zone "..id) or "—"),"wrong zone after scrolling")
+        if id==500 then found=true end
+    end
 end
 assert(found and #frames==stable)
 local previousScroll=playerView:GetVerticalScroll()
@@ -213,7 +224,8 @@ RallyCall_Toggle()
 advance(30)
 RallyCall_Toggle()
 assert(playerView:GetVerticalScroll()==previousScroll and #R.rows==500)
-print("PASS 500 players, bottom row, stable scroll pool and short close")
+api.GetSearchResultPlayerInfo=readPlayer
+print("PASS 500 players, recycled zones, bottom row, stable scroll pool and short close")
 
 -- Reopening the selector reuses its catalog. Revalidate after availability
 -- changes, and resolve just the saved IDs on the welcome page.

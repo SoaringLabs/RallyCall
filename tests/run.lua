@@ -152,6 +152,7 @@ function methods:SetWidth(w) self.w=w end
 function methods:GetWidth() return self.w or 160 end
 function methods:GetStringWidth() return #(self.text or "")*5 end
 function methods:SetWordWrap(value) self.wrap=value end
+function methods:IsTruncated() return self.truncated==true end
 function methods:SetMaxLines(value) self.maxLines=value end
 function methods:GetLineHeight() return self.lineHeight or self.fontSize end
 function methods:GetStringHeight() return 15 end
@@ -732,6 +733,17 @@ if arg[2]=="preview" then
     end
     for _,widget in ipairs(frames) do
         if widget.text=="Find Players" then widget.parent:OnClick(); break end
+    end
+    do
+        local player=C_LFGList.GetSearchResultPlayerInfo
+        info.numMembers=1
+        C_LFGList.GetSearchResultPlayerInfo=function() return {areaName="西瘟疫之地"} end
+        R.request()
+        fire(done)
+        assert(showsLabel(R.panel,"Zone") and showsLabel(R.panel,"Western Plaguelands"))
+        C_LFGList.GetSearchResultPlayerInfo=player
+        info.numMembers=4
+        print("PASS English player zone header and native area preview")
     end
     R.menu()
     R.openRecruit()
@@ -2783,8 +2795,33 @@ do
     fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
     C_LFGList.GetSearchResults=function() return 0,{} end
     C_LFGList.GetSearchResultInfo=function() return nil end
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
     advance(0.5)
     assert(owner.row.delisted and owner.row.n==5)
+    C_LFGList.GetSearchResults=getResults
+    C_LFGList.GetSearchResultInfo=getInfo
+    R.request();fire(done)
+    assert(not owner.row.delisted and owner.row.n==4)
+    C_LFGList.GetSearchResultInfo=finalInfo
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+    C_LFGList.GetSearchResultInfo=function() return nil end
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+    advance(0.5)
+    assert(owner.row.delisted and owner.row.n==5)
+    C_LFGList.GetSearchResultInfo=getInfo
+    -- A party can fill just before its ID stops returning details, before an explicit delist.
+    R.request();fire(done)
+    assert(not owner.row.delisted and owner.row.n==4)
+    final.isDelisted=false
+    C_LFGList.GetSearchResultInfo=finalInfo
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+    C_LFGList.GetSearchResultInfo=function() return nil end
+    update()
+    assert(owner.row.n==5 and not owner.row.delisted,"preserve the last readable party roster")
+    C_LFGList.GetSearchResults=function() return 0,{} end
+    fire("LFG_LIST_UPDATE_SEARCH_RESULTS")
+    advance(.5)
+    assert(owner.row.n==5 and owner.row.delisted)
     C_LFGList.GetSearchResults=getResults
     C_LFGList.GetSearchResultInfo=getInfo
     print("PASS 4 to 5 on delist, healer, partial roster, stable ordering and event before eviction")
@@ -3307,7 +3344,7 @@ do
     local invited={}
     C_PartyInfo={InviteUnit=function(name) invited[#invited+1]=name end}
     C_LFGList.GetSearchResultPlayerInfo=function()
-        return {classFilename="DRUID",level=59,lfgRoles={tank=true,healer=true,dps=false}}
+        return {classFilename="DRUID",level=59,areaName="西瘟疫之地",lfgRoles={tank=true,healer=true,dps=false}}
     end
     info.numMembers,info.partyGUID,info.leaderName,info.isDelisted=1,"solo5","小熊-一区",false
     R.request()
@@ -3325,7 +3362,127 @@ do
     assert(b.parent.parent.h==468 and b.parent.parent.point[3]==-101)
     assert(b.number.fontSize==14 and b.note.fontSize==12)
     for _,icon in pairs(b.icons) do assert(icon:GetWidth()==21 and icon:GetHeight()==21) end
-    assert(b.h==36 and b.action.w==54 and b.invite.w==70 and b.note.point[2]==398)
+    assert(b.h==36 and b.action.w==54 and b.invite.w==70)
+    do
+        local header=find(function(w) return w.text=="所在区域" end)
+        assert(header:IsShown() and b.area.text=="西瘟疫之地")
+        assert(b.area.point[2]==header.point[2] and b.area.w==header.w and b.area.wrap and b.area.maxLines==2)
+        assert(b.area.point[2]>=320+2*24+21 and b.note.point[2]>=b.area.point[2]+b.area.w+R.DS.space.sm)
+        assert(b.note.w>=280 and b.note.point[2]+b.note.w<b.action.point[2])
+        local player,leader,list=C_LFGList.GetSearchResultPlayerInfo,C_LFGList.GetSearchResultLeaderInfo,C_LFGList.GetSearchResultInfo
+        local area,fallback="奥特兰克山脉","铁炉堡"
+        C_LFGList.GetSearchResultPlayerInfo=function()
+            local m=player()
+            m.areaName=area
+            return m
+        end
+        C_LFGList.GetSearchResultLeaderInfo=function() return {areaName=fallback} end
+        local function update()
+            fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+            advance(.5)
+        end
+        update()
+        assert(b.area.text==area,"update the current player in place")
+        area=nil
+        update()
+        assert(b.area.text==fallback,"use the same solo listing's leader detail")
+        local function colorOf(token)
+            local r,g,bCol=R.DS.rgba(token)
+            return table.concat({r,g,bCol},",")
+        end
+        local textSecondary,textFaint,delistedText=colorOf("textSecondary"),colorOf("textFaint"),colorOf("delistedText")
+        assert(b.area.textColor==textSecondary,"known zone should use textSecondary")
+        local secret,prior={},issecretvalue
+        issecretvalue=function(value) return value==secret end
+        for _,bad in ipairs({"", "  ", "|Kt123|k", 123, secret}) do
+            area,fallback=bad,bad
+            update()
+            assert(b.area.text=="—" and not b.row.areaName and b.area.textColor==textFaint)
+        end
+        area="A very long zone name that does not fit in two lines"
+        update()
+        assert(b.area.text==area and b.area.textColor==textSecondary)
+        -- Non-truncated and protected IsTruncated() values must not add the zone tooltip line.
+        b.area.truncated=false
+        b:OnEnter()
+        assert(not showsLabel(R.DS.getTooltip(),area),"non-truncated zone should not duplicate in tooltip")
+        b:OnLeave()
+        b.area.IsTruncated=function() return secret end
+        b:OnEnter()
+        assert(not showsLabel(R.DS.getTooltip(),area),"protected IsTruncated must not add tooltip line")
+        b:OnLeave()
+        b.area.IsTruncated=nil
+        issecretvalue=prior
+        b.area.truncated=true
+        b:OnEnter()
+        assert(showsLabel(R.DS.getTooltip(),area))
+        C_LFGList.GetSearchResultInfo=function() return nil end
+        update()
+        assert(b.area.text=="—" and b.area.textColor==textFaint and not showsLabel(R.DS.getTooltip(),area),"lost detail must clear both surfaces")
+        b:OnLeave()
+        C_LFGList.GetSearchResultInfo=list
+        update()
+        assert(b.area.text==area and b.area.textColor==textSecondary)
+        -- Scenario A: same-batch read success followed by unreadable info within 0.35s while ID remains listed.
+        b:OnEnter()
+        assert(showsLabel(R.DS.getTooltip(),area))
+        fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+        C_LFGList.GetSearchResultInfo=function() return nil end
+        fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+        advance(.5)
+        assert(b.area.text=="—" and not b.row.areaName and b.area.textColor==textFaint,"same-batch lost detail must clear row zone")
+        assert(not showsLabel(R.DS.getTooltip(),area),"same-batch lost detail must clear tooltip zone")
+        assert(#requests==before,"lost detail handling must not issue a search")
+        C_LFGList.GetSearchResultInfo=list
+        update()
+        assert(b.area.text==area and showsLabel(R.DS.getTooltip(),area),"zone must recover once detail is readable again")
+        -- Scenario B: captured detail becomes unreadable before a global refresh, then another item update arrives still unreadable.
+        fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+        C_LFGList.GetSearchResultInfo=function() return nil end
+        fire("LFG_LIST_UPDATE_SEARCH_RESULTS")
+        advance(.5)
+        assert(b.area.text=="—" and not b.row.areaName and not showsLabel(R.DS.getTooltip(),area),"global refresh must clear unreadable zone")
+        fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+        advance(.5)
+        assert(b.area.text=="—" and not b.row.areaName and not showsLabel(R.DS.getTooltip(),area),"subsequent unreadable update must not resurrect stale zone")
+        assert(#requests==before,"unreadable follow-up must not issue a search")
+        C_LFGList.GetSearchResultInfo=list
+        update()
+        assert(b.area.text==area and showsLabel(R.DS.getTooltip(),area),"zone must recover after global+item unreadable sequence")
+        b:OnLeave()
+        b.area.truncated=nil
+        -- Solo 1->2 delist keeps solo identity/role view, clears zone, and uses delisted color.
+        C_LFGList.GetSearchResultInfo=function()
+            local changedInfo=copyRow(list())
+            changedInfo.numMembers=2
+            changedInfo.isDelisted=true
+            return changedInfo
+        end
+        update()
+        assert(b.row.n==1 and b.row.delisted and not b.row.areaName and b.area.text=="—","solo 1->2 delist must keep solo row and clear zone")
+        assert(b.area.textColor==delistedText and b.statusTag:IsShown() and not b.invite:IsShown() and not b.action:IsShown())
+        b.area.truncated=true
+        b:OnEnter()
+        assert(not showsLabel(R.DS.getTooltip(),area),"delisted solo row must not show old zone in tooltip")
+        b:OnLeave()
+        b.area.truncated=nil
+        C_LFGList.GetSearchResultInfo=list
+        local originalKey,originalName=info.partyGUID,info.leaderName
+        info.partyGUID,info.leaderName="anotherSolo","另一名玩家"
+        area,fallback=nil,nil
+        R.request()
+        before=before+1
+        fire(done)
+        assert(b.row.key=="anotherSolo" and b.area.text=="—","same result ID must not carry the old zone")
+        info.partyGUID,info.leaderName=originalKey,originalName
+        C_LFGList.GetSearchResultPlayerInfo=player
+        C_LFGList.GetSearchResultLeaderInfo=leader
+        R.request()
+        before=before+1
+        fire(done)
+        assert(b.area.text=="西瘟疫之地")
+        print("PASS solo zone sources, layout, incremental updates, invalid values and lost listing detail")
+    end
     local tank=find(function(w) return w.count and w.caption and w.caption.text=="坦克" end)
     local dps=find(function(w) return w.count and w.caption and w.caption.text=="输出" end)
     local mage=find(function(w) return w.group and w.count and w.caption.text=="|cff69ccf0法师|r" end)
@@ -3385,11 +3542,13 @@ do
         local rows=R.rows
         local extra=copyRow(b.row)
         extra.key,extra.class,extra.roles="extra","MAGE",{DAMAGER=1}
+        extra.areaName=nil
         R.rows={b.row,extra}
         R.draw(true)
         assert(mage._enabled and dps._enabled)
         mage:OnClick()
         assert(grid:IsOpen() and pick.caption.text=="|cff69ccf0法师|r" and tank.count.text=="0")
+        assert(b.row==extra and b.area.text=="—","recycled row leaked another player's zone")
         druid:OnClick()
         assert(pick.caption.text=="|cff69ccf0法师|r、|cffff7d0a德鲁伊|r" and tank.count.text=="1")
         local third=copyRow(extra)
@@ -3446,6 +3605,7 @@ do
     assert(R.manualLoading and not b.row and tank._state=="active")
     fire(done)
     assert(not R.manualLoading and tank._state=="active" and b.invite._iconShown and b.action._iconShown)
+    assert(b.area.text=="西瘟疫之地")
     UnitIsGroupLeader=function() return false end
     UnitIsGroupAssistant=function() return false end
     do
@@ -3490,6 +3650,7 @@ do
     b.row.own=true
     R.draw()
     assert(b.me:IsShown() and not b.invite:IsShown() and not b.action:IsShown() and tank.count.text=="0")
+    assert(b.area.text=="西瘟疫之地")
     local cached=b.row
     local live={tank=true,healer=true,dps=false}
     C_LFGListRoles={GetRoles=function() return live end}
@@ -3509,13 +3670,158 @@ do
     C_LFGListRoles=nil
     UnitGroupRolesAssigned=oldAssigned
     assert(cached.roles.TANK==1 and cached.roles.HEALER==1)
+    -- Self-pinned active solo zone fallback: synthesized pin, zone changes, combat deferral, and isolation.
+    do
+        local function colorOf(token)
+            local r,g,bCol=R.DS.rgba(token)
+            return table.concat({r,g,bCol},",")
+        end
+        local textSecondary,textFaint,delistedText=colorOf("textSecondary"),colorOf("textFaint"),colorOf("delistedText")
+        local oldRealZone,oldZone,oldMembers,oldRows=GetRealZoneText,GetZoneText,GetNumGroupMembers,R.rows
+        local realZone,zoneText="铁炉堡","丹莫罗"
+        GetRealZoneText=function() return realZone end
+        GetZoneText=function() return zoneText end
+        assert(events.events.ZONE_CHANGED_NEW_AREA and events.events.ZONE_CHANGED and events.events.PLAYER_ENTERING_WORLD,"zone events must be registered on main event frame")
+        -- 1. Synthesized active solo pin (absent from search results) uses GetRealZoneText -> GetZoneText fallback.
+        active={activityIDs={result}}
+        GetNumGroupMembers=function() return 0 end
+        R.rows={}
+        R.draw()
+        assert(b.row and b.row.pinned and b.row.n==1 and b.area.text=="铁炉堡" and b.area.textColor==textSecondary,"synthesized active solo pin must show current zone")
+        GetNumGroupMembers=oldMembers
+        local secret,prior={},issecretvalue
+        issecretvalue=function(value) return value==secret end
+        for _,bad in ipairs({"", "  ", "|Kt123|k", 123, secret}) do
+            realZone,zoneText=bad,"丹莫罗"
+            local synth=R.pin(R.selected,{})
+            assert(synth and synth.areaName=="丹莫罗","invalid GetRealZoneText must fall back to GetZoneText")
+        end
+        GetRealZoneText=nil
+        assert(R.pin(R.selected,{}).areaName=="丹莫罗","missing GetRealZoneText must fall back to GetZoneText")
+        GetRealZoneText=function() return realZone end
+        realZone,zoneText=secret,"  "
+        R.draw()
+        assert(b.area.text=="—" and not b.row.areaName and b.area.textColor==textFaint,"unknown current zone must render faint dash")
+        issecretvalue=prior
+        -- Native zone name passes through R.nativeName.
+        local oldNative=R.nativeName
+        R.nativeName=function(name) return name and ("["..name.."]") end
+        realZone="暴风城"
+        assert(R.pin(R.selected,{}).areaName=="[暴风城]","current zone must pass through R.nativeName")
+        R.nativeName=oldNative
+        -- 2. Zone changes update synthesized pin without searching or unnecessary redraws; combat defers redraw.
+        local draws,origDraw=0,R.draw
+        R.draw=function(...) draws=draws+1; return origDraw(...) end
+        realZone="暴风城"
+        origDraw()
+        assert(b.area.text=="暴风城")
+        draws=0
+        fire("ZONE_CHANGED_NEW_AREA")
+        fire("ZONE_CHANGED")
+        advance(.25)
+        assert(draws==0,"unchanged zone must not trigger redraw")
+        realZone="艾尔文森林"
+        fire("ZONE_CHANGED_NEW_AREA")
+        advance(.25)
+        assert(draws==1 and b.area.text=="艾尔文森林" and #requests==before,"zone change must update synthesized pin once without search")
+        realZone="西部荒野"
+        fire("ZONE_CHANGED")
+        advance(.25)
+        assert(draws==2 and b.area.text=="西部荒野" and #requests==before,"ZONE_CHANGED must update when zone text changes")
+        realZone="通灵学院"
+        fire("PLAYER_ENTERING_WORLD")
+        advance(.25)
+        assert(draws==3 and b.area.text=="通灵学院" and #requests==before,"loading screen transition must update synthesized pin")
+        -- Combat defers zone redraw until combat ends.
+        realZone="西瘟疫之地"
+        fire("PLAYER_REGEN_DISABLED")
+        fire("ZONE_CHANGED_NEW_AREA")
+        advance(.5)
+        assert(draws==3 and b.area.text=="通灵学院","combat must defer zone redraw")
+        fire("PLAYER_REGEN_ENABLED")
+        advance(.25)
+        assert(draws==4 and b.area.text=="西瘟疫之地" and #requests==before,"zone redraw must flush after leaving combat")
+        -- Hidden panel skips redraw on zone change and refreshes when reopened.
+        R.panel:Hide()
+        realZone="东瘟疫之地"
+        fire("ZONE_CHANGED_NEW_AREA")
+        advance(.5)
+        assert(draws==4,"hidden panel must not redraw on zone change")
+        R.panel:Show()
+        assert(draws==5 and b.area.text=="东瘟疫之地","reopening panel must show updated current zone")
+        button("查找队伍"):OnClick()
+        draws=0
+        realZone="荆棘谷"
+        fire("ZONE_CHANGED_NEW_AREA")
+        advance(.25)
+        assert(draws==0,"Find Groups must ignore zone changes for a hidden solo pin")
+        button("查找玩家"):OnClick()
+        assert(b.area.text==realZone and #requests==before)
+        -- 3. Matched search row with readable zone keeps search source and skips zone-change redraws.
+        local searchOwn=copyRow(cached)
+        searchOwn.own,searchOwn.delisted,searchOwn.areaName=true,false,"希利苏斯"
+        R.rows={searchOwn}
+        origDraw()
+        assert(b.area.text=="希利苏斯","readable search zone must win over current zone")
+        draws=0
+        realZone="安戈洛环形山"
+        fire("ZONE_CHANGED_NEW_AREA")
+        advance(.25)
+        assert(draws==0 and b.area.text=="希利苏斯","matched search zone must not redraw on player zone change")
+        -- 4. Active own solo search row missing areaName falls back to current zone without polluting R.rows.
+        searchOwn.areaName=nil
+        origDraw()
+        assert(b.area.text=="安戈洛环形山" and searchOwn.areaName==nil,"fallback must not mutate search snapshot row")
+        draws=0
+        realZone="塔纳利斯"
+        fire("ZONE_CHANGED_NEW_AREA")
+        advance(.25)
+        assert(draws==1 and b.area.text=="塔纳利斯" and searchOwn.areaName==nil,"zone change updates active own fallback without polluting snapshot")
+        -- 5. Never leak player's zone to inactive/delisted own row, other players, multi-person pin, or unlisted state.
+        active=nil
+        origDraw()
+        assert(b.area.text=="—" and not b.row.areaName,"inactive own row without search zone must not read current zone")
+        active={activityIDs={result}}
+        searchOwn.delisted=true
+        origDraw()
+        assert(b.area.text=="—" and not b.row.areaName and b.area.textColor==delistedText,"delisted own row must not get current zone")
+        local otherSolo=copyRow(cached)
+        otherSolo.key,otherSolo.own,otherSolo.delisted,otherSolo.areaName="otherNoZone",false,false,nil
+        active=nil
+        R.rows={otherSolo}
+        origDraw()
+        assert(b.area.text=="—" and not b.row.areaName,"other player row must never receive current zone")
+        draws=0
+        realZone="加基森"
+        fire("ZONE_CHANGED_NEW_AREA")
+        advance(.25)
+        assert(draws==0,"unlisted state must not redraw on zone change")
+        active={activityIDs={result}}
+        GetNumGroupMembers=function() return 2 end
+        local groupPin=R.pin(R.selected,{})
+        assert(groupPin and groupPin.n==2 and not groupPin.areaName,"multi-person pin must not receive solo zone")
+        R.rows={}
+        origDraw()
+        draws=0
+        realZone="菲拉斯"
+        fire("ZONE_CHANGED_NEW_AREA")
+        advance(.25)
+        assert(draws==0,"multi-person pin must not redraw on zone change")
+        R.draw=origDraw
+        active=nil
+        GetRealZoneText,GetZoneText,GetNumGroupMembers,R.rows=oldRealZone,oldZone,oldMembers,oldRows
+        R.draw()
+        print("PASS self-pinned solo zone fallback, zone transitions, combat deferral and isolation")
+    end
     cached.own=false
     R.draw()
     info.isDelisted=true
     fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
     advance(.5)
     assert(b.row.delisted and b.statusTag:IsShown() and not b.invite:IsShown() and not b.action:IsShown())
+    assert(b.area.text=="—" and not b.row.areaName)
     button("查找队伍"):OnClick()
+    assert(not showsLabel(R.panel,"所在区域"))
     assert(not b:IsShown() and #requests==before)
     assert(b.parent.parent.h==468 and b.parent.parent.point[3]==-101)
     button("查找玩家"):OnClick()

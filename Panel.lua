@@ -34,9 +34,12 @@ local COLS = {
 
 local players = false
 local playerActionX = LIST_W - DS.space.lg - 134
+local playerAreaX, playerAreaW = 398, 108
+local playerNoteX = playerAreaX + playerAreaW + DS.space.md
 local PLAYER = {
     activity={x=14,w=110}, leader={x=126,w=146}, number={x=272,w=48},
-    composition={x=320,w=78}, note={x=398,w=playerActionX-398-10}, action={x=playerActionX,w=134},
+    composition={x=320,w=78}, area={x=playerAreaX,w=playerAreaW},
+    note={x=playerNoteX,w=playerActionX-playerNoteX-10}, action={x=playerActionX,w=134},
 }
 local ROLES = {}
 -- Initialized after the client or development locale is selected.
@@ -154,6 +157,9 @@ local function showRowTooltip(b)
             if (row.roles[key] or 0)>0 then roles[#roles+1]=ROLES[key] end
         end
         tip:AddLine(classLabel(row.class) .. "  " .. table.concat(roles," / "), "textSecondary")
+        if row.areaName and R.clean(b.area:IsTruncated()) then
+            tip:AddLine(row.areaName,"textSecondary",{wrap=true})
+        end
         local attempt=R.inviteState(row)
         if attempt then tip:AddLine(R.L(attempt=="suggest" and "SUGGEST_ATTEMPT" or "INVITE_ATTEMPT"), "success") end
     else
@@ -217,6 +223,11 @@ local function setPortrait(icon,key)
 end
 
 local function playerDetails(b)
+    b.area=DS.createText(b, {
+        x=PLAYER.area.x, y=0, w=PLAYER.area.w, h=ROW_H,
+        style="meta", wrap=true, maxLines=2,
+    })
+    if b.area.SetNonSpaceWrap then b.area:SetNonSpaceWrap(true) end
     b.portrait=DS.createClassIcon(b,{size=20})
     b.portrait:ClearAllPoints()
     b.portrait:SetPoint("LEFT",126,0)
@@ -249,6 +260,8 @@ local function paintPlayer(b,row)
     local muted=row.delisted
     local level=row.members[1] and row.members[1].level
     b.number:SetText(level and level>0 and tostring(level) or "—")
+    b.area:SetText(row.areaName or "—")
+    DS.setTextColor(b.area,muted and "delistedText" or row.areaName and "textSecondary" or "textFaint")
     setPortrait(b.portrait,row.class)
     b.portrait:SetDesaturated(muted)
     b.leader:SetWidth(row.pinned and 90 or 116)
@@ -1693,7 +1706,8 @@ local noteHeader = heading(COLS.note, R.L("NOTE"))
 local actionHeader=heading(COLS.action, R.L("CONTACT"), "CENTER")
 local playerHeaders={
     heading(PLAYER.activity,R.L("ACTIVITY")),heading(PLAYER.leader,R.L("PLAYER")),heading(PLAYER.number,R.L("LEVEL"),"CENTER"),
-    heading(PLAYER.composition,R.L("ROLES_2")),heading(PLAYER.note,R.L("NOTE")),heading(PLAYER.action,R.L("ACTION"),"CENTER"),
+    heading(PLAYER.composition,R.L("ROLES_2")),heading(PLAYER.area,R.L("ZONE")),
+    heading(PLAYER.note,R.L("NOTE")),heading(PLAYER.action,R.L("ACTION"),"CENTER"),
 }
 
 -- Listing Viewport & Empty State
@@ -2125,7 +2139,7 @@ local function draw(reset)
     local y = reset and 0 or listScroll:GetScroll()
     local anchor = display[math.floor(y / ROW_H) + 1]
     local selection = R.activeSelection()
-    local ok, pinned = pcall(R.pin, selection, R.rows)
+    local ok, pinned = pcall(R.pin, selection, R.rows, players and not R.manualLoading)
     -- The selected activity controls the entire table, including pinned rows.
     for _,b in ipairs(players and groupWidgets or playerWidgets) do
         if b.row then paint(b,nil) end

@@ -357,6 +357,7 @@ R.LOCALE.zhCN = {
     INVITE = "邀请",
     LEADER = "队长",
     LEADER_CONTACTED = "已联系",
+    ZONE = "所在区域",
     LEVEL = "等级",
     LISTING_CANCELLED = "已取消招募",
     LISTING_CHANGED_OPEN_IT_AGAIN = "挂牌已变化，请重新打开",
