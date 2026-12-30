@@ -46,6 +46,8 @@ Close the built-in Group Finder and click **Create Group**. Pick up to 16 activi
 
 If you close the window before posting, RallyCall temporarily saves your activities and roles. You’ll need to retype the note.
 
+Save up to five templates per character in **Settings → Raid Rules**. When creating or editing a raid listing, choose one **Join message** or leave it set to **None**. Raid leaders can also pick a message in settings without a listing. RallyCall waits three seconds after the first player joins and sends one message for everyone who joined together. It uses party chat until you convert to a raid, then raid chat. Converting alone won’t repeat the message.
+
 <details>
 <summary>Weekly quests, raid progress, and shortcuts</summary>
 

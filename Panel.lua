@@ -753,12 +753,12 @@ local function createIntroEditor(parent, overlay, onSaved)
         onSaved()
     end
     local function syncEditor(text)
-        count:SetText(R.introLength(text).."/"..R.introLimit)
+        count:SetText(R.chatLength(text).."/"..R.chatLimit)
         hint:SetText(R.L("INTRO_SAVE_HINT"))
         DS.setTextColor(hint,"textMuted")
     end
     edit = DS.createTextArea(dialog,{
-        x=16,y=122,w=388,h=88,placeholder=R.L("INTRO_HINT"),maxLetters=R.introLimit,maxBytes=R.introBytes,
+        x=16,y=122,w=388,h=88,placeholder=R.L("INTRO_HINT"),maxLetters=R.chatLimit,maxBytes=R.chatBytes,
         onEscape=close, onChange=syncEditor,
     })
     DS.createButton(header,{x=382,y=6,w=DS.size.controlSm,h=DS.size.controlSm,variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=close})
@@ -4093,7 +4093,8 @@ local function buildSettings()
     end
     local common = category("SETTINGS_GENERAL","star",10)
     local introPage = category("INTRO","user",46)
-    local appearance = category("SETTINGS_UI","window",82)
+    local rules = category("RAID_RULES","usersThree",82)
+    local appearance = category("SETTINGS_UI","window",118)
     local about = category("ABOUT_HELP","info",nav:GetHeight()-62)
     DS.addDivider(nav,"HORIZONTAL",{y=nav:GetHeight()-70,insetLeft=DS.space.md,insetRight=DS.space.md})
     label(nav,14,nav:GetHeight()-27,120,20,"RallyCall "..version,"caption","textFaint")
@@ -4101,6 +4102,7 @@ local function buildSettings()
         local title = label(page,15,y,246,18,R.L(key),"caption","accent")
         DS.addDivider(page,"HORIZONTAL",{y=y+9,insetLeft=24+math.ceil(measureWidth(title)),insetRight=15,color="borderFrame"})
     end
+    rules:SetScript("OnShow",function() R.buildRaidRules(rules,section) end)
     section(introPage,52,"INTRO_TITLE")
     local card = DS.createSurface(introPage,{x=15,y=78,w=284,h=181,bg="bgInput",border="borderControl"})
     local who = label(card,10,7,198,22,"","caption","accentBright")
@@ -4114,7 +4116,7 @@ local function buildSettings()
         local value = R.introduction()
         who:SetText(characterLabel())
         editHint:SetText(R.L(db.showIntro and "INTRO_RIGHT" or "INTRO_CHARACTER"))
-        count:SetText(R.introLength(value).."/"..R.introLimit)
+        count:SetText(R.chatLength(value).."/"..R.chatLimit)
         preview:SetText(value=="" and R.L("INTRO_EMPTY") or value)
         DS.setTextColor(preview,value=="" and "textMuted" or "textPrimary")
         edit:SetLabel(R.L(value=="" and "INTRO_ADD_SHORT" or "INTRO_EDIT_SHORT"))
@@ -4361,7 +4363,8 @@ frame:SetScript("OnEvent", function(_,event)
     if menu:IsOpen() and not menu:IsMouseOver() and not selector:IsMouseOver()
         and not (details:IsShown() and details:IsMouseOver()) then closeMenu(true) end
     if introEditor and introEditor:IsShown() then return end
-    if drawer:IsShown() and not drawer:IsMouseOver() and not settingsButton:IsMouseOver() then animateSettings(false) end
+    if drawer:IsShown() and not drawer:IsMouseOver() and not settingsButton:IsMouseOver()
+        and not (R.raidRulesMenuOver and R.raidRulesMenuOver()) then animateSettings(false) end
 end)
 
 -- Consume Escape while an overlay is fading out, too.

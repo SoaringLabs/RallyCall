@@ -137,12 +137,12 @@ function R.cancelResend()
     if frame:IsShown() then R.repaint(key) end
 end
 
-R.introLimit, R.introBytes = 80, 255
-function R.introLength(text)
+R.chatLimit, R.chatBytes = 80, 255
+function R.chatLength(text)
     return select(2, text:gsub("[^\128-\191]", ""))
 end
 
-local function normalizeIntro(text)
+function R.normalizeChatText(text)
     if type(text) ~= "string" then return "" end
     text = text:gsub("%c"," "):gsub("|","｜"):match("^%s*(.-)%s*$")
     return (text:gsub("^/","／"))
@@ -151,15 +151,15 @@ end
 function R.introduction()
     local id = R.clean(UnitGUID("player"))
     local entries = R.db.introductions
-    local text = normalizeIntro(type(entries)=="table" and id and entries[id])
-    if #text > R.introBytes or R.introLength(text) > R.introLimit then return "" end
+    local text = R.normalizeChatText(type(entries)=="table" and id and entries[id])
+    if #text > R.chatBytes or R.chatLength(text) > R.chatLimit then return "" end
     return text
 end
 
 function R.saveIntroduction(value)
     local id = R.clean(UnitGUID("player"))
-    local text = normalizeIntro(value)
-    if not id or #text > R.introBytes or R.introLength(text) > R.introLimit then return false end
+    local text = R.normalizeChatText(value)
+    if not id or #text > R.chatBytes or R.chatLength(text) > R.chatLimit then return false end
     if type(R.db.introductions) ~= "table" then R.db.introductions = {} end
     R.db.introductions[id] = text ~= "" and text or nil
     return true
@@ -803,7 +803,8 @@ local function addonLoaded(events)
 end
 
 local events=CreateFrame("Frame")
-for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_REGEN_ENABLED","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
+for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","GROUP_LEFT",
+    "PLAYER_REGEN_ENABLED","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
     "LFG_LIST_ENTRY_EXPIRED_TIMEOUT","LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS",
     "LFG_LIST_ENTRY_CREATION_FAILED","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED",
     "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_UPDATE_SEARCH_RESULTS","LFG_LIST_ACTIVE_ENTRY_UPDATE",
@@ -825,7 +826,12 @@ events:SetScript("OnEvent",function(self,event,first,second)
         end
         return
     end
-    if loggedIn then R.recruitEvent(event,first) end
+    -- Both the reminder and the recruitment draft belong to the home group.
+    if event=="GROUP_LEFT" and first~=nil and first~=LE_PARTY_CATEGORY_HOME then return end
+    if loggedIn then
+        R.raidRulesEvent(event,first,second)
+        R.recruitEvent(event,first)
+    end
     if event=="PLAYER_LOGIN" then
         R.db.showIntro = R.db.showIntro ~= false
         R.db.directIntro = R.db.directIntro == true

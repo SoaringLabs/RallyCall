@@ -152,9 +152,16 @@ local function build()
     ui.blocker=R.createCloseBlocker(shade,f:GetFrameLevel()+20)
     local header=DS.createSurface(f,{x=1,y=1,w=710,h=38,bg="bgTitlebar"})
     DS.addDivider(header,"HORIZONTAL",{color="borderSubtle"})
-    ui.title=DS.createText(header,{x=14,y=0,w=600,h=38,style="title",color="accentBright"})
+    ui.title=DS.createText(header,{x=14,y=0,w=314,h=38,style="title",color="accentBright"})
     DS.createButton(header,{x=674,y=7,w=DS.size.controlSm,h=DS.size.controlSm,
         variant="ghost",icon="xRegular",iconSize=14,iconOnly=true,onClick=dismiss})
+    ui.reminderTitle=DS.createText(header,{x=330,y=7,w=92,h=24,align="RIGHT",color="accent",text=R.L("RAID_REMINDER")})
+    ui.reminder=R.createRaidPicker(header,432,7,230,function(value)
+        if form and form.cat==114 and not pending then
+            form.reminder=value
+            ui.reminder:Sync(value,true)
+        end
+    end)
     local nav=DS.createSurface(f,{x=1,y=39,w=710,h=38,bg="bgToolbar"})
     DS.addDivider(nav,"HORIZONTAL",{color="borderSubtle"})
     local tabW = R.locale=="zhCN" and 100 or 130
@@ -233,6 +240,10 @@ end
 paint=function()
     local d=form
     local writable=not d.readonly and not pending
+    local showReminder=d.cat==114 and writable and #d.items>0
+    ui.title:SetWidth(showReminder and 314 or 600)
+    ui.reminderTitle:SetShown(showReminder)
+    ui.reminder:Sync(d.reminder,showReminder)
     d.full=false
     d.selection={}
     local n=GetNumGroupMembers(LE_PARTY_CATEGORY_HOME)
@@ -348,6 +359,7 @@ function R.openRecruit()
     local d=not edit and draft or {ids={},roles={}}
     local catalog=call(R.catalog)
     if not catalog then ui.shade:Hide();say(R.L("ACTIVITY_CATALOG_UNAVAILABLE"));return end
+    d.reminder=edit and R.raidReminder() or nil
     d.failure=nil
     d.catalog=catalog
     d.edit,d.readonly=edit,not allowed()
@@ -408,6 +420,11 @@ local function finish(request,ok)
         say(reason)
         return
     end
+    if not request.remove and (not request.edit or request.reminder~=R.raidReminder()) then
+        R.setRaidReminder(request.reminder,request.reminderSnapshot)
+    elseif request.remove and not clean(IsInRaid(LE_PARTY_CATEGORY_HOME)) then
+        R.setRaidReminder(nil)
+    end
     if not request.edit then draft=nil end
     dismiss()
     savedMessage=nil
@@ -433,6 +450,10 @@ submit=function(remove)
     end
     confirm=nil
     local request={edit=d.edit,remove=remove,ids=d.selection,submitting=true}
+    if not remove and d.cat==114 and d.reminder then
+        request.reminder=d.reminder
+        request.reminderSnapshot=R.raidListingSnapshot()
+    end
     pending=request
     entry()
     local ok,result
@@ -471,6 +492,10 @@ function R.trimRecruit()
 end
 
 function R.recruitEvent(event,arg1)
+    if event=="GROUP_LEFT" then
+        if pending then pending.reminder,pending.reminderSnapshot=nil,nil end
+        if form then form.reminder=nil;ui.reminder:Sync(nil,ui.reminder:IsShown()) end
+    end
     if not R.panel:IsShown() and not pending and not savedMessage and not form then return end
     if event=="PLAYER_REGEN_DISABLED" then R.closeRecruit();return end
     if R.isCatalogChange(event,arg1) then

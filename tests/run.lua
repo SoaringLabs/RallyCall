@@ -205,6 +205,7 @@ C_AddOns={GetAddOnMetadata=function(name, field)
     return addonVersion
 end}
 CLASS_ICON_TCOORDS={DRUID={.75,1,0,.25}}
+LE_PARTY_CATEGORY_HOME,LE_PARTY_CATEGORY_INSTANCE=1,2
 local active
 function IsInGroup() return active~=nil end
 function UnitLevel() return 60 end
@@ -663,6 +664,8 @@ if arg[2]=="preview" then
         end
         local owner=button("Whisper").parent
         assert(owner.intro.caption.text=="Intro" and hasText("General") and hasText("Interface"))
+        button("Raid Rules"):OnClick()
+        assert(hasText("Raid Rules") and hasText("Message templates") and hasText("Pick one template"))
         assert(hasText("Show Intro in the group list") and hasText("Press Enter") and hasText("Send directly"))
         assert(owner.action.w==64 and owner.intro.w==52 and owner.note.w==329)
         assert(owner.intro.point[2]+owner.intro.w==owner.w-R.DS.space.lg)
@@ -2323,7 +2326,7 @@ do
     assert(R.saveIntroduction("   /1 priest/dps ") and R.introduction()=="／1 priest/dps")
     R.db.introductions["Player-2"]=" /w another test"
     assert(R.introduction()=="／w another test")
-    assert(R.saveIntroduction(string.rep("中",80)) and R.introLength(R.introduction())==80)
+    assert(R.saveIntroduction(string.rep("中",80)) and R.chatLength(R.introduction())==80)
     UnitGUID=originalGUID
     click("RightButton");animate(.2)
     assert(shade:IsShown() and edit:GetText()=="奶牧 还缺治疗吗？")
@@ -2965,6 +2968,7 @@ do
         animate(.2)
         assert(not dialog.parent:IsShown() and drawer:IsShown() and R.panel:IsShown())
     end
+    assert(loadfile("tests/raid_rules.lua"))(R,frames,fire,advance,button,gear,animate,mouseDown)
     button("界面外观"):OnClick()
     assert(appearance:IsShown())
     -- Simulate a collector that re-parents icons and tracks only explicit Show/Hide calls.
@@ -3843,6 +3847,328 @@ do
     assert(R.message=="招募已过期，请重新发布")
     fire("LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS")
     assert(R.message=="队伍人数超出上限，招募已失效")
+    do
+        local available,info,create=api.GetAvailableActivities,api.GetActivityInfoTable,api.CreateListing
+        api.GetAvailableActivities=function(cat) return cat==114 and {838} or available(cat) end
+        api.GetActivityInfoTable=function(id)
+            if id==838 then return {categoryID=114,fullName="Raid 838",maxNumPlayers=40} end
+            return info(id)
+        end
+        local pick
+        for _,w in ipairs(frames) do if w.Sync and w.parent.parent==dialog then pick=w end end
+        R.db.raidRules[UnitGUID("player")]={lines={[1]="A",[4]="B"}}
+        R.selected=R.activity(838,"Raid 838",114)
+        R.openRecruit()
+        assert(pick:IsShown() and pick.caption.text=="不发送")
+        pick:OnClick()
+        click("4  B")
+        assert(pick.caption.text=="B" and not R.raidReminder())
+        api.CreateListing=function() return false end
+        click("发布招募")
+        assert(not R.raidReminder())
+        api.CreateListing=function(data) posted=data;return true end
+        click("发布招募")
+        assert(not R.raidReminder() and not posted.reminder)
+        active={activityIDs={838},comment=""}
+        fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+        animate(.2)
+        assert(R.raidReminder()=="B")
+        R.openRecruit()
+        assert(pick.caption.text=="B")
+        pick:OnClick()
+        click("1  A")
+        click("关闭")
+        animate(.2)
+        assert(R.raidReminder()=="B")
+        active=nil
+        fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+        fire("GROUP_LEFT")
+        R.openRecruit()
+        assert(pick.caption.text=="不发送" and not R.raidReminder())
+        R.db.raidRules[UnitGUID("player")]=nil
+        pick:OnClick()
+        assert(showsLabel(dialog,R.L("RAID_NO_TEMPLATES")))
+        click("地下城")
+        assert(not pick:IsShown())
+        R.closeRecruit()
+
+        -- A solo listing and actual group membership are independent. Use the real
+        -- create dialog and confirmation callback, then change only the game roster.
+        local function testFirstJoins()
+            local group,raid,count,guid,chat=IsInGroup,IsInRaid,GetNumGroupMembers,UnitGUID,C_ChatInfo
+            local wasLeader=UnitIsGroupLeader
+            local me=guid("player")
+            local members,inRaid,sent={},false,{}
+            IsInGroup=function() return #members>0 end
+            UnitIsGroupLeader=function() return #members>0 and leader end
+            IsInRaid=function() return inRaid end
+            GetNumGroupMembers=function() return #members>0 and #members+1 or 0 end
+            UnitGUID=function(unit)
+                if unit=="player" or (inRaid and unit=="raid1") then return me end
+                local i=tonumber(unit:match(inRaid and "^raid(%d+)$" or "^party(%d+)$"))
+                if i then return members[inRaid and i-1 or i] end
+            end
+            C_ChatInfo={SendChatMessage=function(msg,channel) sent[#sent+1]=channel..":"..msg end}
+            R.db.raidRules[me]={lines={[4]="B"}}
+            local function roster(isRaid,...)
+                members,inRaid={...},isRaid
+                fire("GROUP_ROSTER_UPDATE")
+            end
+            local function expect(want)
+                local actual=table.concat(sent,",")
+                assert(actual==want,"expected ["..want.."], got ["..actual.."]")
+                sent={}
+            end
+            local function reset()
+                active,members,inRaid=nil,{},false
+                fire("GROUP_LEFT")
+                fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+            end
+            local function publish(beforeConfirm,dungeon)
+                R.openRecruit()
+                click("团队副本")
+                if not control("Raid 838").tick:IsShown() then click("Raid 838") end
+                pick:OnClick()
+                click("4  B")
+                if dungeon then click("地下城");click("副本2") end
+                click("发布招募")
+                if beforeConfirm then beforeConfirm() end
+                active={activityIDs=posted.activityIDs,comment=""}
+                fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+                animate(.2)
+                assert(R.raidReminder()==(not dungeon and "B" or nil))
+            end
+            publish()
+            roster(false,"One")
+            advance(2)
+            expect("")
+            roster(false,"One","Two")
+            advance(1)
+            expect("PARTY:B")
+            roster(true,"Two","One")
+            advance(4)
+            expect("")
+            roster(true,"One","Two","Three")
+            advance(3)
+            expect("RAID:B")
+            reset()
+            publish()
+            roster(true,"First")
+            advance(3)
+            expect("RAID:B")
+            reset()
+            publish()
+            roster(false,"First")
+            advance(1)
+            roster(true,"First","Second")
+            advance(2)
+            expect("RAID:B")
+            advance(3)
+            expect("")
+            reset()
+            publish()
+            roster(false,"First")
+            inRaid=true -- The conversion event can arrive after the timer.
+            advance(3)
+            expect("RAID:B")
+            roster(true,"First")
+            advance(3)
+            expect("")
+            reset()
+            print("PASS first party or raid join, batching and conversion before or after delivery")
+
+            publish(function() roster(false,"Early");advance(4);expect("") end)
+            advance(3)
+            expect("PARTY:B")
+            reset()
+            roster(false,"Existing")
+            publish()
+            advance(4)
+            expect("")
+            roster(false,"Existing","New")
+            advance(3)
+            expect("PARTY:B")
+            reset()
+            publish()
+            active=nil
+            fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+            assert(not R.raidReminder())
+            roster(false,"Unrelated")
+            advance(4)
+            expect("")
+            reset()
+            publish(nil,true)
+            roster(false,"Dungeon")
+            advance(4)
+            expect("")
+            reset()
+            publish()
+            roster(false,"First")
+            leader=false
+            advance(3)
+            expect("")
+            assert(not R.raidReminder())
+            leader=true
+            reset()
+            print("PASS listing confirmation race, existing party baseline, solo delist, leadership and dungeon isolation")
+
+            -- In a forming party, neither a queued announcement nor a later
+            -- recruit can inherit the rules of an abandoned raid listing.
+            publish()
+            roster(false,"First")
+            advance(1)
+            R.openRecruit()
+            click("取消招募")
+            click(R.DS.colorize("确认取消","danger"))
+            active=nil
+            fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+            animate(.2)
+            assert(not R.raidReminder())
+            advance(2)
+            roster(false,"First","Unrelated")
+            advance(3)
+            expect("")
+            reset()
+            for _,event in ipairs({"LFG_LIST_ENTRY_EXPIRED_TIMEOUT","LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS",
+                "LFG_LIST_ACTIVE_ENTRY_UPDATE"}) do
+                publish()
+                roster(false,"First")
+                fire(event) -- A late notification while the listing is still valid.
+                assert(R.raidReminder()=="B")
+                active=nil
+                fire(event)
+                assert(not R.raidReminder())
+                advance(4)
+                expect("")
+                reset()
+            end
+            for _,converted in ipairs({false,true}) do
+                publish()
+                roster(converted,"First")
+                active={activityIDs={2},comment=""} -- Changed in the native listing UI.
+                fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+                roster(converted,"First","Dungeon")
+                advance(3)
+                expect("")
+                assert(not R.raidReminder())
+                reset()
+            end
+            publish()
+            roster(false,"First")
+            local readActivity=api.GetActivityInfoTable
+            api.GetActivityInfoTable=function() return nil end
+            fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+            advance(3)
+            expect("") -- No speculative send when the listing cannot be verified.
+            api.GetActivityInfoTable=readActivity
+            fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+            roster(false,"First","Second")
+            advance(3)
+            expect("PARTY:B")
+            reset()
+            for _,converted in ipairs({false,true}) do
+                publish()
+                roster(converted,"First")
+                inRaid=true -- Promotion may be visible before the roster notification.
+                active=nil
+                fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+                advance(3)
+                expect("RAID:B")
+                reset()
+            end
+            print("PASS cancel, delist, expiry and external dungeon switch stop party reminders, unlisted raid retained")
+
+            -- Group membership can arrive before the initial leader flag.
+            publish()
+            leader=false
+            roster(false,"First")
+            assert(R.raidReminder()=="B")
+            advance(.5)
+            leader=true
+            fire("PARTY_LEADER_CHANGED")
+            advance(2.5)
+            expect("PARTY:B")
+            leader=false
+            fire("PARTY_LEADER_CHANGED")
+            assert(not R.raidReminder(),"losing confirmed leadership must clear immediately")
+            leader=true
+            reset()
+            publish()
+            leader=false
+            roster(false,"First")
+            leader=true -- No follow-up event. The bounded recheck must suffice.
+            advance(1)
+            advance(2)
+            expect("PARTY:B")
+            reset()
+            publish()
+            leader=false
+            roster(false,"First")
+            advance(4)
+            assert(not R.raidReminder(),"initial leadership check must time out")
+            leader=true
+            fire("PARTY_LEADER_CHANGED")
+            advance(4)
+            expect("")
+            reset()
+            publish()
+            leader=false
+            roster(false,"Abandoned")
+            reset()
+            leader=true
+            publish()
+            advance(4)
+            assert(R.raidReminder()=="B","a stale leadership timer cleared the next listing")
+            roster(false,"New listing")
+            advance(3)
+            expect("PARTY:B")
+            reset()
+            print("PASS delayed initial leadership, bounded wait and immediate loss of confirmed leadership")
+
+            publish()
+            roster(false,"First")
+            advance(2)
+            members={"First","Second"} -- Timer sees this member before the roster event.
+            advance(1)
+            expect("PARTY:B")
+            roster(true,"Second","First")
+            advance(3)
+            expect("")
+            roster(true,"Third","Second","First")
+            advance(3)
+            expect("RAID:B")
+            reset()
+            print("PASS delayed roster event does not repeat an announcement after party to raid conversion")
+
+            publish(function() fire("GROUP_LEFT",LE_PARTY_CATEGORY_INSTANCE) end)
+            roster(false,"First")
+            R.openRecruit()
+            fire("GROUP_LEFT",LE_PARTY_CATEGORY_INSTANCE)
+            assert(pick.caption.text=="B" and pick.value=="B" and R.raidReminder()=="B")
+            advance(3)
+            expect("PARTY:B")
+            fire("GROUP_LEFT",LE_PARTY_CATEGORY_HOME)
+            assert(not R.raidReminder() and pick.caption.text=="不发送" and pick.value==nil)
+            pick:OnClick()
+            local option=control("4  B")
+            local off=findWidget(function(w)
+                return w.parent==option.parent and w.caption and w.caption.text=="不发送"
+            end)
+            assert(off._state=="active" and option._state=="default")
+            off:OnClick()
+            R.closeRecruit()
+            animate(.2)
+            reset()
+            print("PASS instance leave preserves pending, active and draft reminders, home leave resets selection")
+            UnitIsGroupLeader=wasLeader
+            IsInGroup,IsInRaid,GetNumGroupMembers,UnitGUID,C_ChatInfo=group,raid,count,guid,chat
+        end
+        testFirstJoins()
+        api.GetAvailableActivities,api.GetActivityInfoTable,api.CreateListing=available,info,create
+        R.db.raidRules[UnitGUID("player")]=nil
+        R.selected=selected
+        print("PASS raid template selection, failure, confirmation, cancellation and new group isolation")
+    end
     print("PASS recruitment draft, creation, role APIs, update confirmation, member view, removal and native ownership")
 end
 
