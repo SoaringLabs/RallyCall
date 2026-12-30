@@ -4569,6 +4569,27 @@ do
     local pinnedMulti = R.pin(R.activeSelection(), R.rows)
     assert(pinnedMulti and pinnedMulti.activity.id == 816 and #pinnedMulti.matchedActivities == 1 and #pinnedMulti.otherNames == 1)
     active = oldActive
+    do
+        local oldMembers, oldRaid = GetNumGroupMembers, IsInRaid
+        local groupSize = 4
+        GetNumGroupMembers = function() return groupSize end
+        IsInRaid = function() return groupSize > 5 end
+        active = { activityIDs = { 812, 837 }, partyGUID = "my-mixed", comment = "自己队黑下黑上" }
+        R.draw()
+        local pinned = findListRow("my-mixed")
+        assert(pinned.row.pinned and pinned.activity.text:find("黑石塔下层",1,true) and pinned.activity.text:find("+1",1,true))
+        assert(pinned.number.text == "4/5")
+        pinned:OnEnter()
+        assert(tip:IsOwned(pinned) and showsLabel(tip, "已命中：黑石塔下层 4/5、黑石塔上层 4/10"))
+        groupSize = 6
+        R.draw()
+        assert(findListRow("my-mixed") == pinned and pinned.number.text == "6 人")
+        assert(tip:IsOwned(pinned) and showsLabel(tip, "已命中：黑石塔下层、黑石塔上层 6/10"))
+        assert(not showsLabel(tip, "已命中：黑石塔下层 6/5、黑石塔上层 6/10"))
+        pinned:OnLeave()
+        active, GetNumGroupMembers, IsInRaid = oldActive, oldMembers, oldRaid
+        R.draw()
+    end
 
     -- Block & whisper on a multi-select row
     R.db.blockedLeaders["猎人队长"] = true
@@ -4661,15 +4682,30 @@ do
     assert(#R.activeSelection() == 2 and #searches == beforeTab)
     resultSet = {201,202}
     resultMap = {
-        [201]={partyGUID="team",numMembers=3,age=20,leaderName="队长甲",isDelisted=false,activityIDs={837}},
-        [202]={partyGUID="solo",numMembers=1,age=10,leaderName="玩家乙",isDelisted=false,activityIDs={812}},
+        [201]={partyGUID="team",numMembers=3,age=20,leaderName="队长甲",isDelisted=false,activityIDs={837,812}},
+        [202]={partyGUID="solo",numMembers=1,age=10,leaderName="玩家乙",isDelisted=false,activityIDs={812,837}},
     }
     fire(done)
     local sharedRows = R.rows
     assert(#sharedRows == 2 and summary.text == "共 1 位玩家",summary.text)
-    assert(findListRow("solo").activity.text == "黑石塔下层")
+    do
+        local soloRow = findListRow("solo")
+        assert(soloRow.activity.text:find("黑石塔下层",1,true) and soloRow.activity.text:find("+1",1,true))
+        assert(soloRow.number.text == "60")
+        soloRow:OnEnter()
+        assert(tip:IsOwned(soloRow) and showsLabel(tip, "已命中：黑石塔下层、黑石塔上层"))
+        assert(not showsLabel(tip, "已命中：黑石塔下层 1/5、黑石塔上层 1/10"))
+        soloRow:OnLeave()
+    end
     button("查找队伍"):OnClick()
-    assert(summary.text == "共 1 条" and findListRow("team").activity.text == "黑石塔上层")
+    do
+        local teamRow = findListRow("team")
+        assert(summary.text == "共 1 条" and teamRow.activity.text:find("黑石塔上层",1,true) and teamRow.activity.text:find("+1",1,true))
+        assert(teamRow.number.text == "3/10")
+        teamRow:OnEnter()
+        assert(tip:IsOwned(teamRow) and showsLabel(tip, "已命中：黑石塔上层 3/10、黑石塔下层 3/5"))
+        teamRow:OnLeave()
+    end
     assert(R.rows == sharedRows and #searches == beforeTab)
     button("查找玩家"):OnClick()
     selector:OnClick(); animate(.2)
