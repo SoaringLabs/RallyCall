@@ -34,11 +34,12 @@ local tab=button("团规")
 tab:OnClick()
 local save=button(R.L("RAID_SAVE"))
 local page=save.parent
-local fields={}
+local fields,feedback={}
 for _,w in ipairs(frames) do
+    if w.parent==page and w.kind=="Font" and w.point[3]==save.point[3] then feedback=w end
     if w.parent==page and w.edit then fields[#fields+1]=w end
 end
-assert(page:IsShown() and #fields==5)
+assert(page:IsShown() and #fields==5 and feedback:GetText()=="")
 for i,field in ipairs(fields) do
     assert(field:GetValue()=="" and field.edit.maxLetters==80 and field.edit.maxBytes==255)
     assert(field.point[2]+field.w==page.w-15 and -field.point[3]+field.h<page.h)
@@ -48,11 +49,13 @@ advance(4)
 fields[2]:SetValue("  ")
 fields[1]:SetValue(string.rep("中",81))
 save:OnClick()
-assert(not R.db.raidRules)
+assert(not R.db.raidRules and feedback:GetText()==R.L("RAID_LONG"):format(1))
 fields[1]:SetValue(" YY 1234 ")
+assert(feedback:GetText()=="")
 fields[3]:SetValue("/roll\n|")
 fields[5]:SetValue("Thanks")
 save:OnClick()
+assert(feedback:GetText()=="")
 local entry=R.db.raidRules[player]
 assert(not entry.lines[2] and entry.lines[3]=="／roll ｜" and entry.lines[5]=="Thanks")
 fields[3]:SetValue("draft")

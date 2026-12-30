@@ -161,12 +161,8 @@ end
 
 function R.buildRaidRules(page,section)
     local fields={}
-    local status=DS.createText(page,{x=15,y=390,w=182,h=28,style="caption"})
-    local function report(text,color)
-        status:SetText(text)
-        DS.setTextColor(status,color or "textMuted")
-    end
-    local function changed() report(R.L("RAID_DIRTY"),"accent") end
+    local errorText=DS.createText(page,{x=15,y=390,w=182,h=28,style="caption",color="warning"})
+    local function clearError() errorText:SetText("") end
     DS.createText(page,{x=15,y=54,w=284,h=52,wrap=true,valign="TOP",style="caption",
         color="textSecondary",text=R.L("RAID_HELP")})
     section(page,112,"RAID_MESSAGES")
@@ -174,7 +170,7 @@ function R.buildRaidRules(page,section)
         local y=140+(i-1)*40
         DS.createText(page,{x=15,y=y,w=18,h=30,style="caption",color="accent",text=tostring(i)})
         local field=DS.createInput(page,{x=33,y=y,w=266,h=30,maxLetters=R.chatLimit,
-            placeholder=R.L(i==1 and "RAID_EXAMPLE" or "RAID_OPTIONAL"),onChange=changed})
+            placeholder=R.L(i==1 and "RAID_EXAMPLE" or "RAID_OPTIONAL"),onChange=clearError})
         field.edit:SetMaxBytes(R.chatBytes)
         fields[i]=field
     end
@@ -186,22 +182,21 @@ function R.buildRaidRules(page,section)
             field:SetValue(R.normalizeChatText(entry and entry.lines[i]),true)
             if field.edit.SetCursorPosition then field.edit:SetCursorPosition(0) end
         end
-        report(R.L("INTRO_CHARACTER"))
+        clearError()
     end
     local function save()
         local id=clean(UnitGUID("player"))
-        if not id then report(R.L("RAID_UNAVAILABLE"),"warning");return end
+        if not id then errorText:SetText(R.L("RAID_UNAVAILABLE"));return end
         local lines={}
         for i,field in ipairs(fields) do
             field:ClearFocus()
             lines[i]=field:GetValue()
         end
         local slots,invalid=validate(lines)
-        if not slots then report(R.L("RAID_LONG"):format(invalid),"warning");return end
+        if not slots then errorText:SetText(R.L("RAID_LONG"):format(invalid));return end
         if type(R.db.raidRules)~="table" then R.db.raidRules={} end
         R.db.raidRules[id]=next(slots) and {lines=slots} or nil
         load()
-        report(R.L("RAID_SAVED"),"successBright")
     end
     DS.createButton(page,{x=205,y=390,w=94,h=28,variant="primary",label=R.L("RAID_SAVE"),onClick=save})
     local title=DS.createText(page,{x=15,y=444,w=284,h=22,style="caption",color="accent",text=R.L("RAID_CURRENT")})
