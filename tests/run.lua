@@ -176,7 +176,12 @@ function methods:IsOwned() return false end
 function methods:SetVerticalScroll(v) self.scroll=v end
 function methods:GetVerticalScroll() return self.scroll or 0 end
 function methods:Hide() self.shown=false;if self.OnHide then self:OnHide() end end
-function methods:Show() self.shown=true;if self.OnShow then self:OnShow() end end
+function methods:Show()
+    -- Reversing an exit animation does not fire OnShow for a visible frame.
+    if self.shown then return end
+    self.shown=true
+    if self.OnShow then self:OnShow() end
+end
 function methods:SetShown(v) if v then self:Show() else self:Hide() end end
 function methods:IsShown() return self.shown end
 function CreateFrame(kind,name,parent)
@@ -388,7 +393,7 @@ local function checkUpdateNotice(notice,addon)
 end
 local events=frames[#frames]
 local function fire(...) events:OnEvent(...) end
--- SoaringUI menus register their own listeners only while open.
+-- Dispatch outside clicks through the same listener as the game.
 local function mouseDown()
     for _,frame in ipairs(frames) do
         if frame.events and frame.events.GLOBAL_MOUSE_DOWN then
@@ -775,6 +780,12 @@ assert(R.db.delay==30)
 local function findWidget(match)
     for _,widget in ipairs(frames) do if match(widget) then return widget end end
     error("expected widget missing")
+end
+local function panelEscape(top)
+    local escape=findWidget(function(w) return w.name=="RallyCallPanelEscape" end)
+    assert(escape:IsShown() and R.overlayStack:Top()==top)
+    escape:Hide()
+    assert(escape:IsShown() and R.panel:IsShown(),"Escape reached the panel under an overlay")
 end
 local entry=findWidget(function(w) return w.name=="RallyCallLauncher" end)
 entry:OnMouseDown()
@@ -1887,13 +1898,13 @@ do
     rightClick()
     animate(.25)
     assert(popup:IsShown() and popup.point[4]>=6 and -popup.point[5]>=6)
-    popup:OnKeyDown("ESCAPE")
+    panelEscape(popup)
     animate(.05)
     assert(not popup:IsOpen() and popup:GetAlpha()>0 and popup:GetAlpha()<1)
     rightClick()
     animate(.25)
     assert(popup:IsOpen() and popup:GetAlpha()==1 and confirm.mouseEnabled)
-    popup:OnKeyDown("ESCAPE")
+    panelEscape(popup)
     animate(.2)
     assert(not popup:IsShown())
     R.db.blockedLeaders["测试 名单"]=true
@@ -1940,9 +1951,18 @@ do
         assert(modal:IsOpen() and shade:GetAlpha()==partial and not modal.blocker:IsShown())
         animate(.2)
         assert(shade:GetAlpha()==1 and dialog.point[5]==0 and not shade.OnUpdate)
+        -- Foreign focus protects both layers. Focus in this dialog is released first.
+        local focus=UIParent
+        function GetCurrentKeyBoardFocus() return focus end
+        panelEscape(shade)
+        assert(modal:IsOpen())
+        focus=search
+        function search:ClearFocus() focus=nil end
+        panelEscape(shade)
+        assert(not focus and modal:IsOpen())
+        search.ClearFocus,GetCurrentKeyBoardFocus=nil,nil
         for _,dismiss in ipairs({
-            function() shade:OnKeyDown("ESCAPE") end,
-            function() findWidget(function(w) return w.name=="RallyCallPanelEscape" end):Hide() end,
+            function() panelEscape(shade) end,
             function() search:OnEscapePressed() end,
             function() shade:OnMouseDown() end,
             function() mouseDown() end,
@@ -1967,7 +1987,7 @@ do
     assert(not modal:IsOpen())
     footer:OnClick()
     assert(modal:IsOpen() and not modal.shade.OnKeyDown)
-    search:OnEscapePressed()
+    panelEscape(modal.shade)
     assert(not modal:IsOpen())
     InCombatLockdown=oldCombat
     footer:OnClick()
@@ -2037,7 +2057,7 @@ do
     bulk.undo:OnClick()
     assert(not next(R.db.blockedLeaders) and hasText("暂无屏蔽的队长"))
     assert(footer.countLabel.text=="(0)" and modal.emptyState:IsShown())
-    modal.shade:OnKeyDown("ESCAPE")
+    panelEscape(modal.shade)
     assert(not modal:IsOpen())
     footer:OnClick()
     modal.shade:OnMouseDown()
@@ -2964,9 +2984,12 @@ do
         assert(R.introduction()=="已编辑" and not dialog.parent:IsShown())
         button("编辑介绍"):OnClick()
         animate(.2)
-        findWidget(function(w) return w.name=="RallyCallPanelEscape" end):Hide()
+        panelEscape(dialog.parent)
+        animate(.04)
+        panelEscape(dialog.parent)
         animate(.2)
-        assert(not dialog.parent:IsShown() and drawer:IsShown() and R.panel:IsShown())
+        assert(not dialog.parent:IsShown() and drawer:IsShown() and R.overlayStack:Top()==drawer)
+        print("PASS nested editor, repeated Escape and return to settings")
     end
     assert(loadfile("tests/raid_rules.lua"))(R,frames,fire,advance,button,gear,animate,mouseDown)
     button("界面外观"):OnClick()
@@ -3021,6 +3044,11 @@ do
         animate(.2)
         local notice=assert(R.updateNotice)
         assert(notice:IsShown() and notice:GetFrameLevel()>drawer:GetFrameLevel())
+        panelEscape(notice)
+        animate(.2)
+        assert(not notice:IsShown() and R.overlayStack:Top()==drawer)
+        replay:OnClick()
+        animate(.2)
         local dialog,view,header=checkUpdateNotice(notice)
         header:OnDragStart()
         local initialHeight=dialog.h
@@ -3312,7 +3340,22 @@ do
     assert(druid.point[2]==215 and druid.point[3]==-108 and druid.h==32)
     pick:OnClick()
     animate(.3)
-    assert(grid:IsOpen() and pick._open and grid.propagate)
+    assert(grid:IsOpen() and pick._open and not grid.OnKeyDown)
+    -- Both menus can be visible mid-fade. The reopened one must regain Escape.
+    R.menu()
+    animate(.04)
+    local activity=R.overlayStack:Top()
+    assert(activity~=grid and activity:IsOpen())
+    pick:OnClick()
+    animate(.04)
+    assert(grid:IsOpen() and not activity:IsOpen() and activity:IsShown())
+    R.menu()
+    assert(R.overlayStack:Top()==activity)
+    panelEscape(activity)
+    animate(.2)
+    pick:OnClick()
+    animate(.2)
+    assert(R.overlayStack:Top()==grid)
     for _,choice in ipairs({tank,dps,mage,druid}) do
         local icon=texture(choice)
         assert(choice.caption.align=="LEFT" and choice.caption.point[2]==icon.point[2]+icon.w+6)
@@ -3353,8 +3396,8 @@ do
         mage:OnClick()
         assert(pick.caption.text=="|cffff7d0a德鲁伊|r" and not mage._enabled)
     end
-    grid:OnKeyDown("ESCAPE")
-    assert(not grid:IsOpen() and not grid.propagate and R.panel:IsShown())
+    panelEscape(grid)
+    assert(not grid:IsOpen() and R.panel:IsShown())
     tank:OnClick()
     pick:OnClick()
     button("清空职业"):OnClick()
@@ -3640,7 +3683,9 @@ do
     assert(shade:IsShown() and shade:GetAlpha()==1)
     do
         local escape=findWidget(function(w) return w.name=="RallyCallPanelEscape" end)
-        escape:Hide()
+        panelEscape(shade)
+        animate(.04)
+        panelEscape(shade)
         animate(.2)
         assert(escape:IsShown() and R.panel:IsShown() and R.panel:GetAlpha()==1)
     end
@@ -3860,6 +3905,15 @@ do
         R.selected=R.activity(838,"Raid 838",114)
         R.openRecruit()
         assert(pick:IsShown() and pick.caption.text=="不发送")
+        pick:OnClick()
+        animate(.2)
+        local pickerMenu=control("4  B").parent
+        panelEscape(pickerMenu)
+        animate(.04)
+        panelEscape(pickerMenu)
+        animate(.2)
+        assert(R.overlayStack:Top()==shade and shade:IsOpen() and comment.parent~=native)
+        assert(pick.caption.text=="不发送" and not R.raidReminder())
         pick:OnClick()
         click("4  B")
         assert(pick.caption.text=="B" and not R.raidReminder())
@@ -4324,9 +4378,16 @@ do
     -- Esc cancels draft without closing panel
     selector:OnClick(); animate(.2)
     findMenuRow("黑石塔上层"):OnClick()
-    menu:OnKeyDown("ESCAPE")
+    menu.details:Show()
+    menu.details.over=true
+    mouseDown()
+    assert(menu:IsOpen(), "clicking the attached details must keep the draft open")
+    menu.details.over=false
+    panelEscape(menu)
+    animate(.04)
+    panelEscape(menu)
     animate(.2)
-    assert(not menu:IsOpen() and not menu.propagate and R.panel:IsShown() and not R.selected and #searches == beforeSearches)
+    assert(not menu:IsOpen() and not menu.details:IsShown() and not R.selected and #searches == beforeSearches)
 
     -- Outside click cancels draft
     selector:OnClick(); animate(.2)

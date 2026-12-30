@@ -708,7 +708,6 @@ local function createNoticeShell(parent, overlay, w)
     local shade
     if overlay then
         shade = DS.createSurface(parent,{x=0,y=0,w=BODY_W,h=BODY_H,bg="bgShadow"})
-        shade:SetFrameLevel(overlay:GetFrameLevel()+20)
         shade:EnableMouse(true)
         shade:EnableMouseWheel(true)
     else
@@ -724,9 +723,8 @@ local function createNoticeShell(parent, overlay, w)
     return shade,dialog,dialogHeader(dialog)
 end
 
-local function createIntroEditor(parent, overlay, onSaved)
-    local shade=DS.createDialog(parent,{w=420,h=296,padding=0,border="borderFrame",closeOnEscape=false})
-    shade:SetFrameLevel(overlay:GetFrameLevel()+20)
+local function createIntroEditor(parent, onSaved)
+    local shade=DS.createDialog(parent,{w=420,h=296,padding=0,border="borderFrame",stack=R.overlayStack})
     local dialog=shade.face
     local header=dialogHeader(dialog)
     local title = DS.createText(header,{x=14,y=0,w=214,h=DS.layout.header,style="body",color="accentBright"})
@@ -1076,8 +1074,11 @@ local function createUpdateNotice(parent, overlay, onDismiss)
         dialog:SetHeight(footerTop + footerH + 1)
     end
 
-    if overlay then shade:SetScript("OnMouseDown", close) end
     shade.Close = close
+    if overlay then
+        shade:SetScript("OnMouseDown", close)
+        R.overlayStack:Attach(shade)
+    end
     function shade:Open()
         closing = false
         -- Only fade opacity. Reanchoring during the fade would undo a drag.
@@ -1175,6 +1176,8 @@ end
 
 function R.buildPanel()
 R.buildPanel=nil
+-- RallyCallPanelEscape owns the native UISpecialFrames entry.
+R.overlayStack=DS.createOverlayStack(frame,{keyboard=false})
 english = R.locale ~= "zhCN"
 whisperW = english and 64 or 58
 if english then
@@ -1544,6 +1547,7 @@ local function buildPlayerFilters()
         portraits[i]=icon
     end
     classMenu=DS.createPopover(body,{
+        stack=R.overlayStack,
         trigger=classTrigger,x=selectX+selectW+classX+170-324,y=TITLE_H+QUERY_H-2,w=324,h=150,
     })
     DS.createText(classMenu,{x=11,y=5,w=120,h=24,style="caption",text=R.L("SELECT_CLASSES"),color="accentBright"})
@@ -2196,6 +2200,7 @@ function R.confirmBlock(widget)
     R.dismiss()
     if not blockMenu then
         blockMenu = DS.createContextMenu(body, {
+            stack = R.overlayStack,
             minW = english and 204 or 176,
             maxW = 276,
             rowH = 28,
@@ -2463,7 +2468,7 @@ menuFooter.summary = DS.createText(menuFooter, {
     x = 12, y = 0, w = 220, h = MENU_FOOTER_H,
     style = "caption", color = "textSecondary",
 })
-local closeMenu, commitDraft
+local commitDraft
 menuFooter.clearBtn = DS.createButton(menuFooter, {
     x = 120, y = (MENU_FOOTER_H - 22) / 2, w = english and 46 or 40, h = 22,
     variant = "ghost", textStyle = "caption", label = R.L("CLEAR"),
@@ -2482,7 +2487,7 @@ menuFooter.applyBtn:SetPoint("RIGHT", menuFooter, "RIGHT", -10, 0)
 menuFooter.cancelBtn = DS.createButton(menuFooter, {
     w = english and 58 or 50, h = 24,
     variant = "ghost", textStyle = "caption", label = R.L("CANCEL"),
-    onClick = function() closeMenu(true) end,
+    onClick = function() menu:Close() end,
 })
 menuFooter.cancelBtn:ClearAllPoints()
 menuFooter.cancelBtn:SetPoint("RIGHT", menuFooter.applyBtn, "LEFT", -6, 0)
@@ -3333,12 +3338,18 @@ showCategory = function(category, keepScroll)
     if category == 114 and y > 0 and RequestRaidInfo then pcall(RequestRaidInfo) end
 end
 
-closeMenu = function(revert, instant)
-    if revert then
-        syncDraftFromCommitted()
-    end
-    menu:SetOpen(false, instant)
+-- The detail card extends beyond the popover. Treat both it and the trigger
+-- as part of the same hit area without changing the popover's positioning.
+function menu:Close(instant)
+    syncDraftFromCommitted()
+    self:SetOpen(false, instant)
 end
+R.overlayStack:Attach(menu, {
+    closeOnOutside=true,
+    anchor={IsMouseOver=function()
+        return selector:IsMouseOver() or (details:IsShown() and details:IsMouseOver())
+    end},
+})
 
 commitDraft = function()
     if #draftIds == 0 then return end
@@ -3352,16 +3363,13 @@ commitDraft = function()
         end
     end
     if #list == 0 then return end
-    closeMenu(false)
+    menu:SetOpen(false)
     R.selectActivities(list, { force = true })
 end
 
 local function onMenuKey(self, key)
     if InCombatLockdown() then return end
-    if key == "ESCAPE" then
-        self:SetPropagateKeyboardInput(false)
-        closeMenu(true)
-    elseif (key == "ENTER" or key == "NUMPADENTER") and #draftIds > 0 then
+    if (key == "ENTER" or key == "NUMPADENTER") and #draftIds > 0 and R.overlayStack:Top()==self then
         self:SetPropagateKeyboardInput(false)
         commitDraft()
     else
@@ -3370,7 +3378,10 @@ local function onMenuKey(self, key)
 end
 
 function menu:SetItemsEnabled(enabled)
-    if not enabled then
+    if enabled then
+        -- Reversing a fade can reopen the menu without another OnShow.
+        R.overlayStack:Raise(self)
+    else
         details:Clear()
         tip:Hide()
         Reals.refreshAt, Reals.retryAt, Reals.resetAt = nil, nil, nil
@@ -3407,7 +3418,7 @@ function R.releaseList()
 end
 
 function R.menu()
-    if menu:IsOpen() then closeMenu(true); return end
+    if menu:IsOpen() then menu:Close(); return end
     R.dismiss()
     local items = loadCatalog()
     if not items then
@@ -3516,7 +3527,8 @@ local MODAL = {
 }
 
 local function buildBlockedModal()
-    local shade=DS.createDialog(body,{w=MODAL.w,h=232,padding=0})
+    local shade=DS.createDialog(body,{w=MODAL.w,h=232,padding=0,
+        stack=R.overlayStack,closeOnOutside=true,anchor=blockedEntry})
     shade:ClearAllPoints()
     shade:SetPoint("TOPLEFT",0,-TITLE_H)
     shade:SetSize(BODY_W,FOOTER_Y-TITLE_H)
@@ -4025,7 +4037,7 @@ function R.editIntroduction()
     if not settingsOpen then R.dismiss() end
     tip:Hide()
     if not introEditor then
-        introEditor = createIntroEditor(body,settingsShade,function()
+        introEditor = createIntroEditor(body,function()
             if refreshIntroCard then refreshIntroCard() end
             if not settingsOpen and (not R.message or R.message=="") then
                 statusBadge:SetStatus(R.L("INTRO_SAVED"),"info")
@@ -4041,7 +4053,7 @@ end
 function R.showUpdateNotice()
     tip:Hide()
     if R.startupNotice then R.startupNotice:Hide() end
-    R.updateNotice = R.updateNotice or createUpdateNotice(body,settingsShade)
+    R.updateNotice = R.updateNotice or createUpdateNotice(body,true)
     R.updateNotice:Open()
 end
 
@@ -4345,41 +4357,21 @@ settingsButton = DS.createButton(bar, {
         animateSettings(true)
     end,
 })
-frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
+function drawer:IsOpen() return settingsOpen end
+function drawer:Close() animateSettings(false) end
+R.overlayStack:Attach(drawer,{closeOnOutside=true,anchor=settingsButton})
+
 frame:RegisterEvent("UI_SCALE_CHANGED")
 frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
-frame:SetScript("OnEvent", function(_,event)
-    if event=="UI_SCALE_CHANGED" or event=="DISPLAY_SIZE_CHANGED" then
-        lastPixels=nil
-        return
-    end
-    if not frame:IsShown() then return end
-    if R.updateNotice and R.updateNotice:IsShown() then return end
-    if blockedModal and blockedModal:IsOpen()
-        and not blockedModal.dialog:IsMouseOver()
-        and not blockedEntry:IsMouseOver() then
-        closeBlockedLeaders()
-    end
-    if menu:IsOpen() and not menu:IsMouseOver() and not selector:IsMouseOver()
-        and not (details:IsShown() and details:IsMouseOver()) then closeMenu(true) end
-    if introEditor and introEditor:IsShown() then return end
-    if drawer:IsShown() and not drawer:IsMouseOver() and not settingsButton:IsMouseOver()
-        and not (R.raidRulesMenuOver and R.raidRulesMenuOver()) then animateSettings(false) end
-end)
+frame:SetScript("OnEvent", function() lastPixels=nil end)
 
--- Consume Escape while an overlay is fading out, too.
 function R.dismissPanelOverlay()
-    if R.updateNotice and R.updateNotice:IsShown() then
-        R.updateNotice:Close()
-    elseif introEditor and introEditor:IsShown() then
-        introEditor:Close()
-    elseif blockedModal and blockedModal.shade:IsShown() then
-        closeBlockedLeaders()
-    elseif drawer:IsShown() then
-        animateSettings(false)
-    else
-        return R.dismissRecruit()
-    end
+    local top=R.overlayStack:Top()
+    if not top then return false end
+    -- The stack skips keyboard handling in combat. The native Escape entry
+    -- can still close our own UI without changing keyboard propagation.
+    if InCombatLockdown() then top:Close() else R.overlayStack:Dismiss() end
+    -- Foreign focus and closing animations must also protect the panel.
     return true
 end
 
@@ -4392,7 +4384,7 @@ function R.dismiss()
     if undoBlock and not frame:IsShown() then undoBlock:Hide() end
     if classMenu then classMenu:SetOpen(false, not frame:IsShown()) end
     drawer:Hide()
-    closeMenu(true, not frame:IsShown())
+    menu:Close(not frame:IsShown())
     tip:Hide()
 end
 

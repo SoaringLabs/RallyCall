@@ -123,20 +123,6 @@ function R.closeRecruit()
     release()
 end
 
-local function dismiss()
-    if not form then return end
-    form,confirm=nil,nil
-    if lease then lease.comment.EditBox:ClearFocus() end
-    ui.blocker:Show()
-    ui.shade:Close()
-end
-
-function R.dismissRecruit()
-    if not ui or not ui.shade:IsShown() then return false end
-    dismiss()
-    return true
-end
-
 local function button(parent,x,y,w,h,label,click,variant)
     return DS.createButton(parent,{x=x,y=y,w=w,h=h,label=label,onClick=click,variant=variant})
 end
@@ -145,8 +131,17 @@ local function text(parent,x,y,w,h,label,color)
 end
 local function build()
     ui={rows={},roles={},cats={}}
-    local shade=DS.createDialog(R.panel,{w=712,h=392,padding=0,border="borderFrame",closeOnEscape=false})
+    local shade=DS.createDialog(R.panel,{w=712,h=392,padding=0,border="borderFrame",stack=R.overlayStack})
     ui.shade=shade
+    local closeDialog=shade.Close
+    function shade:Close()
+        if not form then return end
+        form,confirm=nil,nil
+        if lease then lease.comment.EditBox:ClearFocus() end
+        ui.blocker:Show()
+        return closeDialog(self)
+    end
+    local function dismiss() shade:Close() end
     shade:HookScript("OnHide",release)
     local f=shade.face
     ui.blocker=R.createCloseBlocker(shade,f:GetFrameLevel()+20)
@@ -426,7 +421,7 @@ local function finish(request,ok)
         R.setRaidReminder(nil)
     end
     if not request.edit then draft=nil end
-    dismiss()
+    ui.shade:Close()
     savedMessage=nil
     if request.remove then say(R.L("LISTING_CANCELLED"));return end
     savedMessage=request.roleFailed and R.L("LISTING_SAVED_BUT_ROLES_WERE_NOT_UPDATED") or R.L("LISTING_SAVED")

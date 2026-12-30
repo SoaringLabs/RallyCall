@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "components": [
     "Button", "Checkbox", "ClassIcon", "ContextMenu", "Dialog",
-    "Icon", "Input", "Logo", "MinimapButton", "Popover", "RoleCounts",
+    "Icon", "Input", "Logo", "MinimapButton", "OverlayStack", "Popover", "RoleCounts",
     "RoleIcon", "ScrollArea", "SelectTrigger", "Slider", "SlidingSegments",
     "Surface", "Text", "TextArea", "Tooltip"
   ],

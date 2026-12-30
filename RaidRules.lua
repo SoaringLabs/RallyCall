@@ -195,7 +195,7 @@ function R.createRaidPicker(parent,x,y,w,onSelect)
         menu:Open()
     end
     trigger=DS.createSelectTrigger(parent,{x=x,y=y,w=w,h=24,placeholder=R.L("RAID_OFF"),onClick=open})
-    menu=DS.createPopover(parent,{anchor=trigger,trigger=trigger,w=400,h=40})
+    menu=DS.createPopover(parent,{stack=R.overlayStack,anchor=trigger,trigger=trigger,w=400,h=40})
     menu.hint=DS.createText(menu,{x=12,y=36,w=376,h=36,wrap=true,style="caption",
         color="textMuted",text=R.L("RAID_NO_TEMPLATES")})
     function trigger:Sync(value,visible)
@@ -249,12 +249,9 @@ function R.buildRaidRules(page,section)
     end
     DS.createButton(page,{x=205,y=390,w=94,h=28,variant="primary",label=R.L("RAID_SAVE"),onClick=save})
     local title=DS.createText(page,{x=15,y=444,w=284,h=22,style="caption",color="accent",text=R.L("RAID_CURRENT")})
-    local picker,menu=R.createRaidPicker(page,15,472,284,function(value)
+    local picker=R.createRaidPicker(page,15,472,284,function(value)
         if leading() then R.setRaidReminder(value) end
     end)
-    function R.raidRulesMenuOver()
-        return menu:IsOpen() and menu:IsMouseOver()
-    end
     refreshPicker=function()
         if not page:IsShown() or (page.IsVisible and not page:IsVisible()) then return end
         local show=leading()==true
