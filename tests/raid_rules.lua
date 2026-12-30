@@ -32,23 +32,20 @@ end
 
 local tab=button("团规")
 tab:OnClick()
-local toggle,save=button(R.L("RAID_AUTO")),button(R.L("RAID_SAVE"))
+local save=button(R.L("RAID_SAVE"))
 local page=save.parent
 local fields={}
 for _,w in ipairs(frames) do
     if w.parent==page and w.edit then fields[#fields+1]=w end
 end
-assert(page:IsShown() and #fields==5 and not toggle:GetValue())
+assert(page:IsShown() and #fields==5)
 for i,field in ipairs(fields) do
     assert(field:GetValue()=="" and field.edit.maxLetters==80 and field.edit.maxBytes==255)
     assert(field.point[2]+field.w==page.w-15 and -field.point[3]+field.h<page.h)
 end
 roster("Old","Already here")
 advance(4)
-toggle:OnClick()
 fields[2]:SetValue("  ")
-save:OnClick()
-assert(not R.db.raidRules)
 fields[1]:SetValue(string.rep("中",81))
 save:OnClick()
 assert(not R.db.raidRules)
@@ -57,7 +54,7 @@ fields[3]:SetValue("/roll\n|")
 fields[5]:SetValue("Thanks")
 save:OnClick()
 local entry=R.db.raidRules[player]
-assert(entry.enabled and not entry.lines[2] and entry.lines[3]=="／roll ｜" and entry.lines[5]=="Thanks")
+assert(not entry.lines[2] and entry.lines[3]=="／roll ｜" and entry.lines[5]=="Thanks")
 fields[3]:SetValue("draft")
 button("常用"):OnClick()
 tab:OnClick()
@@ -65,16 +62,38 @@ assert(fields[3]:GetValue()==entry.lines[3])
 player="Alt"
 button("常用"):OnClick()
 tab:OnClick()
-assert(not toggle:GetValue() and fields[1]:GetValue()=="")
+assert(fields[1]:GetValue()=="")
 player="Player-1"
 button("常用"):OnClick()
 tab:OnClick()
-assert(toggle:GetValue() and fields[1]:GetValue()=="YY 1234")
+assert(fields[1]:GetValue()=="YY 1234")
 advance(5)
 expect()
 print("PASS raid rules editor, validation, sparse lines, character scope and unsaved drafts")
 
 -- No listing, no open panel and no raid instance required.
+local picker
+for _,w in ipairs(frames) do if w.parent==page and w.Sync then picker=w end end
+local function pick(value)
+    picker:OnClick()
+    for _,w in ipairs(frames) do
+        if w.parent and w.parent.IsOpen and w.parent:IsOpen() and w.caption and w.caption.text==value then
+            w:OnClick()
+            return
+        end
+    end
+    error("Missing reminder "..value)
+end
+assert(not R.raidReminder())
+fields[4]:SetValue(string.rep("团",80))
+save:OnClick()
+pick("4  "..string.rep("团",80))
+assert(R.raidReminder()==string.rep("团",80))
+pick("1  YY 1234")
+assert(R.raidReminder()=="YY 1234")
+fields[1]:SetValue("Edited")
+save:OnClick()
+assert(R.raidReminder()=="YY 1234")
 R.panel:Hide()
 roster("Already here","Old")
 advance(4)
@@ -88,11 +107,11 @@ advance(.9)
 expect()
 advance(.1)
 expect("YY 1234")
-roster("C","A","B","Old")
-advance(1.5)
-advance(1.5)
 advance(10)
-expect("／roll ｜","Thanks")
+expect()
+roster("C","A","B","Old")
+advance(3)
+expect("YY 1234")
 roster("A","C","Old")
 roster("A","C","Old","B")
 advance(5)
@@ -115,10 +134,14 @@ leader=true
 fire("PARTY_LEADER_CHANGED")
 advance(4)
 expect()
+assert(not R.raidReminder())
+R.setRaidReminder("YY 1234")
 roster("Old","Reload")
 fire("PLAYER_ENTERING_WORLD",false,true)
 advance(4)
 expect()
+assert(not R.raidReminder())
+R.setRaidReminder("YY 1234")
 roster("Old","First")
 advance(3)
 leader=false
@@ -138,6 +161,7 @@ advance(4)
 expect()
 print("PASS no stale sends after departure, loss of leadership, reload or party conversion")
 
+R.setRaidReminder("YY 1234")
 roster("Converted","Late")
 combat=true
 advance(3)
@@ -149,6 +173,8 @@ fire("GROUP_LEFT")
 roster("New raid")
 advance(4)
 expect()
+assert(not R.raidReminder())
+R.setRaidReminder("YY 1234")
 local attempts=0
 C_ChatInfo.SendChatMessage=function() attempts=attempts+1; return false end
 roster("New raid","Failure")
@@ -167,14 +193,13 @@ R.panel:Show()
 gear:OnClick()
 animate(.2)
 tab:OnClick()
-assert(page.parent:IsShown() and toggle:GetValue())
-toggle:OnClick()
-save:OnClick()
+assert(page.parent:IsShown())
+pick(R.L("RAID_OFF"))
 advance(5)
 roster("New raid","Disabled")
 advance(5)
 expect()
-assert(not R.db.raidRules[player].enabled)
+assert(not R.raidReminder())
 for _,f in ipairs(fields) do f:SetValue("") end
 save:OnClick()
 assert(not R.db.raidRules[player])

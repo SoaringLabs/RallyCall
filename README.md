@@ -46,7 +46,7 @@ Close the built-in Group Finder and click **Create Group**. Pick up to 16 activi
 
 If you close the window before posting, RallyCall temporarily saves your activities and roles. You’ll need to retype the note.
 
-If you lead a raid, open **Settings → Raid Rules**, enter up to five messages, enable automatic posting, and save. RallyCall waits three seconds after the first new member joins, then posts one set of rules in raid chat. No listing is needed. This is off by default and saved per character.
+Save up to five templates per character in **Settings → Raid Rules**. When creating or editing a raid listing, choose one **Join message** or leave it set to **None**. Raid leaders can also pick a message in settings without a listing. RallyCall waits three seconds after the first arrival and posts the selected message once in raid chat for everyone who joined together.
 
 <details>
 <summary>Weekly quests, raid progress, and shortcuts</summary>

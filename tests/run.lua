@@ -664,7 +664,7 @@ if arg[2]=="preview" then
         local owner=button("Whisper").parent
         assert(owner.intro.caption.text=="Intro" and hasText("General") and hasText("Interface"))
         button("Raid Rules"):OnClick()
-        assert(hasText("Raid Rules") and hasText("Post in raid chat when players join") and hasText("Save rules"))
+        assert(hasText("Raid Rules") and hasText("Message templates") and hasText("Pick one template"))
         assert(hasText("Show Intro in the group list") and hasText("Press Enter") and hasText("Send directly"))
         assert(owner.action.w==64 and owner.intro.w==52 and owner.note.w==329)
         assert(owner.intro.point[2]+owner.intro.w==owner.w-R.DS.space.lg)
@@ -3846,6 +3846,55 @@ do
     assert(R.message=="招募已过期，请重新发布")
     fire("LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS")
     assert(R.message=="队伍人数超出上限，招募已失效")
+    do
+        local available,info,create=api.GetAvailableActivities,api.GetActivityInfoTable,api.CreateListing
+        api.GetAvailableActivities=function(cat) return cat==114 and {838} or available(cat) end
+        api.GetActivityInfoTable=function(id)
+            if id==838 then return {categoryID=114,fullName="Raid 838",maxNumPlayers=40} end
+            return info(id)
+        end
+        local pick
+        for _,w in ipairs(frames) do if w.Sync and w.parent.parent==dialog then pick=w end end
+        R.db.raidRules[UnitGUID("player")]={lines={[1]="A",[4]="B"}}
+        R.selected=R.activity(838,"Raid 838",114)
+        R.openRecruit()
+        assert(pick:IsShown() and pick.caption.text=="不发送")
+        pick:OnClick()
+        click("4  B")
+        assert(pick.caption.text=="B" and not R.raidReminder())
+        api.CreateListing=function() return false end
+        click("发布招募")
+        assert(not R.raidReminder())
+        api.CreateListing=function(data) posted=data;return true end
+        click("发布招募")
+        assert(not R.raidReminder() and not posted.reminder)
+        active={activityIDs={838},comment=""}
+        fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+        animate(.2)
+        assert(R.raidReminder()=="B")
+        R.openRecruit()
+        assert(pick.caption.text=="B")
+        pick:OnClick()
+        click("1  A")
+        click("关闭")
+        animate(.2)
+        assert(R.raidReminder()=="B")
+        active=nil
+        fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+        fire("GROUP_LEFT")
+        R.openRecruit()
+        assert(pick.caption.text=="不发送" and not R.raidReminder())
+        R.db.raidRules[UnitGUID("player")]=nil
+        pick:OnClick()
+        assert(showsLabel(dialog,R.L("RAID_NO_TEMPLATES")))
+        click("地下城")
+        assert(not pick:IsShown())
+        R.closeRecruit()
+        api.GetAvailableActivities,api.GetActivityInfoTable,api.CreateListing=available,info,create
+        R.db.raidRules[UnitGUID("player")]=nil
+        R.selected=selected
+        print("PASS raid template selection, failure, confirmation, cancellation and new group isolation")
+    end
     print("PASS recruitment draft, creation, role APIs, update confirmation, member view, removal and native ownership")
 end
 
