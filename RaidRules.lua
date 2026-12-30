@@ -1,8 +1,8 @@
 local _,R=...
 local DS,clean=R.DS,R.clean
-local LIMIT,JOIN_DELAY=5,3
+local LIMIT,JOIN_DELAY,LEADER_GRACE=5,3,1
 local reminder,seen,batch,refreshPicker
-local formingRaid=false
+local formingRaid,firstJoin
 local HOME=LE_PARTY_CATEGORY_HOME
 
 local function saved()
@@ -44,7 +44,7 @@ end
 -- Capture before submitting, but activate only after the listing is confirmed.
 -- A solo leader has zero peers, even if someone joins before confirmation.
 function R.raidListingSnapshot()
-    if not IsInGroup(HOME) then return {members={}} end
+    if not IsInGroup(HOME) then return {members={},solo=true} end
     return {members=roster(IsInRaid(HOME))}
 end
 
@@ -54,8 +54,18 @@ end
 
 local function channel()
     if not clean(UnitIsGroupLeader("player",HOME)) then return end
-    if clean(IsInRaid(HOME)) then return "RAID" end
+    if clean(IsInRaid(HOME)) then
+        -- The send timer may see the promotion before the roster event.
+        formingRaid=false
+        return "RAID"
+    end
     if formingRaid and IsInGroup(HOME) then return "PARTY" end
+end
+
+local function checkListing()
+    local allowed=R.raidReminderAllowed()
+    if allowed==false then R.setRaidReminder(nil) end
+    return allowed
 end
 
 local function announce(round)
@@ -69,21 +79,33 @@ local function announce(round)
         if members and members[id] then present=true; break end
     end
     batch=nil
-    if not present then return end
+    if not present or not checkListing() then return end
+    -- Anyone already in the roster receives this broadcast; record them so a
+    -- delayed GROUP_ROSTER_UPDATE does not schedule a duplicate round.
+    for id in pairs(members) do seen[id]=true end
     local send=C_ChatInfo and C_ChatInfo.SendChatMessage
     local ok,result=pcall(send,reminder,target)
     if not ok or result==false then print(R.L("RALLYCALL").."  "..R.L("RAID_FAILED")) end
 end
 
-local function updateRoster()
+local function updateRoster(recheck)
     local target=channel()
     if not target then
-        -- Keep a confirmed solo listing armed while waiting for the first join.
-        if not formingRaid or IsInGroup(HOME) then R.setRaidReminder(nil) end
+        if formingRaid and not recheck and not IsInGroup(HOME) then return end
+        -- Only the initial solo -> group transition may precede the leader flag.
+        -- Never restart the grace period or let an old callback affect a new group.
+        if not firstJoin or recheck then R.setRaidReminder(nil);return end
+        if not firstJoin.at then
+            local wait=firstJoin
+            wait.at=GetTime()
+            C_Timer.After(LEADER_GRACE,function()
+                if firstJoin==wait then updateRoster(true) end
+            end)
+        end
         return
     end
-    -- Promotion changes the channel, not the membership history or timer.
-    if target=="RAID" then formingRaid=false end
+    local joinedAt=firstJoin and firstJoin.at
+    firstJoin=nil
     local members=roster(target=="RAID")
     if not members then return end
     -- Do not announce to players already present when a reminder is selected.
@@ -94,7 +116,8 @@ local function updateRoster()
             if not batch then
                 local round={joined={}}
                 batch=round
-                C_Timer.After(JOIN_DELAY,function() announce(round) end)
+                local delay=joinedAt and math.max(0,JOIN_DELAY-(GetTime()-joinedAt)) or JOIN_DELAY
+                C_Timer.After(delay,function() announce(round) end)
             end
             batch.joined[id]=true
         end
@@ -106,6 +129,7 @@ function R.raidReminder() return reminder end
 
 function R.setRaidReminder(value,listing)
     formingRaid=value~=nil and listing~=nil
+    firstJoin=formingRaid and listing.solo and {} or nil
     reminder,seen,batch=value,listing and listing.members,nil
     if reminder then updateRoster() end
     if refreshPicker then refreshPicker() end
@@ -114,9 +138,10 @@ end
 function R.raidRulesEvent(event,login,reload)
     if event=="GROUP_LEFT" or (event=="PLAYER_ENTERING_WORLD" and (login or reload)) then
         R.setRaidReminder(nil)
-    elseif event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" and formingRaid and not IsInGroup(HOME)
-        and clean(C_LFGList.HasActiveEntryInfo())==false then
-        R.setRaidReminder(nil)
+    elseif event=="LFG_LIST_ACTIVE_ENTRY_UPDATE"
+        or event=="LFG_LIST_ENTRY_EXPIRED_TIMEOUT"
+        or event=="LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS" then
+        if reminder then checkListing() end
     elseif event=="GROUP_ROSTER_UPDATE" or event=="PARTY_LEADER_CHANGED" or event=="PLAYER_ENTERING_WORLD" then
         if reminder then updateRoster() end
         if refreshPicker then refreshPicker() end
@@ -180,7 +205,7 @@ function R.createRaidPicker(parent,x,y,w,onSelect)
         if not visible then menu:SetOpen(false,true) end
     end
     trigger:HookScript("OnHide",function() menu:SetOpen(false,true) end)
-    return trigger
+    return trigger,menu
 end
 
 function R.buildRaidRules(page,section)
@@ -224,9 +249,12 @@ function R.buildRaidRules(page,section)
     end
     DS.createButton(page,{x=205,y=390,w=94,h=28,variant="primary",label=R.L("RAID_SAVE"),onClick=save})
     local title=DS.createText(page,{x=15,y=444,w=284,h=22,style="caption",color="accent",text=R.L("RAID_CURRENT")})
-    local picker=R.createRaidPicker(page,15,472,284,function(value)
+    local picker,menu=R.createRaidPicker(page,15,472,284,function(value)
         if leading() then R.setRaidReminder(value) end
     end)
+    function R.raidRulesMenuOver()
+        return menu:IsOpen() and menu:IsMouseOver()
+    end
     refreshPicker=function()
         if not page:IsShown() or (page.IsVisible and not page:IsVisible()) then return end
         local show=leading()==true

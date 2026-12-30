@@ -826,6 +826,8 @@ events:SetScript("OnEvent",function(self,event,first,second)
         end
         return
     end
+    -- Both the reminder and the recruitment draft belong to the home group.
+    if event=="GROUP_LEFT" and first~=nil and first~=LE_PARTY_CATEGORY_HOME then return end
     if loggedIn then
         R.raidRulesEvent(event,first,second)
         R.recruitEvent(event,first)

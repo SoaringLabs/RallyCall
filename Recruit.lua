@@ -422,7 +422,7 @@ local function finish(request,ok)
     end
     if not request.remove and (not request.edit or request.reminder~=R.raidReminder()) then
         R.setRaidReminder(request.reminder,request.reminderSnapshot)
-    elseif request.remove and not grouped() then
+    elseif request.remove and not clean(IsInRaid(LE_PARTY_CATEGORY_HOME)) then
         R.setRaidReminder(nil)
     end
     if not request.edit then draft=nil end
@@ -493,8 +493,8 @@ end
 
 function R.recruitEvent(event,arg1)
     if event=="GROUP_LEFT" then
-        if pending then pending.reminder=nil end
-        if form then form.reminder=nil;ui.reminder:SetValue(nil) end
+        if pending then pending.reminder,pending.reminderSnapshot=nil,nil end
+        if form then form.reminder=nil;ui.reminder:Sync(nil,ui.reminder:IsShown()) end
     end
     if not R.panel:IsShown() and not pending and not savedMessage and not form then return end
     if event=="PLAYER_REGEN_DISABLED" then R.closeRecruit();return end

@@ -1,5 +1,5 @@
 -- Exercise the real settings callbacks and game event handler with a synthetic raid.
-local R,frames,fire,advance,button,gear,animate=...
+local R,frames,fire,advance,button,gear,animate,mouseDown=...
 local oldRaid,oldLeader,oldCount,oldGUID=IsInRaid,UnitIsGroupLeader,GetNumGroupMembers,UnitGUID
 local oldChat,oldCombat=C_ChatInfo,InCombatLockdown
 local raid,leader,combat=true,true,false
@@ -77,10 +77,19 @@ print("PASS raid rules editor, validation, sparse lines, character scope and uns
 -- No listing, no open panel and no raid instance required.
 local picker
 for _,w in ipairs(frames) do if w.parent==page and w.Sync then picker=w end end
-local function pick(value)
+local function pick(value,outsideDrawer)
     picker:OnClick()
     for _,w in ipairs(frames) do
         if w.parent and w.parent.IsOpen and w.parent:IsOpen() and w.caption and w.caption.text==value then
+            if outsideDrawer then
+                -- A long press below the drawer must not dismiss it before mouse-up.
+                animate(.2)
+                page.parent.over,w.parent.over=false,true
+                mouseDown()
+                animate(.25)
+                assert(page.parent:IsShown() and w.parent:IsOpen(),"menu click dismissed raid settings")
+                w.parent.over=false
+            end
             w:OnClick()
             return
         end
@@ -90,8 +99,15 @@ end
 assert(not R.raidReminder())
 fields[4]:SetValue(string.rep("团",80))
 save:OnClick()
-pick("4  "..string.rep("团",80))
+pick("4  "..string.rep("团",80),true)
 assert(R.raidReminder()==string.rep("团",80))
+picker:OnClick()
+mouseDown()
+animate(.25)
+assert(not page.parent:IsShown(),"click outside the menu and drawer should close settings")
+gear:OnClick()
+animate(.2)
+tab:OnClick()
 pick("1  YY 1234")
 assert(R.raidReminder()=="YY 1234")
 fields[1]:SetValue("Edited")

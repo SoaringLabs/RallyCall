@@ -587,6 +587,26 @@ function R.results(selected,previousByID,changed)
     return rows,missing,unreadable
 end
 
+-- Unlisted raids can opt in directly. A party needs a confirmed raid listing.
+-- nil means the client cannot verify the listing yet, so skip this broadcast
+-- without dropping the leader's choice for future joins.
+function R.raidReminderAllowed()
+    local listed=read(api.HasActiveEntryInfo)
+    if listed==false then return clean(IsInRaid(LE_PARTY_CATEGORY_HOME)) end
+    if not listed then return nil end
+    local entry=read(api.GetActiveEntryInfo)
+    local ids=entry and clean(entry.activityIDs)
+    if type(ids)~="table" or not clean(ids[1]) then return nil end
+    for _,id in ipairs(ids) do
+        local key=clean(id)
+        local info=key and read(api.GetActivityInfoTable,key)
+        local category=info and number(info.categoryID)
+        if not category then return nil end
+        if category~=114 then return false end
+    end
+    return true
+end
+
 function R.pin(selected,rows)
     local byId = selectionMap(selected)
     local active=read(api.GetActiveEntryInfo)

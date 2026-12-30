@@ -4363,7 +4363,8 @@ frame:SetScript("OnEvent", function(_,event)
     if menu:IsOpen() and not menu:IsMouseOver() and not selector:IsMouseOver()
         and not (details:IsShown() and details:IsMouseOver()) then closeMenu(true) end
     if introEditor and introEditor:IsShown() then return end
-    if drawer:IsShown() and not drawer:IsMouseOver() and not settingsButton:IsMouseOver() then animateSettings(false) end
+    if drawer:IsShown() and not drawer:IsMouseOver() and not settingsButton:IsMouseOver()
+        and not (R.raidRulesMenuOver and R.raidRulesMenuOver()) then animateSettings(false) end
 end)
 
 -- Consume Escape while an overlay is fading out, too.
