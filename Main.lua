@@ -520,6 +520,7 @@ local function snapshot(completed, requireMatch, changes)
                     rows[#rows+1]=retain(prev,prev.latest)
                 else
                     -- A temporarily unreadable listing keeps its row, but its location is unknown.
+                    if prev.latest and prev.latest.n==1 then prev.latest,prev.recheck=nil,nil end
                     if prev.areaName then
                         prev.areaName=nil
                         redrawPending=true
@@ -809,7 +810,7 @@ local function addonLoaded(events)
 end
 
 local events=CreateFrame("Frame")
-for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","GROUP_LEFT",
+for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","GROUP_LEFT",
     "PLAYER_REGEN_ENABLED","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
     "LFG_LIST_ENTRY_EXPIRED_TIMEOUT","LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS",
     "LFG_LIST_ENTRY_CREATION_FAILED","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED",
@@ -882,6 +883,10 @@ events:SetScript("OnEvent",function(self,event,first,second)
         end
     elseif event=="LFG_LIST_ROLE_UPDATE" then
         if frame:IsShown() and not paused() then R.draw() end
+    elseif event=="ZONE_CHANGED_NEW_AREA" or event=="ZONE_CHANGED" or event=="PLAYER_ENTERING_WORLD" then
+        if frame:IsShown() and not R.manualLoading and R.needsZoneRedraw() then
+            redrawPending=true
+        end
     elseif event=="GROUP_ROSTER_UPDATE" or event=="LFG_LIST_ACTIVE_ENTRY_UPDATE" then
         if R.invalidateCatalog then R.invalidateCatalog() end
         recentCache=nil

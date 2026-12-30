@@ -40,7 +40,7 @@ Right-click a group and choose **Block leader** to hide groups led by that exact
 
 ### Need one more?
 
-The **Zone** column shows the last area the game reported for each player. A dash (`—`) means the area is unavailable or the listing has been removed. Hover over a row to read a truncated zone name.
+The **Zone** column shows the last area the game reported for each player, or your current zone for your own active solo listing when the search result omits it. A dash (`—`) means the area is unavailable or the listing has been removed. Hover over a row to read a truncated zone name.
 
 In **Find Players**, select **Priest** and **Druid**, then **Healer** to see solo players from either class who’ve offered to heal. Click **Invite** if you can invite directly, or **Suggest** to ask your leader. A check mark means you’ve tried to invite them. Watch chat for the result.
 

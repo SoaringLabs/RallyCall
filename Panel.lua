@@ -2139,7 +2139,7 @@ local function draw(reset)
     local y = reset and 0 or listScroll:GetScroll()
     local anchor = display[math.floor(y / ROW_H) + 1]
     local selection = R.activeSelection()
-    local ok, pinned = pcall(R.pin, selection, R.rows)
+    local ok, pinned = pcall(R.pin, selection, R.rows, players and not R.manualLoading)
     -- The selected activity controls the entire table, including pinned rows.
     for _,b in ipairs(players and groupWidgets or playerWidgets) do
         if b.row then paint(b,nil) end
