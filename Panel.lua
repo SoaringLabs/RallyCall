@@ -289,7 +289,7 @@ local function paintPlayer(b,row)
     if not muted and not row.pinned then paintInvite(b,row) end
 end
 
-local function rowWidget(parent,solo)
+local function rowWidget(parent,solo,activityFilter)
     local cols=solo and PLAYER or COLS
     local b = DS.createSurface(parent, {
         kind = "Button",
@@ -360,13 +360,24 @@ local function rowWidget(parent,solo)
         color = "textPrimary",
     })
 
-    local function syncVisual()
+    local function syncVisual(refreshActivity)
         local menuTarget = blockMenu and blockMenu:IsOpen() and blockMenu.widget == b and b.row and b.row.key == blockMenu.key
         local hovered = b._rowHover or b._btnHover or menuTarget
         local alpha = b.row and maskAlpha(b.row) or 0
         DS.fade(b.mask, alpha, DS.motion.row)
         b.dimMark:SetAccent(alpha > 0 and "accentDim" or nil)
-        if b.row and b.row.delisted then
+        local preview = not solo and activityFilter.preview and b.row and b.row.multiActivity and not b.row.pinned
+        if refreshActivity and b.row then
+            local extra = #b.row.names - 1
+            local color = preview and "accentBright" or b.row.delisted and "delistedText" or "accentDim"
+            b.activity:SetText(b.row.activity.name .. (extra > 0 and " " .. DS.colorize("+"..extra, color) or ""))
+        end
+        if preview then
+            DS.setFill(b.bg, "bgControlActive")
+            DS.setFill(b.divider, "accentBorder")
+            b.accent:SetAccent("accent")
+            DS.setTextColor(b.activity, "accentBright")
+        elseif b.row and b.row.delisted then
             DS.setFill(b.bg, "rowDelisted")
             DS.setFill(b.divider, "borderRow")
             b.accent:SetAccent(nil)
@@ -554,9 +565,6 @@ local function paint(b, row, showTeam, descriptionX)
     b._kind = current and "pinned" or (row.fresh and "fresh" or "normal")
 
     local muted = row.delisted == true
-    local extraColor = muted and "delistedText" or "accentDim"
-    local extra = #row.names > 1 and (" " .. DS.colorize("+" .. (#row.names - 1), extraColor)) or ""
-    b.activity:SetText(row.activity.name .. extra)
 
     -- Preserve intact native protected comment tokens without wrapping markup.
     if not b.invite then positionNote(b.note, descriptionX, NOTE_INSET) end
@@ -621,7 +629,7 @@ local function paint(b, row, showTeam, descriptionX)
         end
     end
     if b.invite then paintPlayer(b,row) end
-    b.syncVisual()
+    b.syncVisual(true)
     if tip:IsOwned(b) then showRowTooltip(b) end
 end
 
@@ -1182,6 +1190,74 @@ local function resultMessage(parent,o)
     return box
 end
 
+-- Keep the action next to the rows it affects. Reserve space only while it is visible.
+local function createActivityFilter(parent, scroll, widgets)
+    local height = 30
+    local bar = DS.createSurface(parent, {x=0,y=LIST_Y,w=BODY_W,h=height,bg="bgControl"})
+    local edge = DS.addAccentBar(bar, 2)
+    DS.addDivider(bar, "HORIZONTAL", {color="borderRowPinned"})
+    local label = DS.createText(bar, {x=COLS.activity.x,y=0,w=LIST_W-200,h=height,color="textPrimary"})
+    bar:Hide()
+    bar.active, bar.inset = false, 0
+
+    local function preview(enabled)
+        if bar.preview == enabled then return end
+        bar.preview = enabled
+        for _, b in ipairs(widgets) do
+            if b.row and b.row.multiActivity and not b.row.pinned then b.syncVisual(true) end
+        end
+    end
+    local function stopPreview() preview(false) end
+    local toggle = DS.createButton(bar, {
+        w=english and 134 or 94, h=22, variant="primary",
+        onEnter=function() preview(not bar.active) end, onLeave=stopPreview,
+        onClick=function()
+            stopPreview()
+            bar.active = not bar.active
+            R.draw(true)
+        end,
+    })
+    bar:HookScript("OnHide", stopPreview)
+
+    function bar:Refresh(category, stats)
+        self.emptyDetail, self.emptyAction = nil, nil
+        local n = stats and stats.multi or 0
+        local show = category and (n > 0 or self.active)
+        if show then
+            local kind = R.L(category == 2 and "MULTI_DUNGEONS" or category == 114 and "MULTI_RAIDS" or "MULTI_ACTIVITIES")
+            local suffix = n == 1 and "_ONE" or ""
+            if self.active and n > 0 and stats.matched == 0 then
+                -- The empty state owns the restore action when every eligible group is hidden.
+                self.emptyDetail = n == 1 and R.L("MULTI_ALL_ONE"):format(kind) or R.L("MULTI_ALL"):format(n, kind)
+                self.emptyAction = R.L("MULTI_SHOW"..suffix):format(n)
+                show = false
+            elseif n == 0 then
+                label:SetText(R.L("MULTI_NONE"):format(kind))
+                toggle:SetLabel(R.L("MULTI_DISABLE"))
+            else
+                local message = self.active and "MULTI_HIDDEN" or "MULTI_OFFER"
+                label:SetText(R.L(message..suffix):format(DS.colorize(n, "accentBright"), kind))
+                toggle:SetLabel(R.L(self.active and "MULTI_RESTORE" or "MULTI_HIDE"..suffix))
+            end
+        end
+        if show then
+            self:SetSurface(self.active and "accentTint" or "bgControl")
+            edge:SetAccent(self.active and "accent" or nil)
+            DS.setTextColor(label, self.active and "accentBright" or "textPrimary")
+            local slot = math.max(english and 306 or 224, math.ceil(measureWidth(label)) + DS.space.md)
+            toggle:SetPoint("TOPLEFT", COLS.activity.x + slot, -4)
+        end
+        local inset = show and height or 0
+        if self.inset == inset then return end
+        self.inset = inset
+        self:SetShown(inset > 0)
+        scroll.view:SetPoint("TOPLEFT", 0, -LIST_Y-inset)
+        scroll.track:SetPoint("TOPLEFT", LIST_W+3, -LIST_Y-inset)
+        scroll:SetViewportHeight(LIST_H-inset)
+    end
+    return bar
+end
+
 local function footerStatus(parent)
     local box=DS.createSurface(parent,{x=334,y=4,w=360,h=24})
     local dot=DS.createSurface(box,{w=5,h=5,bg="textMuted"})
@@ -1531,11 +1607,6 @@ local function addRoleGroup(x, role, label)
 end
 addRoleGroup(12, "TANK", R.L("TANK"))
 addRoleGroup(224, "HEALER", R.L("HEALER"))
-local singleW = english and 110 or 98
-local singleActivity = DS.createCheckbox(query, {
-    x=refreshX-DS.space.lg-singleW, y=TITLE_CONTROL_Y, w=singleW, h=DS.size.controlSm,
-    label=R.L("SINGLE_ACTIVITY_ONLY"), value=false, onChange=function() R.draw(true) end,
-})
 local classes,roles={},{}
 function R.resetPlayerFilters()
     for k in pairs(classes) do classes[k]=nil end
@@ -1544,9 +1615,8 @@ end
 local function clearFilters()
     if players then
         R.resetPlayerFilters()
-    else
-        if controls:IsShown() then filters = {} end
-        singleActivity:SetValue(false, true)
+    elseif controls:IsShown() then
+        filters = {}
     end
     R.draw(true)
 end
@@ -1795,6 +1865,8 @@ local listScroll = DS.createScrollArea(body, {
     onScroll = function(y) tip:Hide();bindViewport(y) end,
 })
 
+local groupWidgets,playerWidgets,display={},{},{}
+local activityFilter = createActivityFilter(body, listScroll, groupWidgets)
 local emptyState = resultMessage(body, {
     x = 0,
     y = LIST_Y,
@@ -2019,9 +2091,14 @@ local function createWelcome()
 end
 
 local clearEmpty = DS.createButton(emptyState, {
-    x=math.floor((LIST_W-134)/2), y=math.floor(LIST_H/2)+32, w=134,
-    label=R.L("CLEAR_ROLE_FILTERS"), onClick=clearFilters,
+    w=134, label=R.L("CLEAR_ROLE_FILTERS"),
+    onClick=function()
+        if not activityFilter.emptyAction then return clearFilters() end
+        activityFilter.active = false
+        R.draw(true)
+    end,
 })
+clearEmpty:SetPoint("TOP",0,-math.floor(LIST_H/2)-32)
 local filteredOut, allBlocked = false, false
 local function updateEmptyState(count)
     local loading = R.manualLoading == true
@@ -2042,10 +2119,10 @@ local function updateEmptyState(count)
     end
     if welcome then welcome:Hide() end
     clearEmpty:SetShown(filteredOut)
-    clearEmpty:SetLabel(R.L(players and "CLEAR_PLAYER_FILTERS"
-        or singleActivity:GetValue() and "CLEAR_GROUP_FILTERS" or "CLEAR_ROLE_FILTERS"))
     if filteredOut then
-        emptyState:SetMessage(R.L(players and "NO_MATCHING_PLAYERS" or "NO_MATCHING_GROUPS"))
+        clearEmpty:SetLabel(activityFilter.emptyAction or R.L(players and "CLEAR_PLAYER_FILTERS" or "CLEAR_ROLE_FILTERS"))
+        clearEmpty:SetButtonWidth(activityFilter.emptyAction and 174 or 134)
+        emptyState:SetMessage(R.L(players and "NO_MATCHING_PLAYERS" or "NO_MATCHING_GROUPS"), activityFilter.emptyDetail)
         emptyState:Show()
         return
     end
@@ -2071,7 +2148,6 @@ local function updateEmptyState(count)
     emptyState:Show()
 end
 
-local groupWidgets,playerWidgets,display={},{},{}
 function R.updateInvites(cooldown)
     if not players then return end
     for _,b in ipairs(playerWidgets) do
@@ -2090,7 +2166,7 @@ bindViewport=function(y,force)
         local slot=(i-1)%poolSize+1
         local b=widgets[slot]
         if not b then
-            b=rowWidget(listScroll.child,players)
+            b=rowWidget(listScroll.child,players,activityFilter)
             widgets[slot]=b
         end
         if b.index~=i then
@@ -2124,7 +2200,7 @@ function R.patchRows(rows,old)
         if r~=prev then
             if r.key~=prev.key or r.own or prev.own or prev.delisted
                 or R.blocked(r)~=R.blocked(prev)
-                or (not players and singleActivity:GetValue() and r.multiActivity~=prev.multiActivity)
+                or (not players and r.multiActivity~=prev.multiActivity)
                 or r.n~=prev.n or r.created~=prev.created or r.class~=prev.class
                 or r.roles.TANK~=prev.roles.TANK or r.roles.HEALER~=prev.roles.HEALER
                 or r.roles.DAMAGER~=prev.roles.DAMAGER then return false end
@@ -2166,7 +2242,6 @@ local function draw(reset)
     actionHeader:SetWidth(R.db.showIntro and actionW or whisperW)
     local showGroups = not players and R.selected ~= nil
     local showRoles = showGroups and R.selected.category == 2
-    singleActivity:SetShown(showGroups)
     controls:SetShown(showRoles)
     for role, group in pairs(roleGroups) do
         local choice = filters[role]
@@ -2178,11 +2253,12 @@ local function draw(reset)
         applied=updateChoices(counts)
     else
         local roleFilters = showRoles and next(filters) and filters or nil
-        local singleOnly = showGroups and singleActivity:GetValue()
+        local singleOnly = showGroups and activityFilter.active
         applied = singleOnly or roleFilters ~= nil
         display,stats=R.visible(R.rows,pinned,R.sortMode,roleFilters,true,singleOnly)
     end
 
+    activityFilter:Refresh(showGroups and R.updated and R.selected.category, stats)
     listScroll:SetContentHeight(#display * ROW_H)
 
     if not reset and anchor then
@@ -2310,7 +2386,7 @@ function R.confirmBlock(widget)
         titleRGB = widget.row.class and { r, g, b } or nil,
         titleColor = "accentBright",
         fallbackX = leaderX,
-        fallbackY = LIST_Y + (widget.index - 1) * ROW_H - blockMenu.scroll + math.floor(ROW_H / 2),
+        fallbackY = LIST_Y + activityFilter.inset + (widget.index - 1) * ROW_H - blockMenu.scroll + math.floor(ROW_H / 2),
     })
     if widget.syncVisual then widget.syncVisual() end
 end
@@ -3444,6 +3520,7 @@ end
 function R.releaseList()
     display,dimmed,catalog,catalogAt={},{},nil,nil
     filteredOut,allBlocked=false,false
+    activityFilter:Refresh(nil)
     mapReturn = nil
     for _,pool in ipairs({groupWidgets,playerWidgets}) do
         for _,b in ipairs(pool) do if b.row then paint(b,nil) end end

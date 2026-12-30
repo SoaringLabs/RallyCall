@@ -268,22 +268,11 @@ local function showsLabel(container, label)
     end
     return false
 end
-local function singleActivityControl(label)
-    local caption,heal,refresh
-    local hasHealer=R.L("ROLE_FILTER_HAS"):format(R.L("HEALER"))
+local function resultAction(label)
     for _,w in ipairs(frames) do
-        if w.text==label then caption=w end
-        if w.caption and w.caption.text==hasHealer then heal=w.parent end
-        if w.caption and w.caption.text==R.L("REFRESH") and w.icon and w.icon._kind=="refresh" then refresh=w end
-        if caption and heal and refresh then break end
+        if w.caption and w.caption.text==label and showsLabel(w,label) and showsLabel(R.panel,label) then return w end
     end
-    assert(caption and heal and refresh, "expected a single-activity checkbox in the group toolbar")
-    local box=caption.parent
-    assert(box.parent.parent.parent==R.panel and box.parent==refresh.parent)
-    assert(box.point[3]==refresh.point[3] and caption.w>=caption:GetStringWidth())
-    assert(heal.parent.point[2]+heal.point[2]+heal.w+R.DS.space.md<=box.point[2])
-    assert(box.point[2]+box.w+R.DS.space.md<=refresh.point[2])
-    return box
+    error("missing result action: "..label)
 end
 local function checkArtwork()
     for _,w in ipairs(frames) do
@@ -682,12 +671,25 @@ if arg[2]=="preview" then
         listing:OnEnter()
         assert(showsLabel(R.DS.getTooltip(), "Matched: Lower Blackrock Spire 4/5, Upper Blackrock Spire 4/10"))
         listing:OnLeave()
-        local single=singleActivityControl("Single activity")
-        assert(single:IsShown() and not single:GetValue())
-        single:OnClick()
-        assert(not listing:IsShown() and showsLabel(R.panel,"No matching groups") and showsLabel(R.panel,"Clear Group Filters"))
-        single:OnClick()
+        local hide=resultAction("Hide this group")
+        assert(showsLabel(hide.parent,R.DS.colorize("1","accentBright").." group listed for multiple dungeons"))
+        hide:OnClick()
+        assert(not listing:IsShown() and showsLabel(R.panel,"No matching groups") and not hide.parent:IsShown())
+        resultAction("Show this group"):OnClick()
         assert(listing:IsShown() and #multiCalls==2)
+        local oldResults=C_LFGList.GetSearchResults
+        C_LFGList.GetSearchResults=function() return 3,{11,12,13} end
+        C_LFGList.GetSearchResultInfo=function(id)
+            return {leaderName="Lead"..id, numMembers=4, partyGUID="party"..id, age=id,
+                activityIDs=id==13 and {812} or {812,837}}
+        end
+        R.request("manual")
+        fire(done)
+        resultAction("Hide these groups"):OnClick()
+        assert(showsLabel(hide.parent,"Hiding "..R.DS.colorize("2","accentBright").." groups listed for multiple dungeons"))
+        resultAction("Show again"):OnClick()
+        assert(#multiCalls==3)
+        C_LFGList.GetSearchResults=oldResults
         C_LFGList.Search = oldSearch
         C_LFGList.GetSearchResultInfo = oldInfo
         R.select(R.activity(812,"Lower Blackrock Spire",2,55,5))
@@ -4857,7 +4859,7 @@ do
     -- RALLYCALL-51: only matched activities with different limits need individual sizes.
     rMulti1:OnEnter()
     assert(tip:IsOwned(rMulti1) and showsLabel(tip, "已命中：黑石塔下层 4/5、黑石塔上层 4/10"))
-    assert(showsLabel(tip, "兼报：玛拉顿"))
+    assert(showsLabel(tip, "同时招募：玛拉顿"))
     local function updateMulti(count, ids)
         resultMap[101].numMembers = count
         resultMap[101].activityIDs = ids or resultMap[101].activityIDs
@@ -5083,15 +5085,14 @@ do
 
     -- RALLYCALL-49: count what each group listed, regardless of the search or available activity names.
     do
-        local single=singleActivityControl("仅单项招募")
-        assert(not single:IsShown() and not single:GetValue())
+        assert(not hasText("仅单项招募") and not showsLabel(R.panel,"隐藏这些队伍"))
         local lower=R.activity(812,"黑石塔下层",2,55,5)
         local upper=R.activity(837,"黑石塔上层",2,58,10)
         resultSet={301,302,303,304,305,306}
         resultMap={
             [301]={partyGUID="lower",numMembers=3,age=5,leaderName="甲",activityIDs={812,812}},
             [302]={partyGUID="upper",numMembers=4,age=6,leaderName="乙",activityIDs={837}},
-            [303]={partyGUID="both",numMembers=3,age=7,leaderName="丙",activityIDs={837,812}},
+            [303]={partyGUID="both",numMembers=3,age=7,leaderName="丙",activityIDs={837,812},_counts={TANK=0,HEALER=1,DAMAGER=2}},
             [304]={partyGUID="extra",numMembers=3,age=8,leaderName="丁",activityIDs={812,809}},
             [305]={partyGUID="unknown",numMembers=3,age=9,leaderName="戊",activityIDs={812,99999}},
             [306]={partyGUID="player",numMembers=1,age=10,leaderName="己",activityIDs={812,837}},
@@ -5099,33 +5100,58 @@ do
         R.selectActivities({lower,upper})
         fire(done)
         local before,snapshot=#searches,R.rows
-        assert(single:IsShown() and not single:GetValue() and summary.text=="共 5 条")
-        single:OnClick()
+        local hide=resultAction("隐藏这些队伍")
+        local strip,view=hide.parent,findListRow("both").parent.parent
+        local function gold(n) return R.DS.colorize(tostring(n),"accentBright") end
+        assert(summary.text=="共 5 条" and showsLabel(strip,"有 "..gold(3).." 支队伍同时为多个副本招人"))
+        assert(strip.h==30 and strip.point[3]==-101 and view.h==438 and view.point[3]==-131)
+        local lowerBg,bothBg=findListRow("lower").bg.fill,findListRow("both").bg.fill
+        local framesBefore=#frames
+        hide:OnEnter()
+        assert(findListRow("lower").bg.fill==lowerBg and findListRow("both").bg.fill~=bothBg)
+        assert(findListRow("both").activity.text:find(gold("+1"),1,true))
+        assert(findListRow("unknown").bg.fill==findListRow("both").bg.fill)
+        hide:OnLeave()
+        assert(findListRow("both").bg.fill==bothBg and #frames==framesBefore)
+        assert(not findListRow("both").activity.text:find(gold("+1"),1,true))
+        hide:OnEnter()
+        hide:OnClick()
         assert(summary.text=="2 / 5 条" and findListRow("lower"):IsShown() and findListRow("upper"):IsShown())
+        assert(showsLabel(strip,"已隐藏 "..gold(3).." 支同时为多个副本招人的队伍"))
         button("查找玩家"):OnClick()
-        assert(not single:IsShown() and summary.text=="共 1 位玩家" and findListRow("player"):IsShown())
+        assert(not strip:IsShown() and view.h==468 and view.point[3]==-101)
+        assert(summary.text=="共 1 位玩家" and findListRow("player"):IsShown())
         button("查找队伍"):OnClick()
-        assert(single:IsShown() and single:GetValue() and summary.text=="2 / 5 条")
+        assert(showsLabel(strip,"恢复显示") and summary.text=="2 / 5 条")
         local oldActive,oldMembers=active,GetNumGroupMembers
         active={activityIDs={812,837},partyGUID="mine"}
         GetNumGroupMembers=function() return 3 end
         R.db.blockedLeaders["乙"]=true
+        R.db.blockedLeaders["丁"]=true
         R.draw()
-        assert(summary.text=="1 / 4 条（另置顶 1）" and findListRow("mine").row.pinned and findListRow("lower"):IsShown())
+        assert(summary.text=="1 / 3 条（另置顶 1）" and findListRow("mine").row.pinned and findListRow("lower"):IsShown())
+        assert(showsLabel(strip,"已隐藏 "..gold(2).." 支同时为多个副本招人的队伍"))
         button("无坦克"):OnClick()
-        assert(summary.text=="0 / 4 条（另置顶 1）" and findListRow("mine").row.pinned)
+        assert(summary.text=="0 / 3 条（另置顶 1）" and findListRow("mine").row.pinned and not strip:IsShown())
         R.status()
-        button("清空队伍筛选"):OnClick()
-        assert(not single:GetValue() and summary.text=="共 5 条")
+        resultAction("恢复显示这支队伍"):OnClick()
+        assert(summary.text=="1 / 3 条（另置顶 1）" and findListRow("both"):IsShown())
+        local pinnedBg=findListRow("mine").bg.fill
+        hide:OnEnter()
+        assert(findListRow("mine").bg.fill==pinnedBg)
+        hide:OnLeave()
+        button("无坦克"):OnClick()
+        assert(summary.text=="共 4 条")
         assert(R.rows==snapshot and #searches==before and #R.activeSelection()==2)
         active,GetNumGroupMembers=oldActive,oldMembers
         R.db.blockedLeaders["乙"]=nil
+        R.db.blockedLeaders["丁"]=nil
 
         -- With just one search target, altering only the listing IDs must still re-filter the row.
         R.select(lower)
         fire(done)
         before=#searches
-        single:OnClick()
+        hide:OnClick()
         assert(summary.text=="1 / 4 条" and findListRow("lower"):IsShown())
         local function updateLower(ids,delisted)
             resultMap[301].activityIDs,resultMap[301].isDelisted=ids,delisted
@@ -5134,24 +5160,52 @@ do
         end
         updateLower({812,837})
         assert(summary.text=="0 / 4 条" and showsLabel(R.panel,"没有符合条件的队伍"))
+        assert(not strip:IsShown() and showsLabel(R.panel,"这 4 支队伍都在为多个副本招人，已被隐藏。"))
+        assert(showsLabel(R.panel,"恢复显示这 4 支队伍"))
         updateLower({812})
         assert(summary.text=="1 / 4 条" and findListRow("lower"):IsShown())
         updateLower({812,99999})
         updateLower({},true)
         assert(summary.text=="0 / 4 条" and #searches==before)
-        single:OnClick()
+        resultAction("恢复显示这 4 支队伍"):OnClick()
         assert(summary.text=="共 4 条" and findListRow("lower").row.delisted)
+
+        resultSet={301}
+        resultMap[301].isDelisted=false
+        resultMap[301].activityIDs={812}
+        R.request("manual")
+        assert(not strip:IsShown() and view.h==468)
+        fire(done)
+        assert(not strip:IsShown() and view.h==468 and view.point[3]==-101)
+        updateLower({812,837})
+        assert(strip:IsShown() and view.h==438)
+        hide:OnEnter()
+        updateLower({812})
+        assert(not strip:IsShown() and view.h==468)
+        updateLower({812,837})
+        assert(findListRow("lower").bg.fill==lowerBg)
+        hide:OnClick()
+        updateLower({812})
+        assert(showsLabel(strip,"当前没有同时为多个副本招人的队伍"))
+        resultSet={}
+        R.request("manual")
+        assert(not strip:IsShown() and view.h==468)
+        fire(done)
+        assert(showsLabel(R.panel,"暂无队伍") and not showsLabel(R.panel,"没有符合条件的队伍"))
+        resultAction("关闭筛选"):OnClick()
+        assert(not strip:IsShown() and summary.text=="共 0 条")
+        print("PASS contextual offer, viewport, hover, live counts, restore and inactive filter")
 
         resultSet={307}
         resultMap[307]={partyGUID="raids",numMembers=20,activityIDs={839,840}}
         R.select(R.activity(839,"熔火之心",114,60,40))
         fire(done)
         before=#searches
-        assert(single:IsShown() and summary.text=="共 1 条")
-        single:OnClick()
-        assert(summary.text=="0 / 1 条" and showsLabel(R.panel,"清空队伍筛选"))
-        button("清空队伍筛选"):OnClick()
-        assert(not single:GetValue() and summary.text=="共 1 条" and #searches==before)
+        assert(showsLabel(strip,"有 "..gold(1).." 支队伍同时为多个团本招人") and summary.text=="共 1 条")
+        hide:OnClick()
+        assert(summary.text=="0 / 1 条" and showsLabel(R.panel,"这支队伍同时为多个团本招人，已被隐藏。"))
+        resultAction("恢复显示这支队伍"):OnClick()
+        assert(summary.text=="共 1 条" and #searches==before)
         R.select(nil)
         print("PASS RALLYCALL-49 local single-activity filter, distinct IDs, live updates, pins, players and raids")
     end
