@@ -1687,19 +1687,6 @@ multiBtn:HookScript("OnHide", function(self)
 end)
 activityFilter.button = multiBtn
 
-local clearGroupBtn = DS.createButton(controls, {
-    y = TITLE_CONTROL_Y, w = english and 46 or 42, h = DS.size.controlSm,
-    variant = "ghost", textStyle = "caption", label = R.L("CLEAR"),
-    onClick = function()
-        closeRoleMenus()
-        setMultiPreview(false)
-        filters = {}
-        activityFilter.active = false
-        R.draw(true)
-    end,
-})
-clearGroupBtn:Hide()
-
 function activityFilter:Refresh(showGroups, showRoles, category, stats)
     self.emptyDetail, self.emptyAction = nil, nil
     self.category = category
@@ -1717,14 +1704,13 @@ function activityFilter:Refresh(showGroups, showRoles, category, stats)
     local showMulti = showGroups == true and (self.active or (R.updated and n > 0))
     if not showMulti or self.active or n == 0 then setMultiPreview(false) end
 
-    local x, gap, activeCount = 12, 6, 0
+    local x, gap = 12, 6
     for _, role in ipairs(roleOrder) do
         local btn, pop = rolePills[role], roleMenus[role]
         btn:SetShown(showRoles == true)
         if showRoles then
             local choice = filters[role]
             local active = choice ~= nil
-            if active then activeCount = activeCount + 1 end
             local text = choice == "none" and R.L("ROLE_FILTER_NO"):format(btn.baseLabel)
                 or choice == "has" and R.L("ROLE_FILTER_HAS"):format(btn.baseLabel)
                 or btn.baseLabel
@@ -1747,7 +1733,6 @@ function activityFilter:Refresh(showGroups, showRoles, category, stats)
 
     multiBtn:SetShown(showMulti)
     if showMulti then
-        if self.active then activeCount = activeCount + 1 end
         local label = multiHideLabel(category)
         multiBtn:SetLabel(label)
         multiBtn:SetState(self.active and "active" or "default")
@@ -1757,18 +1742,11 @@ function activityFilter:Refresh(showGroups, showRoles, category, stats)
         multiBtn:SetButtonWidth(w, rightPad)
         multiBtn:ClearAllPoints()
         multiBtn:SetPoint("TOPLEFT", x, -TITLE_CONTROL_Y)
-        x = x + w + gap
         if tip:IsOwned(multiBtn) then showMultiTooltip() end
     else
         tip:HideFor(multiBtn)
     end
 
-    local showClear = (showRoles or showMulti) and activeCount >= 2
-    clearGroupBtn:SetShown(showClear)
-    if showClear then
-        clearGroupBtn:ClearAllPoints()
-        clearGroupBtn:SetPoint("TOPLEFT", x, -TITLE_CONTROL_Y)
-    end
     controls:SetShown(showRoles == true or showMulti)
 end
 
