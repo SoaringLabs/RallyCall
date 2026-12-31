@@ -1518,9 +1518,10 @@ bar.closeButton = DS.createButton(bar, {
     onClick = function() R.closePanel() end,
 })
 
--- Session-local group filters. Role pills pause outside dungeons; multi-activity pill appears on demand.
+-- Keep dungeon presence and raid counts independent for this session.
 local groupWidgets, playerWidgets, display = {}, {}, {}
-local filters, rolePills, roleMenus = {}, {}, {}
+local filtersByCategory = { [2] = {}, [114] = {} }
+local filters, rolePills, roleMenus = filtersByCategory[2], {}, {}
 local roleOrder = { "TANK", "HEALER" }
 local controlsX = selectX + selectW + 14
 local controls = DS.createSurface(query, {x=controlsX, y=0, w=refreshX - controlsX - 8, h=QUERY_H})
@@ -1546,6 +1547,13 @@ local function addRolePill(role, label)
         { value = "none", label = R.L("ROLE_FILTER_NO"):format(label) },
         { value = "has", label = R.L("ROLE_FILTER_HAS"):format(label) },
     }
+    local raidChoices = { choices[1] }
+    local cap = R.raidRoleCaps[role]
+    for n = 0, cap do
+        raidChoices[#raidChoices + 1] = {
+            value = n, label = R.L(n == cap and "ROLE_FILTER_MIN" or "ROLE_FILTER_COUNT"):format(n),
+        }
+    end
     local btn
     btn = DS.createButton(controls, {
         y = TITLE_CONTROL_Y, w = 82, h = DS.size.controlSm,
@@ -1560,7 +1568,6 @@ local function addRolePill(role, label)
     })
     btn.role = role
     btn.baseLabel = label
-    btn.choices = choices
     btn.roleIcon = DS.createRoleIcon(btn, { role = role, size = 16 })
     btn.roleIcon:ClearAllPoints()
     btn.roleIcon:SetPoint("LEFT", btn, "LEFT", 5, 0)
@@ -1591,26 +1598,40 @@ local function addRolePill(role, label)
 
     local pop = DS.createPopover(body, {
         stack = R.overlayStack, trigger = btn, anchor = btn,
-        w = menuW, h = #choices * 24 + 8,
+        w = menuW, h = #raidChoices * 24 + 8,
     })
     pop.items = {}
-    for i, opt in ipairs(choices) do
+    for i, opt in ipairs(raidChoices) do
         local item = DS.createButton(pop, {
             x = 4, y = 4 + (i - 1) * 24, w = menuW - 8, h = 24,
             variant = "ghost", textStyle = "caption", align = "LEFT",
             padLeft = 8, padRight = 20, label = opt.label,
             onClick = function()
-                filters[role] = opt.value
+                filters[role] = pop.items[i].choiceValue
                 pop:SetOpen(false)
                 R.draw(true)
             end,
         })
-        item.choiceValue = opt.value
         item.check = DS.createIcon(item, "check", {
             size = 9, color = "accentBright", point = "RIGHT", ox = -7,
         })
         item.check:Hide()
         pop.items[i] = item
+    end
+    function pop:SetCategory(category)
+        if self.category == category then return end
+        self:SetOpen(false, true)
+        self.category = category
+        local options = category == 114 and raidChoices or choices
+        self:SetHeight(#options * 24 + 8)
+        for i, item in ipairs(self.items) do
+            local option = options[i]
+            item:SetShown(option ~= nil)
+            if option then
+                item.choiceValue = option.value
+                item:SetLabel(option.label)
+            end
+        end
     end
     function pop:SetItemsEnabled(open)
         for _, item in ipairs(self.items) do item:EnableMouse(open) end
@@ -1709,11 +1730,15 @@ function activityFilter:Refresh(showGroups, showRoles, category, stats)
         local btn, pop = rolePills[role], roleMenus[role]
         btn:SetShown(showRoles == true)
         if showRoles then
+            pop:SetCategory(category)
             local choice = filters[role]
             local active = choice ~= nil
             local text = choice == "none" and R.L("ROLE_FILTER_NO"):format(btn.baseLabel)
                 or choice == "has" and R.L("ROLE_FILTER_HAS"):format(btn.baseLabel)
                 or btn.baseLabel
+            if type(choice) == "number" then
+                text = btn.baseLabel .. " " .. choice .. (choice == R.raidRoleCaps[role] and "+" or "")
+            end
             btn:SetLabel(text)
             btn:SetState((active or btn._menuOpen) and "active" or "default")
             btn.chevron:SetShown(not active)
@@ -1760,7 +1785,7 @@ local function clearFilters()
         R.resetPlayerFilters()
     else
         closeRoleMenus()
-        filters = {}
+        for role in pairs(filters) do filters[role] = nil end
     end
     R.draw(true)
 end
@@ -2383,7 +2408,8 @@ local function draw(reset)
     actionHeader:SetPoint("TOPLEFT",contactLeft(),0)
     actionHeader:SetWidth(R.db.showIntro and actionW or whisperW)
     local showGroups = not players and R.selected ~= nil
-    local showRoles = showGroups and R.selected.category == 2
+    local showRoles = showGroups and filtersByCategory[R.selected.category] ~= nil
+    if showRoles then filters = filtersByCategory[R.selected.category] end
     local applied,stats,counts
     if players then
         display,stats,counts=R.players(R.rows,pinned,classes,roles)
