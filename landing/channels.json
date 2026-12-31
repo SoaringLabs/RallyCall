@@ -1,11 +1,11 @@
 {
   "github": "0.2.1",
   "newbeebox": {
-    "version": "0.1.7",
+    "version": "0.2.1",
     "url": "https://www.wclbox.com/games/1/PluginItem/47738?version=9"
   },
   "curseforge": {
-    "version": "0.1.6",
+    "version": "0.1.7",
     "url": "https://www.curseforge.com/wow/addons/rallycall-group-finder-for-wow-forever"
   }
 }
