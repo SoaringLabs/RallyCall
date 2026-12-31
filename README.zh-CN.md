@@ -4,7 +4,7 @@
 
 ![集结号，通灵学院四缺一，来个治疗就走！](docs/brand/cover-zh-CN.png)
 
-**[下载 v0.1.7](https://github.com/SoaringLabs/RallyCall/releases/download/v0.1.7/RallyCall-0.1.7.zip)** · [官网](https://wow-rallycall.soaring-labs.com/) · [安装](#安装) · [版本说明](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.1.7)
+**[下载 v0.2.1](https://github.com/SoaringLabs/RallyCall/releases/download/v0.2.1/RallyCall-0.2.1.zip)** · [官网](https://wow-rallycall.soaring-labs.com/) · [安装](#安装) · [版本说明](https://github.com/SoaringLabs/RallyCall/releases/tag/v0.2.1)
 
 </div>
 
