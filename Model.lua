@@ -13,13 +13,20 @@ end
 R.sortMode="latest"
 R.nextSort={latest="desc", desc="asc", asc="latest"}
 
+-- The last raid option includes all higher counts.
+R.raidRoleCaps = { TANK = 2, HEALER = 4 }
+
 -- Only selected roles need a known registration count.
 local function matchesRoles(counts, filters)
     local matches = true
     for role, choice in pairs(filters) do
         local n = counts and counts[role]
         if n == nil then return false, true end
-        if (n > 0) ~= (choice == "has") then matches = false end
+        if type(choice) == "number" then
+            if math.min(n, R.raidRoleCaps[role]) ~= choice then matches = false end
+        elseif (n > 0) ~= (choice == "has") then
+            matches = false
+        end
     end
     return matches
 end

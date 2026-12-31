@@ -9,6 +9,24 @@ loadPart("Model")
 local function row(key,n,max,age)
     return {key=key,n=n,activity={max=max},created=-age,comment="任务"}
 end
+do
+    local team = row("raid", 19, 20, 1)
+    for tanks=0,3 do
+        for healers=0,5 do
+            team.roles={TANK=tanks,HEALER=healers}
+            for t=0,2 do
+                for h=0,4 do
+                    local expected=(tanks==t or t==2 and tanks>2) and (healers==h or h==4 and healers>4)
+                    assert((#R.visible({team},nil,"latest",{TANK=t,HEALER=h})==1)==expected)
+                end
+            end
+        end
+    end
+    team.roles={TANK=0}
+    local visible,stats=R.visible({team},nil,"latest",{HEALER=0})
+    assert(#visible==0 and stats.unknown==1)
+    assert(#R.visible({team},nil,"latest",{TANK=0})==1)
+end
 local rows={row("unknown",4,nil,1),row("solo",1,5,3),row("full",5,5,2),row("four",4,5,10),
     row("three",3,5,3),row("old",3,5,4)}
 local function keys(visible)
@@ -1886,10 +1904,34 @@ do
     R.pin=pin
     R.selected,R.rows=c,{raid}
     R.draw()
-    assert(not controls:IsShown() and not tankPill:IsShown() and not healPill:IsShown())
+    assert(controls:IsShown() and tankPill:IsShown() and healPill:IsShown())
+    assert(tankPill.caption.text=="坦克" and healPill.caption.text=="治疗")
+    assert(tankPop:GetHeight()==104 and healPop:GetHeight()==152)
+    assert(tankPop.items[4].caption.text=="2 人及以上" and healPop.items[6].caption.text=="4 人及以上")
+    tankPill:OnClick()
+    tankPop.items[4]:OnClick()
+    healPill:OnClick()
+    healPop.items[6]:OnClick()
+    assert(tankPill.caption.text=="坦克 2+" and healPill.caption.text=="治疗 4+")
+    assert(owner:IsShown() and tankPop.items[4].check:IsShown() and healPop.items[6].check:IsShown())
+    healPill:OnClick()
+    healPop.items[5]:OnClick()
+    assert(not owner:IsShown() and clear:GetParent():IsShown())
+    clear:OnClick()
+    assert(owner:IsShown() and not tankPill.clearBtn:IsShown() and not healPill.clearBtn:IsShown())
+    tankPill:OnClick()
+    tankPop.items[4]:OnClick()
+    R.selected,R.rows=bgActivity,{bg}
+    R.draw()
+    assert(not controls:IsShown() and owner.row==bg)
+    R.selected,R.rows=c,{raid}
+    R.draw()
+    assert(tankPill.caption.text=="坦克 2+" and owner:IsShown())
+    tankPill.clearBtn:OnClick()
     assert(owner.row==raid and not clear:GetParent():IsShown() and teamHeader:IsShown() and comp:IsShown())
     R.selected,R.rows=a,{first}
     R.draw()
+    assert(tankPop:GetHeight()==80 and not tankPop.items[4]:IsShown())
     assert(healPill._state=="active" and not owner:IsShown())
     healPill.clearBtn:OnClick()
     assert(owner.row==first and tankPill._state=="active" and healPill._state~="active" and healPill.caption.text=="治疗")
@@ -1910,7 +1952,7 @@ do
     assert(tankPill.caption.text=="坦克" and healPill.caption.text=="治疗")
     assert(not tankPill.clearBtn:IsShown() and not healPill.clearBtn:IsShown())
     assert(summary.text=="共 1 条" and #requests==before)
-    print("PASS compact role pills, popover menu, clear buttons, local redraw, empty reset, pinned exception and raid suspension")
+    print("PASS compact role pills, popover menu, clear buttons, local redraw, empty reset, pinned exception and independent raid counts")
 end
 do
     local team,before=owner.row,#requests
@@ -5224,7 +5266,7 @@ do
         R.select(R.activity(839,"熔火之心",114,60,40))
         fire(done)
         before=#searches
-        assert(hide:IsShown() and hide.caption.text=="隐藏多团本队" and hide.point[2]==12 and summary.text=="共 1 条")
+        assert(hide:IsShown() and hide.caption.text=="隐藏多团本队" and hide.point[2]>resultAction("治疗").point[2] and summary.text=="共 1 条")
         hide:OnClick()
         assert(summary.text=="0 / 1 条" and showsLabel(R.panel,"这支队伍同时招募多个团本，已被隐藏。"))
         resultAction("恢复显示这支队伍"):OnClick()
