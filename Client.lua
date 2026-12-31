@@ -560,6 +560,65 @@ local function listing(id,selected,previous,cache,capturedInfo)
     return row
 end
 
+-- Read only the current shared results. A former member, a partial name or a
+-- remembered listing is not evidence of who is inviting us now.
+function R.invitationMatch(name, inviterGUID)
+    if type(name)~="string" or name=="" or name:find("|",1,true) then return end
+    local _,ids=api.GetSearchResults()
+    if type(clean(ids))~="table" then return end
+    local match
+    local knownLeader=inviterGUID
+    for _,id in ipairs(ids) do
+        local info=read(api.GetSearchResultInfo,clean(id))
+        if info and clean(info.leaderName)==name and clean(info.isDelisted)==false
+            and not clean(info.hasSelf) and (number(info.numMembers) or 0)>1 then
+            local key=clean(info.partyGUID)
+            if type(key)~="string" or key=="" or (match and match.key~=key) then return end
+            -- Check every copy, even if the last result has no leader GUID.
+            local leader=read(api.GetSearchResultLeaderInfo,id)
+            local guid=clean(info.leaderGUID)
+            local detail=leader and (clean(leader.guid) or clean(leader.playerGUID) or clean(leader.leaderGUID))
+            if guid and detail and guid~=detail then return end
+            guid=guid or detail
+            if guid and knownLeader and guid~=knownLeader then return end
+            knownLeader=guid or knownLeader
+            match=match or {key=key,id=id,info=info,ids={}}
+            match.ids[id]=true
+        end
+    end
+    if match then match.guid=knownLeader end
+    return match
+end
+
+function R.invitationAffected(request,id)
+    if not id or request.ids[id] then return true end
+    -- An unrelated result can turn into a second candidate after an update.
+    local info=read(api.GetSearchResultInfo,id)
+    return info and clean(info.leaderName)==request.name
+end
+
+function R.invitationListing(request)
+    local match=R.invitationMatch(request.name,request.guid)
+    if not match or match.key~=request.key then return end
+    local info=match.info
+    local activities,seen={},{}
+    for _,id in ipairs(clean(info.activityIDs) or {}) do
+        id=number(id)
+        if not id then return end
+        if not seen[id] then
+            local a=activity(id)
+            if not a or not a.name or a.name=="" then return end
+            activities[#activities+1]=a
+            seen[id]=true
+        end
+    end
+    if #activities==0 then return end
+    local counts=read(api.GetSearchResultMemberCounts,match.id) or {}
+    request.ids,request.guid=match.ids,match.guid
+    return {activities=activities,n=number(info.numMembers),comment=R.displayComment(info.comment),
+        roles={TANK=number(counts.TANK),HEALER=number(counts.HEALER),DAMAGER=number(counts.DAMAGER)}}
+end
+
 -- Capture the event before the shared search cache drops the result ID.
 function R.captureUpdate(prev)
     local info=read(api.GetSearchResultInfo,prev.id)

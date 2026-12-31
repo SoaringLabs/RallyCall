@@ -809,16 +809,137 @@ local function addonLoaded(events)
     end
 end
 
+-- The native dialog owns the invite. Only decorate it while the same listing
+-- is still present in a recent search, without running a search ourselves.
+local searchAt,invite,card
+local function dismissInvite()
+    invite=nil
+    if card then card:Hide();card:ClearAllPoints() end
+end
+local function matchesInviteText(request,label)
+    if not label or not label.GetText then return false end
+    local ok,text=pcall(label.GetText,label)
+    if not ok then return false end
+    text=R.clean(text)
+    if type(text)~="string" then return false end
+    if request.title then return text==request.title end
+    -- The native title can include a quest icon, friend colors and a queue warning.
+    local first=text:match("^[^\n]*"):gsub("^|A.-|a","")
+    first=first:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|cn[%w_]+:",""):gsub("|r","")
+    if first~=request.expected then return false end
+    request.title=text
+    return true
+end
+local function invitePopup(request)
+    if LFGInvitePopup and LFGInvitePopup:IsShown() then
+        if not request or (request.roles and matchesInviteText(request,LFGInvitePopupText)) then return LFGInvitePopup end
+    end
+    if request and request.roles then return end
+    local found
+    for i=1,STATICPOPUP_NUMDIALOGS or 4 do
+        local popup=_G["StaticPopup"..i]
+        if popup and popup:IsShown() then
+            local which=R.clean(popup.which)
+            if which=="PARTY_INVITE" or which=="PARTY_INVITE_XREALM" then
+                if not request then return popup end
+                local label=popup.Text or (popup.GetTextFontString and popup:GetTextFontString())
+                if matchesInviteText(request,label) then
+                    if found then return end
+                    found=popup
+                end
+            end
+        end
+    end
+    return found
+end
+local function hasRecentSearch()
+    if not searchAt then return false end
+    local age=GetTime()-searchAt
+    return age>=0 and age<5*60
+end
+local function tickInvite()
+    if not hasRecentSearch() or not invite or invitePopup(invite)~=invite.popup then dismissInvite() end
+end
+local function refreshInvite(request,retry)
+    if request~=invite then return end
+    request.queued=nil
+    if paused() or not hasRecentSearch() then return dismissInvite() end
+    local popup=invitePopup(request)
+    if request.popup and request.popup~=popup then return dismissInvite() end
+    if popup then
+        local ok,row=pcall(R.invitationListing,request)
+        if not ok or not row then return dismissInvite() end
+        if not card then
+            card=R.createInvitationCard()
+            card:SetScript("OnUpdate",tickInvite)
+        end
+        local shown=card:Present(popup,row)
+        if shown then
+            request.popup=popup
+            return
+        end
+        if shown==nil then return dismissInvite() end
+    end
+    -- Retry only the first layout, never a disappearing or replaced dialog.
+    if retry then
+        C_Timer.After(0.15,function() refreshInvite(request) end)
+    else
+        dismissInvite()
+    end
+end
+local function invitationEvent(event,name,tank,healer,damage,crossRealm,crossShard,_,guid)
+    if event=="PLAYER_ENTERING_WORLD" or event=="LFG_LIST_SEARCH_FAILED" then
+        searchAt=nil
+        dismissInvite()
+    elseif event=="PARTY_INVITE_CANCEL" or event=="GROUP_JOINED" or event=="PLAYER_REGEN_DISABLED" then
+        dismissInvite()
+    elseif event=="PARTY_INVITE_REQUEST" then
+        dismissInvite()
+        if paused() or not hasRecentSearch() then return end
+        name,guid=R.clean(name),R.clean(guid)
+        if type(guid)~="string" or not guid:match("^Player%-") then guid=nil end
+        -- Pin the party before waiting for Blizzard to display its dialog.
+        local ok,match=pcall(R.invitationMatch,name,guid)
+        if not ok or not match then return end
+        local roles=R.clean(tank) or R.clean(healer) or R.clean(damage)
+        local template=INVITATION
+        if not roles then
+            if GetPartyInviteString then template=GetPartyInviteString(R.clean(crossRealm),R.clean(crossShard))
+            elseif R.clean(crossRealm) then template=INVITATION_XREALM end
+        end
+        if not template then return end
+        local request={name=name,guid=match.guid,key=match.key,ids=match.ids,roles=roles,expected=template:format(name)}
+        invite=request
+        C_Timer.After(0,function() refreshInvite(request,true) end)
+    elseif event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" or event=="LFG_LIST_SEARCH_RESULT_UPDATED"
+        or event=="LFG_LIST_UPDATE_SEARCH_RESULTS" then
+        if event=="LFG_LIST_SEARCH_RESULTS_RECEIVED" then searchAt=GetTime() end
+        local request=invite
+        if request and request.popup and not request.queued then
+            if event=="LFG_LIST_SEARCH_RESULT_UPDATED" and not R.invitationAffected(request,R.clean(name)) then return end
+            -- Process the first change immediately and batch subsequent bursts.
+            local now=GetTime()
+            local delay=math.max(0,(request.nextRefresh or 0)-now)
+            request.queued=true
+            C_Timer.After(delay,function()
+                request.nextRefresh=GetTime()+0.15
+                refreshInvite(request)
+            end)
+        end
+    end
+end
+
 local events=CreateFrame("Frame")
 for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","GROUP_LEFT",
     "PLAYER_REGEN_ENABLED","PARTY_LEADER_CHANGED","PLAYER_REGEN_DISABLED",
+    "PARTY_INVITE_REQUEST","PARTY_INVITE_CANCEL","GROUP_JOINED",
     "LFG_LIST_ENTRY_EXPIRED_TIMEOUT","LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS",
     "LFG_LIST_ENTRY_CREATION_FAILED","PLAYER_ROLES_ASSIGNED","LFG_LIST_ROLE_UPDATE","LFG_LIST_SEARCH_RESULTS_RECEIVED","LFG_LIST_SEARCH_FAILED",
     "LFG_LIST_SEARCH_RESULT_UPDATED","LFG_LIST_UPDATE_SEARCH_RESULTS","LFG_LIST_ACTIVE_ENTRY_UPDATE",
     "GROUP_ROSTER_UPDATE","CHAT_MSG_WHISPER_INFORM","PLAYER_LEVEL_UP","CVAR_UPDATE","LFG_LIST_AVAILABILITY_UPDATE"}) do
     events:RegisterEvent(event)
 end
-events:SetScript("OnEvent",function(self,event,first,second)
+events:SetScript("OnEvent",function(self,event,first,second,...)
     if event=="ADDON_LOADED" then
         if first==addon then
             self:UnregisterEvent(event)
@@ -836,6 +957,7 @@ events:SetScript("OnEvent",function(self,event,first,second)
     -- Both the reminder and the recruitment draft belong to the home group.
     if event=="GROUP_LEFT" and first~=nil and first~=LE_PARTY_CATEGORY_HOME then return end
     if loggedIn then
+        invitationEvent(event,first,second,...)
         R.raidRulesEvent(event,first,second)
         R.recruitEvent(event,first)
     end
