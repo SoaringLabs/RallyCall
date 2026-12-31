@@ -36,8 +36,8 @@ function R.blocked(row)
         and R.db.blockedLeaders[row.leader]==true
 end
 
-function R.visible(rows, pinned, mode, filters, groupsOnly)
-    local stats = {total=0, matched=0, unknown=0, blocked=0}
+function R.visible(rows, pinned, mode, filters, groupsOnly, singleActivityOnly)
+    local stats = {total=0, matched=0, unknown=0, blocked=0, multi=0}
     local out,seen={},{}
     local function add(row,own)
         if not row or row.gone or seen[row.key] then return end
@@ -55,6 +55,11 @@ function R.visible(rows, pinned, mode, filters, groupsOnly)
                 local match, unknown = matchesRoles(row.filterRoles or row.roles, filters)
                 if unknown then stats.unknown = stats.unknown + 1 end
                 if not match then return end
+            end
+            -- Only count groups that toggling this filter would actually change.
+            if row.multiActivity then
+                stats.multi = stats.multi + 1
+                if singleActivityOnly then return end
             end
             stats.matched = stats.matched + 1
         end

@@ -268,6 +268,12 @@ local function showsLabel(container, label)
     end
     return false
 end
+local function resultAction(label)
+    for _,w in ipairs(frames) do
+        if w.caption and w.caption.text==label and showsLabel(w,label) and showsLabel(R.panel,label) then return w end
+    end
+    error("missing result action: "..label)
+end
 local function checkArtwork()
     for _,w in ipairs(frames) do
         local value=(w.text or "").." "..(w.texture or "")
@@ -665,6 +671,30 @@ if arg[2]=="preview" then
         listing:OnEnter()
         assert(showsLabel(R.DS.getTooltip(), "Matched: Lower Blackrock Spire 4/5, Upper Blackrock Spire 4/10"))
         listing:OnLeave()
+        local hide=resultAction("Hide multi-listed")
+        hide:OnEnter()
+        assert(showsLabel(R.DS.getTooltip(),"1 group is listed for multiple dungeons. Your multi-select search stays intact."))
+        hide:OnClick()
+        hide:OnLeave()
+        assert(not listing:IsShown() and showsLabel(R.panel,"No matching groups") and hide.closeIcon:IsShown())
+        resultAction("Show this group"):OnClick()
+        assert(listing:IsShown() and #multiCalls==2)
+        local oldResults=C_LFGList.GetSearchResults
+        C_LFGList.GetSearchResults=function() return 3,{11,12,13} end
+        C_LFGList.GetSearchResultInfo=function(id)
+            return {leaderName="Lead"..id, numMembers=4, partyGUID="party"..id, age=id,
+                activityIDs=id==13 and {812} or {812,837}}
+        end
+        R.request("manual")
+        fire(done)
+        hide:OnEnter()
+        hide:OnClick()
+        assert(showsLabel(R.DS.getTooltip(),"Hiding 2 groups listed for multiple dungeons. Click to show them again."))
+        hide:OnClick()
+        hide:OnLeave()
+        assert(not hide.closeIcon:IsShown())
+        assert(#multiCalls==3)
+        C_LFGList.GetSearchResults=oldResults
         C_LFGList.Search = oldSearch
         C_LFGList.GetSearchResultInfo = oldInfo
         R.select(R.activity(812,"Lower Blackrock Spire",2,55,5))
@@ -1795,49 +1825,50 @@ do
     local function button(label)
         return findWidget(function(w) return w.caption and w.caption.text==label end)
     end
+    local function shownButton(label)
+        return findWidget(function(w) return w.caption and w.caption.text==label and w:IsShown() end)
+    end
     local before=#requests
-    local tank,heal=button("无坦克"),button("有治疗")
-    local controls=tank.parent.parent
+    local tankPill,healPill=shownButton("坦克"),shownButton("治疗")
+    local controls=tankPill.parent
     assert(not hasText("队伍筛选") and controls:IsShown())
     assert(controls.parent.h==38 and controls.point[2]==272)
+    assert(tankPill:GetHeight()==24 and healPill:GetHeight()==24)
+    assert(tankPill.roleIcon.atlas==R.DS.media.roleAtlas.TANK and tankPill.chevron:IsShown() and not tankPill.clearBtn:IsShown())
+    assert(healPill.roleIcon.atlas==R.DS.media.roleAtlas.HEALER and healPill.chevron:IsShown() and not healPill.clearBtn:IsShown())
+    assert(healPill.point[2]>tankPill.point[2]+tankPill:GetWidth())
     R.selected=nil
     R.draw(true)
     assert(not controls:IsShown() and not teamHeader:IsShown())
     R.selected=a
     R.draw(true)
     assert(controls:IsShown())
-    local t,h=tank:GetParent().thumb,heal:GetParent().thumb
-    local checked=0
-    for _,b in ipairs(frames) do
-        if b.caption and (b:GetParent()==tank:GetParent() or b:GetParent()==heal:GetParent()) then
-            assert(b:GetWidth()==56 and b:GetHeight()==24)
-            b:OnEnter()
-            assert(b._hovered and not tip:IsOwned(b) and not tip:IsShown())
-            b:OnLeave()
-            checked=checked+1
-        end
-    end
-    assert(checked==6 and t:GetHeight()==20 and t.border and t.bg)
-    assert(t.point[2]==2 and h.point[2]==2)
-    tank:OnMouseDown()
-    assert(tank.caption.point[3]==-1)
-    tank:OnMouseUp()
-    assert(tank.caption.point[3]==0)
-    button("有坦克"):OnClick()
-    animate(.06)
-    local x=t.point[2]
-    assert(x>58 and x<114 and h.point[2]==2)
-    tank:OnClick()
-    assert(t.point[2]==x)
-    animate(.09)
-    assert(t.point[2]>58 and t.point[2]<x)
-    R.draw()
-    animate(.09)
-    assert(t.point[2]==58 and not t.OnUpdate)
-    assert(tank._state=="active" and owner:IsShown())
-    assert(not showsLabel(controls.parent,"重置"),"group filters should not show a reset button")
-    heal:OnClick()
-    assert(not showsLabel(controls.parent,"重置"))
+    tankPill:OnEnter()
+    assert(tankPill._hovered and not tip:IsOwned(tankPill) and not tip:IsShown())
+    tankPill:OnLeave()
+    -- Open tank popover, verify single-open dismissal and selection.
+    tankPill:OnClick()
+    local noTank,hasTank=button("无坦克"),button("有坦克")
+    local tankPop=noTank.parent
+    assert(tankPop:IsOpen() and tankPill._state=="active")
+    healPill:OnClick()
+    local hasHeal=button("有治疗")
+    local healPop=hasHeal.parent
+    assert(healPop:IsOpen() and not tankPop:IsOpen())
+    assert(R.dismissPanelOverlay() and not healPop:IsOpen())
+    tankPill:OnClick()
+    hasTank:OnClick()
+    assert(not tankPop:IsOpen() and tankPill.caption.text=="有坦克" and tankPill._state=="active")
+    assert(tankPill.clearBtn:IsShown() and not tankPill.chevron:IsShown())
+    assert(not owner:IsShown() and summary.text=="0 / 1 条")
+    assert(not showsLabel(controls,"清空"),"single active filter should not show Clear")
+    tankPill:OnClick()
+    noTank:OnClick()
+    assert(tankPill.caption.text=="无坦克" and owner:IsShown() and summary.text=="1 / 1 条")
+    healPill:OnClick()
+    hasHeal:OnClick()
+    assert(healPill.caption.text=="有治疗" and healPill.clearBtn:IsShown())
+    assert(not showsLabel(controls,"清空"),"group filters should not show a toolbar Clear button")
     assert(not owner:IsShown() and summary.text=="0 / 1 条")
     R.status() -- a status tick must not replace the filtered empty state
     local clear=button("清空职责筛选")
@@ -1855,30 +1886,31 @@ do
     R.pin=pin
     R.selected,R.rows=c,{raid}
     R.draw()
-    assert(not controls:IsShown())
+    assert(not controls:IsShown() and not tankPill:IsShown() and not healPill:IsShown())
     assert(owner.row==raid and not clear:GetParent():IsShown() and teamHeader:IsShown() and comp:IsShown())
     R.selected,R.rows=a,{first}
     R.draw()
-    assert(heal._state=="active" and not owner:IsShown())
-    heal:OnClick()
-    assert(owner.row==first and tank._state=="active" and heal._state~="active")
-    button("有坦克"):OnClick()
-    assert(tank._state~="active" and not owner:IsShown())
+    assert(healPill._state=="active" and not owner:IsShown())
+    healPill.clearBtn:OnClick()
+    assert(owner.row==first and tankPill._state=="active" and healPill._state~="active" and healPill.caption.text=="治疗")
+    assert(not showsLabel(controls,"清空"))
+    tankPill:OnClick()
+    hasTank:OnClick()
+    assert(not owner:IsShown())
     clear:OnClick()
-    assert(owner.row==first and not clear:GetParent():IsShown())
+    assert(owner.row==first and not clear:GetParent():IsShown() and tankPill.caption.text=="坦克")
+    healPill:OnClick()
     button("无治疗"):OnClick()
-    button("无坦克"):OnClick()
-    animate(.18)
-    assert(t.point[2]==58 and h.point[2]==58)
-    tank.parent.buttons[1]:OnClick()
-    assert(tank.parent.selected==1 and heal.parent.selected==2 and summary.text=="1 / 1 条")
-    heal.parent.buttons[1]:OnClick()
-    animate(.09)
-    assert(t.point[2]==h.point[2] and t.point[2]>2 and t.point[2]<58)
-    animate(.09)
-    assert(t.point[2]==2 and h.point[2]==2 and not t.OnUpdate and not h.OnUpdate)
+    tankPill:OnClick()
+    noTank:OnClick()
+    assert(not showsLabel(controls,"清空") and summary.text=="1 / 1 条")
+    tankPill.clearBtn:OnClick()
+    assert(tankPill.caption.text=="坦克" and healPill.caption.text=="无治疗" and summary.text=="1 / 1 条")
+    healPill.clearBtn:OnClick()
+    assert(tankPill.caption.text=="坦克" and healPill.caption.text=="治疗")
+    assert(not tankPill.clearBtn:IsShown() and not healPill.clearBtn:IsShown())
     assert(summary.text=="共 1 条" and #requests==before)
-    print("PASS compact role controls, unobstructed hover, local redraw, empty reset, pinned exception and raid suspension")
+    print("PASS compact role pills, popover menu, clear buttons, local redraw, empty reset, pinned exception and raid suspension")
 end
 do
     local team,before=owner.row,#requests
@@ -4834,7 +4866,7 @@ do
     -- RALLYCALL-51: only matched activities with different limits need individual sizes.
     rMulti1:OnEnter()
     assert(tip:IsOwned(rMulti1) and showsLabel(tip, "已命中：黑石塔下层 4/5、黑石塔上层 4/10"))
-    assert(showsLabel(tip, "兼报：玛拉顿"))
+    assert(showsLabel(tip, "同时招募：玛拉顿"))
     local function updateMulti(count, ids)
         resultMap[101].numMembers = count
         resultMap[101].activityIDs = ids or resultMap[101].activityIDs
@@ -4864,9 +4896,10 @@ do
     assert(updateMulti(4).number.text == "4/5")
 
     -- Role filter, blocking, whispering, and current group (R.pin) work in multi-select
+    resultAction("治疗"):OnClick()
     button("无治疗"):OnClick()
     assert(summary.text == "1 / 4 条")
-    button("无治疗"):OnClick()
+    resultAction("无治疗").clearBtn:OnClick()
     assert(summary.text == "共 4 条")
 
     -- Current group matches any selected activity in multi-select
@@ -5057,6 +5090,149 @@ do
     selector.clearBtn:OnClick()
     assert(#R.activeSelection() == 0 and not R.selected and summary.text == "未选择活动")
     assert(not selector.countPill:IsShown() and not toolbarEntrance:IsShown())
+
+    -- RALLYCALL-49: count what each group listed, regardless of the search or available activity names.
+    do
+        assert(not hasText("仅单项招募") and not showsLabel(R.panel,"隐藏多副本队"))
+        local lower=R.activity(812,"黑石塔下层",2,55,5)
+        local upper=R.activity(837,"黑石塔上层",2,58,10)
+        resultSet={301,302,303,304,305,306}
+        resultMap={
+            [301]={partyGUID="lower",numMembers=3,age=5,leaderName="甲",activityIDs={812,812}},
+            [302]={partyGUID="upper",numMembers=4,age=6,leaderName="乙",activityIDs={837}},
+            [303]={partyGUID="both",numMembers=3,age=7,leaderName="丙",activityIDs={837,812},_counts={TANK=0,HEALER=1,DAMAGER=2}},
+            [304]={partyGUID="extra",numMembers=3,age=8,leaderName="丁",activityIDs={812,809}},
+            [305]={partyGUID="unknown",numMembers=3,age=9,leaderName="戊",activityIDs={812,99999}},
+            [306]={partyGUID="player",numMembers=1,age=10,leaderName="己",activityIDs={812,837}},
+        }
+        R.selectActivities({lower,upper})
+        fire(done)
+        local before,snapshot=#searches,R.rows
+        local hide=resultAction("隐藏多副本队")
+        local controls,view=hide.parent,findListRow("both").parent.parent
+        local function gold(n) return R.DS.colorize(tostring(n),"accentBright") end
+        local function pickRole(pillLabel, optLabel)
+            resultAction(pillLabel):OnClick()
+            button(optLabel):OnClick()
+        end
+        assert(summary.text=="共 5 条" and hide:IsShown() and hide._state=="default" and not hide.closeIcon:IsShown())
+        assert(view.h==468 and view.point[3]==-101, "toolbar pill must preserve full 13-row viewport")
+        local framesBefore=#frames
+        hide:OnEnter()
+        animate(.2)
+        assert(findListRow("lower").mask:GetAlpha()==0 and findListRow("both").mask:GetAlpha()>0.5)
+        assert(findListRow("both").activity.text:find(gold("+1"),1,true))
+        assert(findListRow("unknown").mask:GetAlpha()>0.5)
+        assert(tip:IsOwned(hide) and hasText("当前有 3 支队伍同时招募多个副本"))
+        hide:OnLeave()
+        animate(.2)
+        assert(findListRow("both").mask:GetAlpha()==0 and #frames==framesBefore and not tip:IsOwned(hide))
+        assert(not findListRow("both").activity.text:find(gold("+1"),1,true))
+        hide:OnEnter()
+        hide:OnClick()
+        assert(summary.text=="2 / 5 条" and findListRow("lower"):IsShown() and findListRow("upper"):IsShown())
+        assert(hide._state=="active" and hide.closeIcon:IsShown())
+        button("查找玩家"):OnClick()
+        assert(not hide:IsShown() and view.h==468 and view.point[3]==-101)
+        assert(summary.text=="共 1 位玩家" and findListRow("player"):IsShown())
+        button("查找队伍"):OnClick()
+        assert(hide:IsShown() and hide._state=="active" and summary.text=="2 / 5 条")
+        local oldActive,oldMembers=active,GetNumGroupMembers
+        active={activityIDs={812,837},partyGUID="mine"}
+        GetNumGroupMembers=function() return 3 end
+        R.db.blockedLeaders["乙"]=true
+        R.db.blockedLeaders["丁"]=true
+        R.draw()
+        assert(summary.text=="1 / 3 条（另置顶 1）" and findListRow("mine").row.pinned and findListRow("lower"):IsShown())
+        assert(hide:IsShown() and hide._state=="active")
+        pickRole("坦克","无坦克")
+        assert(not showsLabel(controls,"清空"),"group filters should not show a toolbar Clear button")
+        assert(summary.text=="0 / 3 条（另置顶 1）" and findListRow("mine").row.pinned and hide:IsShown())
+        R.status()
+        resultAction("恢复显示这支队伍"):OnClick()
+        assert(summary.text=="1 / 3 条（另置顶 1）" and findListRow("both"):IsShown() and hide._state=="default")
+        assert(not showsLabel(controls,"清空"))
+        hide:OnEnter()
+        animate(.2)
+        assert(findListRow("mine").mask:GetAlpha()==0 and findListRow("both").mask:GetAlpha()>0.5)
+        hide:OnLeave()
+        animate(.2)
+        resultAction("无坦克").clearBtn:OnClick()
+        assert(summary.text=="共 4 条")
+        assert(R.rows==snapshot and #searches==before and #R.activeSelection()==2)
+        active,GetNumGroupMembers=oldActive,oldMembers
+        R.db.blockedLeaders["乙"]=nil
+        R.db.blockedLeaders["丁"]=nil
+
+        -- With just one search target, altering only the listing IDs must still re-filter the row.
+        R.select(lower)
+        fire(done)
+        before=#searches
+        hide:OnClick()
+        assert(summary.text=="1 / 4 条" and findListRow("lower"):IsShown())
+        local function updateLower(ids,delisted)
+            resultMap[301].activityIDs,resultMap[301].isDelisted=ids,delisted
+            fire("LFG_LIST_SEARCH_RESULT_UPDATED",301)
+            advance(.5)
+        end
+        updateLower({812,837})
+        assert(summary.text=="0 / 4 条" and showsLabel(R.panel,"没有符合条件的队伍"))
+        assert(hide:IsShown() and showsLabel(R.panel,"这 4 支队伍都在同时招募多个副本，已被隐藏。"))
+        assert(showsLabel(R.panel,"恢复显示这 4 支队伍"))
+        updateLower({812})
+        assert(summary.text=="1 / 4 条" and findListRow("lower"):IsShown())
+        updateLower({812,99999})
+        updateLower({},true)
+        assert(summary.text=="0 / 4 条" and #searches==before)
+        resultAction("恢复显示这 4 支队伍"):OnClick()
+        assert(summary.text=="共 4 条" and findListRow("lower").row.delisted)
+
+        resultSet={301}
+        resultMap[301].isDelisted=false
+        resultMap[301].activityIDs={812}
+        R.request("manual")
+        assert(not hide:IsShown() and view.h==468)
+        fire(done)
+        assert(not hide:IsShown() and view.h==468 and view.point[3]==-101)
+        updateLower({812,837})
+        assert(hide:IsShown() and view.h==468)
+        hide:OnEnter()
+        animate(.2)
+        assert(findListRow("lower").mask:GetAlpha()>0.5)
+        updateLower({812})
+        animate(.2)
+        assert(not hide:IsShown() and findListRow("lower").mask:GetAlpha()==0)
+        updateLower({812,837})
+        assert(hide:IsShown() and findListRow("lower").mask:GetAlpha()==0)
+        hide:OnClick()
+        updateLower({812})
+        assert(hide:IsShown() and hide._state=="active")
+        hide:OnEnter()
+        assert(tip:IsOwned(hide) and hasText("当前没有同时招募多个副本的队伍"))
+        hide:OnLeave()
+        resultSet={}
+        R.request("manual")
+        assert(hide:IsShown() and view.h==468)
+        fire(done)
+        assert(showsLabel(R.panel,"暂无队伍") and not showsLabel(R.panel,"没有符合条件的队伍"))
+        hide:OnClick()
+        assert(not hide:IsShown() and summary.text=="共 0 条")
+        print("PASS on-demand multi pill, compact roles, ghost preview, live updates, restore and inactive filter")
+
+        resultSet={307}
+        resultMap[307]={partyGUID="raids",numMembers=20,activityIDs={839,840}}
+        R.select(R.activity(839,"熔火之心",114,60,40))
+        fire(done)
+        before=#searches
+        assert(hide:IsShown() and hide.caption.text=="隐藏多团本队" and hide.point[2]==12 and summary.text=="共 1 条")
+        hide:OnClick()
+        assert(summary.text=="0 / 1 条" and showsLabel(R.panel,"这支队伍同时招募多个团本，已被隐藏。"))
+        resultAction("恢复显示这支队伍"):OnClick()
+        assert(summary.text=="共 1 条" and #searches==before)
+        R.select(nil)
+        assert(not hide:IsShown() and not controls:IsShown())
+        print("PASS RALLYCALL-49 local single-activity filter, distinct IDs, live updates, pins, players and raids")
+    end
 
     -- Restore mocks
     api.GetAvailableActivities, api.GetActivityInfoTable, api.Search = oldAvail, oldInfoTable, oldSearch

@@ -28,6 +28,8 @@ Open **Choose Activity** to pick one or more activities in the same category (du
 
 ### Looking for a group?
 
+Use the compact **Tank** and **Healer** filter pills in the toolbar to filter dungeon groups without taking up extra room. When groups list multiple activities, a **Hide multi-listed** pill appears next to them. Hover over it to preview which rows will be hidden, click to filter them out, and click again to bring them back. If you search for both Lower and Upper Blackrock Spire, groups listed for either one alone stay visible. The filter works locally without a new search and leaves your pinned group and **Find Players** unchanged.
+
 Click **Size** to put the fullest parties first. The size limit belongs to the activity shown in the row. `+N` counts the group’s other activities. Hover to see which ones match your search. If their limits differ, the tooltip shows the group size and limit for each match.
 
 Hover over a dungeon group to see each member’s class, level, and role. For raids, you’ll see a breakdown by class. Players choose their own roles, so check the note before you whisper.
