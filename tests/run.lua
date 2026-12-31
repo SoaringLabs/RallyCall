@@ -4,7 +4,7 @@ local R={}
 local function loadPart(name) assert(loadfile(root..name..".lua"))("RallyCall",R) end
 function GetLocale() return "zhCN" end
 loadPart("SoaringUI")
-assert(R.SoaringUI and R.SoaringUI.version=="1.0.0" and R.DS == R.SoaringUI, "RallyCall must use the embedded SoaringUI runtime")
+assert(R.SoaringUI and R.SoaringUI.version=="1.1.0" and R.DS == R.SoaringUI, "RallyCall must use the embedded SoaringUI runtime")
 loadPart("Model")
 local function row(key,n,max,age)
     return {key=key,n=n,activity={max=max},created=-age,comment="任务"}
@@ -3475,6 +3475,24 @@ do
     assert(drawer:IsShown() and shade:IsShown())
     animate(.2)
     assert(not drawer:IsShown() and not shade:IsShown() and not shade.OnUpdate)
+    -- Both directions use the host's short travel and the runtime's motion preference.
+    R.DS.setReducedMotion(true)
+    gear:OnClick()
+    assert(shade:GetAlpha()==1 and drawer:IsShown() and not shade.OnUpdate and not close:IsShown())
+    assert(drawer.w==458 and drawer.point[4]==shade.w-458)
+    gear:OnClick()
+    assert(not drawer:IsShown() and not shade:IsShown() and not shade.OnUpdate and close:IsShown())
+    R.DS.setReducedMotion(false)
+    gear:OnClick()
+    assert(drawer.point[4]==shade.w-458+18 and shade:GetAlpha()==0)
+    animate(R.DS.motion.menu/2)
+    assert(shade:GetAlpha()==.75 and drawer.point[4]==shade.w-458+4.5)
+    gear:OnClick()
+    assert(shade:GetAlpha()==.75 and drawer.point[4]==shade.w-458+4.5)
+    R.DS.setReducedMotion(true)
+    animate(.001)
+    assert(not drawer:IsShown() and not shade:IsShown() and not shade.OnUpdate and close:IsShown())
+    R.DS.setReducedMotion(false)
     gear:OnClick()
     animate(.2)
     local dismiss=find(function(w) return w.parent and w.parent.parent==drawer and w.icon and w.icon._kind=="xRegular" end)
