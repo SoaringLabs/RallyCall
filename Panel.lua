@@ -114,9 +114,13 @@ local function addRoster(row)
     end
 end
 
-local function groupSize(row, activity)
+local function fitsGroupCap(n, cap)
     -- A cross-listed party may already exceed the smaller dungeon's limit.
-    if activity.max and row.n <= activity.max then
+    return cap and n <= cap
+end
+
+local function groupSize(row, activity)
+    if fitsGroupCap(row.n, activity.max) then
         return row.n .. "/" .. activity.max
     end
 end
@@ -4665,6 +4669,186 @@ function R.dismiss()
 end
 
 applyTransparency(R.db.transparency/100)
+end
+
+-- A passive companion to the native dialog. It never owns clicks or Escape.
+function R.createInvitationCard()
+    local w=306
+    local padX=12
+    local innerPad=padX-1
+    local card=DS.createSurface(UIParent,{w=w,h=107,bg="bgFrame",border="borderTooltip",corners=true,cornerLen=4})
+    card:Hide()
+    card:SetFrameStrata("DIALOG")
+    card:EnableMouse(false)
+
+    local header=DS.createSurface(card,{x=1,y=1,w=w-2,h=35,bg="bgTitlebar"})
+    -- Signature 1px warm-bronze top accent hairline (matches DS.createTooltip).
+    local topAccent=header:CreateTexture(nil,"OVERLAY")
+    topAccent:SetPoint("TOPLEFT",0,0)
+    topAccent:SetPoint("TOPRIGHT",0,0)
+    topAccent:SetHeight(1)
+    DS.setFill(topAccent,"accentBorder")
+    DS.addDivider(header,"HORIZONTAL",{color="borderSubtle"})
+
+    local title=DS.createText(header,{x=innerPad,y=10,w=w-2-innerPad*2-64,h=15,style="title",color="accentBright",wrap=true,spacing=2,valign="TOP"})
+    if title.SetNonSpaceWrap then title:SetNonSpaceWrap(true) end
+
+    local countBox=DS.createSurface(header,{w=56,h=16})
+    countBox:SetPoint("RIGHT",header,"RIGHT",-innerPad,0)
+    local sizeCap=DS.createText(countBox,{size=11,color="textMuted",align="RIGHT"})
+    sizeCap:SetPoint("RIGHT",countBox,"RIGHT",0,-1)
+    local sizeSlash=DS.createText(countBox,{size=10,color="textFaint",align="RIGHT",text="/"})
+    local sizeNow=DS.createText(countBox,{size=13,color="countText",align="RIGHT"})
+    -- A slight same-color shadow adds weight without changing the shared font.
+    sizeNow:SetShadowColor(DS.rgba("countText"))
+    sizeNow:SetShadowOffset(0.4,0)
+    local countRule=countBox:CreateTexture(nil,"ARTWORK")
+    countRule:SetSize(1,12)
+    DS.setFill(countRule,"textDisabled")
+
+    local noteWrap=DS.createSurface(card,{x=padX,y=0,w=w-padX*2,h=14})
+    local noteBar=DS.addAccentBar(noteWrap,2,1)
+    noteBar:SetAccent("accentBorder")
+    noteBar:SetAlpha(0.78)
+    local message=DS.createText(noteWrap,{x=9,y=0,w=w-padX*2-9,h=14,style="body",color="textPrimary",wrap=true,spacing=3,valign="TOP"})
+    if message.SetNonSpaceWrap then message:SetNonSpaceWrap(true) end
+
+    local footer=DS.createSurface(card,{x=1,y=0,w=w-2,h=31,bg="bgFooter"})
+    local footerRule=DS.addDivider(footer,"HORIZONTAL",{edge="TOP",color="borderSubtle"})
+    local roleOrder={"TANK","HEALER","DAMAGER"}
+    local slots={}
+    for _,role in ipairs(roleOrder) do
+        local icon=DS.createRoleIcon(footer,{role=role,size=16})
+        local count=DS.createText(footer,{size=13,color="countText",align="LEFT"})
+        slots[role]={icon=icon,count=count}
+    end
+    local brand=DS.createText(footer,{style="caption",color="accentDim",align="RIGHT",text=R.L("RALLYCALL")})
+    brand:SetPoint("RIGHT",footer,"RIGHT",-innerPad,0)
+    local logo=DS.createSurface(footer,{w=12,h=12})
+    logo:SetPoint("RIGHT",brand,"LEFT",-5,0)
+    DS.createLogo(logo,12)
+    logo:SetAlpha(0.88)
+
+    local unitText=(R.L("PLAYERS") or ""):match("^%s*(.-)%s*$")
+    local actSep=DS.colorize(" · ","accentDim")
+    function card:Present(popup,listing)
+        self:Hide()
+        self:ClearAllPoints()
+        -- A shown native dialog can still be waiting for its first layout.
+        local top=R.clean(popup:GetTop())
+        local bottom=top and R.clean(popup:GetBottom())
+        local popupW=R.clean(popup:GetWidth())
+        local popupScale=R.clean(popup:GetEffectiveScale())
+        local cardScale=R.clean(self:GetEffectiveScale())
+        local screenH=R.clean(UIParent:GetHeight())
+        if not bottom or top<=bottom or not popupW or popupW<=0
+            or not popupScale or popupScale<=0 or not cardScale or cardScale<=0
+            or not screenH or screenH<=0 then return false end
+        local scale=popupScale/cardScale
+        local width=math.max(288,popupW*scale)
+        local headerW=width-2
+        self:SetWidth(width)
+        header:SetWidth(headerW)
+        footer:SetWidth(headerW)
+
+        local names={}
+        local sharedMax=listing.activities[1] and listing.activities[1].max
+        for i,a in ipairs(listing.activities) do
+            names[i]=a.name
+            if a.max~=sharedMax then sharedMax=nil end
+        end
+        local showCap=fitsGroupCap(listing.n,sharedMax)
+        sizeNow:SetText(tostring(listing.n))
+        if showCap then
+            sizeCap:SetText(tostring(sharedMax))
+            sizeSlash:Show()
+            sizeSlash:ClearAllPoints()
+            sizeSlash:SetPoint("RIGHT",sizeCap,"LEFT",-2,0)
+            sizeNow:ClearAllPoints()
+            sizeNow:SetPoint("RIGHT",sizeSlash,"LEFT",-2,1)
+        else
+            sizeCap:SetText(unitText)
+            sizeSlash:Hide()
+            sizeNow:ClearAllPoints()
+            sizeNow:SetPoint("RIGHT",sizeCap,"LEFT",-2,1)
+        end
+        countRule:ClearAllPoints()
+        countRule:SetPoint("RIGHT",sizeNow,"LEFT",-9,0)
+        local countW=math.ceil(sizeCap:GetStringWidth()+(showCap and (sizeSlash:GetStringWidth()+4) or 2)+sizeNow:GetStringWidth()+10)
+        countBox:SetWidth(math.max(24,countW))
+
+        title:SetWidth(math.max(120,headerW-innerPad*2-countBox:GetWidth()-10))
+        title:SetText(table.concat(names,actSep))
+        title:SetHeight(0)
+        local titleH=math.max(14,math.ceil(title:GetStringHeight()))
+        title:SetHeight(titleH)
+        local headerH=math.max(34,titleH+20)
+        local titleY=math.floor((headerH-titleH)/2)
+        title:ClearAllPoints()
+        title:SetPoint("TOPLEFT",header,"TOPLEFT",innerPad,-titleY)
+        countBox:ClearAllPoints()
+        if titleH<=20 then
+            countBox:SetPoint("RIGHT",header,"RIGHT",-innerPad,0)
+        else
+            countBox:SetPoint("TOPRIGHT",header,"TOPRIGHT",-innerPad,-titleY)
+        end
+        header:SetHeight(headerH)
+
+        local y=1+headerH
+        -- Lua's %s misses the ideographic space. Only normalize for this check.
+        local hasNote=listing.comment and listing.comment:gsub("　",""):find("%S")~=nil
+        footerRule:SetShown(hasNote)
+        if hasNote then
+            y=y+10
+            local noteW=width-padX*2
+            noteWrap:SetWidth(noteW)
+            message:SetWidth(noteW-9)
+            -- Pass the protected recruitment token intact to the font string.
+            message:SetText(listing.comment)
+            message:SetHeight(0)
+            local h=math.max(13,math.ceil(message:GetStringHeight()))
+            message:SetHeight(h)
+            noteWrap:SetHeight(h)
+            noteWrap:ClearAllPoints()
+            noteWrap:SetPoint("TOPLEFT",padX,-y)
+            noteWrap:Show()
+            y=y+h+10
+        else
+            message:SetText("")
+            noteWrap:Hide()
+        end
+
+        footer:ClearAllPoints()
+        footer:SetPoint("TOPLEFT",1,-y)
+        local rx=innerPad
+        for _,role in ipairs(roleOrder) do
+            local slot=slots[role]
+            local count=listing.roles and listing.roles[role]
+            local zero=count==0
+            slot.icon:ClearAllPoints()
+            slot.icon:SetPoint("LEFT",footer,"LEFT",rx,0)
+            slot.icon:SetDesaturated(zero)
+            slot.icon:SetAlpha(zero and 0.44 or 1)
+            slot.count:SetText(tostring(count or "?"))
+            DS.setTextColor(slot.count,zero and "textFaint" or "countText")
+            slot.count:SetShadowColor(DS.rgba(zero and "textFaint" or "countText"))
+            slot.count:SetShadowOffset(zero and 0 or 0.4,0)
+            slot.count:ClearAllPoints()
+            slot.count:SetPoint("LEFT",slot.icon,"RIGHT",5,0)
+            rx=rx+16+5+math.max(8,math.ceil(slot.count:GetStringWidth()))+14
+        end
+        self:SetHeight(y+31+1)
+        if bottom*scale>=self:GetHeight()+6 then
+            self:SetPoint("TOP",popup,"BOTTOM",0,-6)
+        elseif top*scale+self:GetHeight()+6<=screenH then
+            self:SetPoint("BOTTOM",popup,"TOP",0,6)
+        else
+            return
+        end
+        self:Show()
+        return true
+    end
+    return card
 end
 
 function R.initPanel()

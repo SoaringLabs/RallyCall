@@ -118,7 +118,7 @@ function methods:HookScript(k,hook)
 end
 for word in ([[SetPoint ClearAllPoints SetAllPoints SetSize SetWidth SetFrameStrata
     SetOrientation SetMinMaxValues SetValueStep SetObeyStepOnDrag SetThumbTexture SetClampedToScreen SetMovable SetColorTexture SetJustifyH SetJustifyV SetTexture SetTexCoord SetWordWrap SetFont SetFontObject
-    SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag RegisterForClicks
+    SetShadowColor SetShadowOffset SetTextColor SetSpacing SetMaxLines SetEnabled EnableMouse EnableMouseWheel RegisterForDrag RegisterForClicks
     SetMultiLine SetMaxBytes SetFocus SetAutoFocus SetMaxLetters ClearFocus SetNormalTexture SetHighlightTexture SetScrollChild
     AddLine SetOwner SetText StartMoving StopMovingOrSizing]]):gmatch("%S+") do
     methods[word]=function() end
@@ -519,6 +519,202 @@ do
     else
         assert(R.startupNotice and not R.db.lastUpdateVersion)
     end
+end
+if arg[2]~="perf" then
+    local start=now
+    local api=C_LFGList
+    local results,get=api.GetSearchResults,api.GetSearchResultInfo
+    local ids={11}
+    local row={leaderName="苍穹 战斧",numMembers=36,isDelisted=false,partyGUID="raid",
+        activityIDs={838},comment="|Kt42|k",leaderGUID="Player-1"}
+    api.GetSearchResults=function() return #ids,ids end
+    api.GetSearchResultInfo=function(id)
+        if id==11 then return row end
+        return {leaderName=row.leaderName,numMembers=4,isDelisted=false,partyGUID="other",activityIDs={812}}
+    end
+    local popup=CreateFrame("Frame",nil,UIParent)
+    StaticPopup1=popup
+    popup.which="PARTY_INVITE"
+    INVITATION="%s邀请你加入队伍"
+    popup.Text=popup:CreateFontString()
+    popup.Text:SetText(INVITATION:format(row.leaderName))
+    popup:SetSize(324,96)
+    popup:Show()
+    local function receive(name,guid,roles)
+        fire("PARTY_INVITE_REQUEST",name or row.leaderName,false,false,roles or false,false,false,false,guid or "Player-1")
+    end
+    local function request(name,guid,roles)
+        receive(name,guid,roles)
+        advance(0)
+        for _,f in ipairs(frames) do if f.Present and f:IsShown() then return f end end
+    end
+    assert(not request())
+    fire(done)
+    assert(not request("苍穹") and not request(nil,"Player-2"))
+    row.leaderGUID=nil
+    ids[2]=12
+    assert(not request())
+    -- A later duplicate without a GUID cannot override an explicit mismatch.
+    local originalInfo=api.GetSearchResultInfo
+    api.GetSearchResultInfo=function(id)
+        if id==11 then return row end
+        return {leaderName=row.leaderName,leaderGUID="Player-2",numMembers=4,
+            isDelisted=false,partyGUID=row.partyGUID,activityIDs={812}}
+    end
+    ids[1],ids[2]=12,11
+    assert(not request(),"conflicting first leader GUID")
+    ids[1],ids[2]=11,12
+    assert(not request(),"conflicting last leader GUID")
+    api.GetSearchResultInfo=originalInfo
+    ids[2]=nil
+    row.numMembers=1
+    assert(not request())
+    row.numMembers=36
+    local card=assert(request())
+    local header
+    for _,f in ipairs(frames) do
+        if f.parent==card and showsLabel(f,R.activityName(838,"副本838")) then header=f end
+    end
+    assert(header)
+    local function checkSize(n,cap)
+        assert(showsLabel(header,tostring(n)) and showsLabel(header,"/")==(cap~=nil))
+        assert(showsLabel(header,cap and tostring(cap) or R.L("PLAYERS"):match("^%s*(.-)%s*$")))
+    end
+    assert(card.point[2]==popup and showsLabel(card,row.comment))
+    assert(card:GetWidth()==popup:GetWidth() and card:GetHeight()==103)
+    checkSize(36,40)
+    assert(not showsLabel(card,R.L("ROLES")) and showsLabel(card,"0") and showsLabel(card,R.L("RALLYCALL")))
+    popup:SetWidth(306)
+    assert(showsLabel(card,R.activityName(838,"副本838")))
+    popup:Hide()
+    card:OnUpdate(.1)
+    assert(not card:IsShown())
+    assert(not request())
+    popup:Show()
+    advance(.2)
+    assert(card:IsShown())
+    receive()
+    row.partyGUID="replacement"
+    advance(0)
+    assert(not card:IsShown(),"party changed before first frame")
+    row.partyGUID="raid"
+    popup:Hide()
+    assert(not request())
+    row.partyGUID="replacement"
+    popup:Show()
+    advance(.2)
+    assert(not card:IsShown(),"party changed during popup retry")
+    row.partyGUID="raid"
+    ids[2]=12
+    receive()
+    ids[2]=nil
+    advance(0)
+    assert(not card:IsShown(),"ambiguous at invitation time")
+
+    -- A role picker and a standard invitation can be visible at the same time.
+    LFGInvitePopup=CreateFrame("Frame",nil,UIParent)
+    LFGInvitePopup:SetSize(306,189)
+    LFGInvitePopupText=LFGInvitePopup:CreateFontString()
+    LFGInvitePopupText:SetText(INVITATION:format("|cff00ff00"..row.leaderName.."|r"))
+    LFGInvitePopup:Show()
+    popup:Hide()
+    assert(not request(),"unrelated role picker")
+    popup:Show()
+    advance(.2)
+    assert(card:IsShown() and card.point[2]==popup)
+    assert(request(nil,nil,true)==card and card.point[2]==LFGInvitePopup)
+    LFGInvitePopupText:SetText(INVITATION:format(row.leaderName.."二号"))
+    card:OnUpdate(.1)
+    assert(not card:IsShown(),"reused popup now belongs to another inviter")
+    LFGInvitePopup:Hide()
+    LFGInvitePopup,LFGInvitePopupText=nil,nil
+    StaticPopup2=CreateFrame("Frame",nil,UIParent)
+    StaticPopup2.which="PARTY_INVITE"
+    StaticPopup2.Text=popup.Text
+    StaticPopup2:Show()
+    assert(not request(),"two matching dialogs")
+    fire("PARTY_INVITE_CANCEL")
+    StaticPopup2:Hide()
+    StaticPopup2=nil
+    popup.Text:SetText(INVITATION:format("另一位队长"))
+    assert(not request())
+    popup.Text:SetText(INVITATION:format(row.leaderName).."\n\nqueue warning")
+    popup.GetBottom=function() return nil end
+    assert(not request() and not card.point)
+    popup.GetBottom=nil
+    advance(.2)
+    assert(card:IsShown() and card.point[2]==popup)
+    popup.GetTop=function() return nil end
+    assert(not request())
+    fire("PARTY_INVITE_CANCEL")
+    popup.GetTop=nil
+    advance(.2)
+    assert(not card:IsShown())
+    assert(request()==card)
+    row.isDelisted=true
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED",11)
+    advance(0)
+    assert(not card:IsShown() and popup:IsShown())
+    row.isDelisted=false
+    row.activityIDs={812,797,797}
+    row.numMembers=4
+    row.comment=nil
+    assert(request()==card and showsLabel(card,R.activityName(812,"黑石塔下层")..R.DS.colorize(" · ","accentDim")..R.activityName(797,"副本797")))
+    assert(card:GetWidth()==306 and card:GetHeight()==68)
+    checkSize(4,5)
+    assert(not showsLabel(card,"|Kt42|k"))
+    row.comment=" \t　\n"
+    row.numMembers=6
+    assert(request()==card and card:GetHeight()==68)
+    checkSize(6)
+    row.numMembers=4
+    row.activityIDs={838,812}
+    assert(request()==card)
+    checkSize(4)
+    local reads=0
+    for i=2,100 do ids[i]=100+i end
+    api.GetSearchResultInfo=function(id)
+        reads=reads+1
+        if id==11 or id==12 then return originalInfo(id) end
+        return {leaderName="other"..id,numMembers=2,isDelisted=false,partyGUID="group"..id}
+    end
+    for i=2,21 do fire("LFG_LIST_SEARCH_RESULT_UPDATED",ids[i]); advance(.05) end
+    assert(reads<=20 and card:IsShown(),"unrelated changes must not rescan all listings")
+    reads=0
+    for i=1,10 do
+        row.comment="updated "..i
+        fire("LFG_LIST_UPDATE_SEARCH_RESULTS")
+        advance(.01)
+    end
+    advance(.2)
+    assert(reads<=200 and showsLabel(card,"updated 10"),"coalesced refresh must reflect last change")
+    ids[2]=12
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED",12)
+    advance(.2)
+    assert(not card:IsShown(),"new conflicting result must invalidate card")
+    api.GetSearchResultInfo=originalInfo
+    ids={11}
+    assert(request()==card)
+    fire("GROUP_JOINED")
+    assert(not card:IsShown() and request()==card)
+    fire("PLAYER_REGEN_DISABLED")
+    assert(not card:IsShown() and not request())
+    fire("PLAYER_REGEN_ENABLED")
+    assert(request()==card)
+    fire("PARTY_INVITE_CANCEL")
+    assert(not card:IsShown() and request()==card)
+    advance(start+299-now)
+    card:OnUpdate(.1)
+    assert(card:IsShown() and request()==card)
+    advance(1)
+    card:OnUpdate(.1)
+    assert(not card:IsShown() and not request() and popup:IsShown() and #requests==0)
+    popup:Hide()
+    StaticPopup1,INVITATION=nil,nil
+    now=start
+    fire("PLAYER_ENTERING_WORLD")
+    api.GetSearchResults,api.GetSearchResultInfo=results,get
+    print("PASS invitation identity, freshness, multiple activities and native popup lifetime")
 end
 local function testUpgrade()
     local notice=assert(R.startupNotice)
@@ -1805,8 +2001,8 @@ local bgActivity=R.activity(1118,"奥特兰克山谷",118,60,40)
 local bg={}
 for k,v in pairs(first) do bg[k]=v end
 bg.activity,bg.n=bgActivity,12
-local teamHeader=findWidget(function(w) return w.text=="团队" end)
 local noteHeader=findWidget(function(w) return w.text=="说明" end)
+local teamHeader=findWidget(function(w) return w.parent==noteHeader.parent and w.text=="团队" end)
 local dungeonWidth=owner.note:GetWidth()
 assert(dungeonWidth==329 and owner.intro.point[2]==action.point[2]+64,"reserve a separate introduction button")
 R.selected,R.rows=c,{}
@@ -2229,7 +2425,7 @@ end
 assert(action.w==58 and owner.intro.w==58 and edge==owner:GetWidth()-R.DS.space.lg)
 assert(edge<=owner:GetWidth() and owner.note:GetWidth()>=329)
 for text,cell in pairs({["活动"]=owner.activity,["队长"]=owner.leader,["团队"]=owner.composition,["说明"]=owner.note,["联系"]=action}) do
-    local header=findWidget(function(w) return w.text==text end)
+    local header=findWidget(function(w) return w.parent==noteHeader.parent and w.text==text end)
     assert(header.point[2]==cell.point[2])
 end
 assert(sort.point[2]+sort.caption.point[2]==owner.number.point[2])
