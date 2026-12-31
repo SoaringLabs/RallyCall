@@ -1,0 +1,44 @@
+{
+  "version": "0.2.1",
+  "title": "Group details on invites, raid join messages, and role filters",
+  "changes": {
+    "new": [
+      [
+        "**Invitation details.** When the inviting leader matches a single group in your search results from the last five minutes, RallyCall shows its activities, size, roles, and recruitment note beside the game’s invite. If the match is unclear, you’ll see just the original invite.",
+        "**邀请详情。** 收到队长的邀请时，如果能在最近 5 分钟的搜索结果中匹配到唯一一支队伍，邀请框旁会显示活动、人数、职责配置和招募说明。无法确认时，只显示游戏原有的邀请框。"
+      ],
+      [
+        "**Raid join messages.** Save up to five templates per character in **Settings → Raid Rules**. Choose a **Join message** when creating or editing a raid listing, or leave it set to **None**. Players who join within three seconds share one message in party or raid chat.",
+        "**入团提醒。** 在「设置 → 团规」中，每个角色最多可保存 5 条模板。创建或编辑团本招募时，可选一条「入团提醒」，默认「不发送」。3 秒内多人入队只发一次，转团前发到小队频道，转团后发到团队频道。"
+      ],
+      [
+        "**Raid role filters.** Use **Tank** and **Healer** to find raids with 0, 1, or 2+ tanks and 0, 1, 2, 3, or 4+ healers. Dungeon filters stay separate.",
+        "**团本职责筛选。** 点击「坦克」或「治疗」，按已登记的人数筛选团队。坦克可选 0、1、2 人及以上，治疗可选 0、1、2、3、4 人及以上。团本和地下城分别保留筛选条件。"
+      ],
+      [
+        "**Player zones.** The **Zone** column in **Find Players** shows each player’s last known location. Hover over a shortened zone name to read it in full.",
+        "**玩家位置。** 「查找玩家」新增「所在区域」一列，显示游戏最近返回的玩家位置。区域名显示不全时，悬停可查看全名。"
+      ]
+    ],
+    "improved": [
+      [
+        "Role filters take up less space in **Find Groups**. When a group lists multiple activities, hover over **Hide multi-listed** to preview which groups will disappear. Click to hide them or bring them back without a new search.",
+        "「查找队伍」的职责筛选更紧凑了。遇到同时招募多个活动的队伍时，悬停「隐藏多副本队」或「隐藏多团本队」可预览受影响的队伍。点击隐藏，再点一次恢复，无需重新搜索。"
+      ],
+      [
+        "Press Esc to dismiss the topmost menu or dialog first. If you reopen **Settings** while it’s closing, the panel slides back from its current position.",
+        "按 Esc 会优先关闭最上层的菜单或弹窗。「设置」面板收起时再次打开，会从当前位置滑回。"
+      ]
+    ],
+    "fixed": [
+      [
+        "Groups listed for multiple activities now show the size limit for the activity named in the row. If the limits differ, hover over the row to see the size for each matching activity.",
+        "修复了多活动队伍人数上限显示错误的问题。列表按行首的活动显示人数上限，若不同活动的上限不同，悬停可分别查看每项匹配活动的人数和上限。"
+      ]
+    ]
+  },
+  "support": [
+    "For WoW Forever 1.60.1. The UI supports English and Simplified Chinese. In-game testing has been limited to the Chinese region.",
+    "适用于《魔兽世界：无限》1.60.1。界面支持英文和简体中文，目前仅在国服进行过实机测试。"
+  ]
+}

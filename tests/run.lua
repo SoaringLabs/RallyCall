@@ -975,9 +975,8 @@ if arg[2]=="preview" then
         owner.row.leader=original
         print("PASS English block menu, literal search, single and bulk removal, undo")
     end
-    for _,widget in ipairs(frames) do
-        if widget.text=="Find Players" then widget.parent:OnClick(); break end
-    end
+    -- The update notice can also contain a non-interactive “Find Players” label.
+    resultAction("Find Players"):OnClick()
     do
         local player=C_LFGList.GetSearchResultPlayerInfo
         info.numMembers=1
