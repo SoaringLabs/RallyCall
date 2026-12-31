@@ -363,20 +363,21 @@ local function rowWidget(parent,solo,activityFilter)
     local function syncVisual(refreshActivity)
         local menuTarget = blockMenu and blockMenu:IsOpen() and blockMenu.widget == b and b.row and b.row.key == blockMenu.key
         local hovered = b._rowHover or b._btnHover or menuTarget
-        local alpha = b.row and maskAlpha(b.row) or 0
-        DS.fade(b.mask, alpha, DS.motion.row)
-        b.dimMark:SetAccent(alpha > 0 and "accentDim" or nil)
         local preview = not solo and activityFilter.preview and b.row and b.row.multiActivity and not b.row.pinned
+        local dimmedAlpha = b.row and maskAlpha(b.row) or 0
+        local alpha = preview and math.max(dimmedAlpha, 0.56) or dimmedAlpha
+        DS.fade(b.mask, alpha, DS.motion.row)
+        b.dimMark:SetAccent(not preview and dimmedAlpha > 0 and "accentDim" or nil)
         if refreshActivity and b.row then
             local extra = #b.row.names - 1
             local color = preview and "accentBright" or b.row.delisted and "delistedText" or "accentDim"
             b.activity:SetText(b.row.activity.name .. (extra > 0 and " " .. DS.colorize("+"..extra, color) or ""))
         end
         if preview then
-            DS.setFill(b.bg, "bgControlActive")
-            DS.setFill(b.divider, "accentBorder")
+            DS.setFill(b.bg, "rowBg")
+            DS.setFill(b.divider, "borderRow")
             b.accent:SetAccent("accent")
-            DS.setTextColor(b.activity, "accentBright")
+            DS.setTextColor(b.activity, "textSecondary")
         elseif b.row and b.row.delisted then
             DS.setFill(b.bg, "rowDelisted")
             DS.setFill(b.divider, "borderRow")
@@ -404,10 +405,10 @@ local function rowWidget(parent,solo,activityFilter)
             DS.setTextColor(b.activity, hovered and "textPrimary" or "textSecondary")
         end
         local secondary = b.invite or b.intro
-        local dimmed = alpha > 0
-        local opacity = dimmed and 0.76 or 1
-        if not b.invite or secondary._enabled then secondary:SetParentHovered(hovered, dimmed) end
-        b.action:SetParentHovered(hovered, dimmed)
+        local rowDimmed = alpha > 0
+        local opacity = preview and 0.45 or (rowDimmed and 0.76 or 1)
+        if not b.invite or secondary._enabled then secondary:SetParentHovered(hovered and not preview, rowDimmed) end
+        b.action:SetParentHovered(hovered and not preview, rowDimmed)
         DS.fade(secondary, opacity, DS.motion.row)
         DS.fade(b.action, opacity, DS.motion.row)
     end
@@ -1190,74 +1191,6 @@ local function resultMessage(parent,o)
     return box
 end
 
--- Keep the action next to the rows it affects. Reserve space only while it is visible.
-local function createActivityFilter(parent, scroll, widgets)
-    local height = 30
-    local bar = DS.createSurface(parent, {x=0,y=LIST_Y,w=BODY_W,h=height,bg="bgControl"})
-    local edge = DS.addAccentBar(bar, 2)
-    DS.addDivider(bar, "HORIZONTAL", {color="borderRowPinned"})
-    local label = DS.createText(bar, {x=COLS.activity.x,y=0,w=LIST_W-200,h=height,color="textPrimary"})
-    bar:Hide()
-    bar.active, bar.inset = false, 0
-
-    local function preview(enabled)
-        if bar.preview == enabled then return end
-        bar.preview = enabled
-        for _, b in ipairs(widgets) do
-            if b.row and b.row.multiActivity and not b.row.pinned then b.syncVisual(true) end
-        end
-    end
-    local function stopPreview() preview(false) end
-    local toggle = DS.createButton(bar, {
-        w=english and 134 or 94, h=22, variant="primary",
-        onEnter=function() preview(not bar.active) end, onLeave=stopPreview,
-        onClick=function()
-            stopPreview()
-            bar.active = not bar.active
-            R.draw(true)
-        end,
-    })
-    bar:HookScript("OnHide", stopPreview)
-
-    function bar:Refresh(category, stats)
-        self.emptyDetail, self.emptyAction = nil, nil
-        local n = stats and stats.multi or 0
-        local show = category and (n > 0 or self.active)
-        if show then
-            local kind = R.L(category == 2 and "MULTI_DUNGEONS" or category == 114 and "MULTI_RAIDS" or "MULTI_ACTIVITIES")
-            local suffix = n == 1 and "_ONE" or ""
-            if self.active and n > 0 and stats.matched == 0 then
-                -- The empty state owns the restore action when every eligible group is hidden.
-                self.emptyDetail = n == 1 and R.L("MULTI_ALL_ONE"):format(kind) or R.L("MULTI_ALL"):format(n, kind)
-                self.emptyAction = R.L("MULTI_SHOW"..suffix):format(n)
-                show = false
-            elseif n == 0 then
-                label:SetText(R.L("MULTI_NONE"):format(kind))
-                toggle:SetLabel(R.L("MULTI_DISABLE"))
-            else
-                local message = self.active and "MULTI_HIDDEN" or "MULTI_OFFER"
-                label:SetText(R.L(message..suffix):format(DS.colorize(n, "accentBright"), kind))
-                toggle:SetLabel(R.L(self.active and "MULTI_RESTORE" or "MULTI_HIDE"..suffix))
-            end
-        end
-        if show then
-            self:SetSurface(self.active and "accentTint" or "bgControl")
-            edge:SetAccent(self.active and "accent" or nil)
-            DS.setTextColor(label, self.active and "accentBright" or "textPrimary")
-            local slot = math.max(english and 306 or 224, math.ceil(measureWidth(label)) + DS.space.md)
-            toggle:SetPoint("TOPLEFT", COLS.activity.x + slot, -4)
-        end
-        local inset = show and height or 0
-        if self.inset == inset then return end
-        self.inset = inset
-        self:SetShown(inset > 0)
-        scroll.view:SetPoint("TOPLEFT", 0, -LIST_Y-inset)
-        scroll.track:SetPoint("TOPLEFT", LIST_W+3, -LIST_Y-inset)
-        scroll:SetViewportHeight(LIST_H-inset)
-    end
-    return bar
-end
-
 local function footerStatus(parent)
     local box=DS.createSurface(parent,{x=334,y=4,w=360,h=24})
     local dot=DS.createSurface(box,{w=5,h=5,bg="textMuted"})
@@ -1585,28 +1518,260 @@ bar.closeButton = DS.createButton(bar, {
     onClick = function() R.closePanel() end,
 })
 
--- Session-local group filters. Only the role choices pause outside dungeons.
-local filters, roleGroups = {}, {}
-local roleChoices = {[2]="none", [3]="has"}
-local controls = DS.createSurface(query, {x=selectX+selectW+14, y=0, w=420, h=QUERY_H})
+-- Session-local group filters. Role pills pause outside dungeons; multi-activity pill appears on demand.
+local groupWidgets, playerWidgets, display = {}, {}, {}
+local filters, rolePills, roleMenus = {}, {}, {}
+local roleOrder = { "TANK", "HEALER" }
+local controlsX = selectX + selectW + 14
+local controls = DS.createSurface(query, {x=controlsX, y=0, w=refreshX - controlsX - 8, h=QUERY_H})
 DS.addDivider(controls, "VERTICAL", {x=0, insetTop=9, insetBottom=9, color="borderControl"})
 
-local function addRoleGroup(x, role, label)
-    local icon = DS.createRoleIcon(controls,{role=role,size=DS.size.detailIcon})
-    icon:ClearAllPoints()
-    icon:SetPoint("LEFT", controls, "LEFT", x, 0)
-    roleGroups[role] = DS.createSlidingSegments(controls, {
-        x=x+24, y=TITLE_CONTROL_Y, width=56, widths=english and {38,62,68} or nil, h=DS.size.controlSm, labels={R.L("ANY"), R.L("ROLE_FILTER_NO"):format(label), R.L("ROLE_FILTER_HAS"):format(label)},
-        onSelect=function(index)
-            local choice = roleChoices[index]
-            if filters[role] == choice then filters[role] = nil
-            else filters[role] = choice end
+local activityFilter = { active = false, preview = false, multiCount = 0 }
+local function setMultiPreview(enabled)
+    local nextState = enabled == true
+    if activityFilter.preview == nextState then return end
+    activityFilter.preview = nextState
+    for _, b in ipairs(groupWidgets) do
+        if b.row and b.row.multiActivity and not b.row.pinned then b.syncVisual(true) end
+    end
+end
+local function closeRoleMenus(instant)
+    for _, pop in pairs(roleMenus) do pop:SetOpen(false, instant) end
+end
+
+local function addRolePill(role, label)
+    local menuW = english and 112 or 104
+    local choices = {
+        { value = nil, label = R.L("ANY") },
+        { value = "none", label = R.L("ROLE_FILTER_NO"):format(label) },
+        { value = "has", label = R.L("ROLE_FILTER_HAS"):format(label) },
+    }
+    local btn
+    btn = DS.createButton(controls, {
+        y = TITLE_CONTROL_Y, w = 82, h = DS.size.controlSm,
+        variant = "secondary", textStyle = "caption", align = "LEFT",
+        padLeft = 24, padRight = 22, label = label,
+        onClick = function()
+            local pop = roleMenus[role]
+            if pop:IsOpen() then pop:SetOpen(false); return end
+            R.dismiss()
+            pop:SetOpen(true)
+        end,
+    })
+    btn.role = role
+    btn.baseLabel = label
+    btn.choices = choices
+    btn.roleIcon = DS.createRoleIcon(btn, { role = role, size = 16 })
+    btn.roleIcon:ClearAllPoints()
+    btn.roleIcon:SetPoint("LEFT", btn, "LEFT", 5, 0)
+    btn.chevron = DS.createIcon(btn, "chevron", {
+        size = 8, thickness = 1.2, direction = "down", color = "textMuted",
+        point = "RIGHT", relTo = btn, relPoint = "RIGHT", ox = -8, oy = 0,
+    })
+    btn.clearBtn = DS.createButton(btn, {
+        w = 18, h = 18, variant = "ghost", icon = "close", iconSize = 8, iconOnly = true,
+        onEnter = function()
+            btn._hovered = true
+            btn:ApplyStyle()
+        end,
+        onLeave = function()
+            btn._hovered = false
+            btn:ApplyStyle()
+        end,
+        onClick = function()
+            filters[role] = nil
+            closeRoleMenus()
             R.draw(true)
         end,
     })
+    btn.clearBtn:ClearAllPoints()
+    btn.clearBtn:SetPoint("RIGHT", btn, "RIGHT", -3, 0)
+    btn.clearBtn:SetFrameLevel(btn:GetFrameLevel() + 2)
+    btn.clearBtn:Hide()
+
+    local pop = DS.createPopover(body, {
+        stack = R.overlayStack, trigger = btn, anchor = btn,
+        w = menuW, h = #choices * 24 + 8,
+    })
+    pop.items = {}
+    for i, opt in ipairs(choices) do
+        local item = DS.createButton(pop, {
+            x = 4, y = 4 + (i - 1) * 24, w = menuW - 8, h = 24,
+            variant = "ghost", textStyle = "caption", align = "LEFT",
+            padLeft = 8, padRight = 20, label = opt.label,
+            onClick = function()
+                filters[role] = opt.value
+                pop:SetOpen(false)
+                R.draw(true)
+            end,
+        })
+        item.choiceValue = opt.value
+        item.check = DS.createIcon(item, "check", {
+            size = 9, color = "accentBright", point = "RIGHT", ox = -7,
+        })
+        item.check:Hide()
+        pop.items[i] = item
+    end
+    function pop:SetItemsEnabled(open)
+        for _, item in ipairs(self.items) do item:EnableMouse(open) end
+    end
+    function btn:SetOpen(open)
+        self._menuOpen = open == true
+        local active = filters[role] ~= nil or self._menuOpen
+        self:SetState(active and "active" or "default")
+        self.chevron:SetColor(self._menuOpen and "accentBright" or "textMuted")
+    end
+    function btn:SetOpenProgress(value)
+        self.chevron:SetChevronProgress(value)
+    end
+    rolePills[role] = btn
+    roleMenus[role] = pop
 end
-addRoleGroup(12, "TANK", R.L("TANK"))
-addRoleGroup(224, "HEALER", R.L("HEALER"))
+addRolePill("TANK", R.L("TANK"))
+addRolePill("HEALER", R.L("HEALER"))
+
+local multiBtn
+local function multiKindWord(category)
+    return R.L(category == 2 and "MULTI_DUNGEONS" or category == 114 and "MULTI_RAIDS" or "MULTI_ACTIVITIES")
+end
+local function multiHideLabel(category)
+    return R.L(category == 2 and "MULTI_HIDE_DUNGEON" or category == 114 and "MULTI_HIDE_RAID" or "MULTI_HIDE_ACTIVITY")
+end
+local function showMultiTooltip()
+    if not multiBtn or not multiBtn:IsShown() then return end
+    local kind = multiKindWord(activityFilter.category)
+    local n = activityFilter.multiCount or 0
+    tip:Begin(multiBtn, { anchor = "BOTTOM", minWidth = 228, maxWidth = 280, gap = 4 })
+    tip:AddTitle(R.L("MULTI_TIP_TITLE"):format(kind), "accentBright")
+    local desc
+    if activityFilter.active then
+        if n == 0 then desc = R.L("MULTI_TIP_NONE"):format(kind)
+        elseif n == 1 then desc = R.L("MULTI_TIP_ON_ONE"):format(kind)
+        else desc = R.L("MULTI_TIP_ON"):format(n, kind) end
+    else
+        if n == 1 then desc = R.L("MULTI_TIP_OFF_ONE"):format(kind)
+        else desc = R.L("MULTI_TIP_OFF"):format(n, kind) end
+    end
+    tip:AddLine(desc, "textSecondary", { style = "caption", wrap = true, spacing = 2, padTop = 2 })
+    tip:Finish()
+end
+multiBtn = DS.createButton(controls, {
+    y = TITLE_CONTROL_Y, w = 112, h = DS.size.controlSm,
+    variant = "secondary", textStyle = "caption", align = "LEFT",
+    padLeft = 10, padRight = 10, label = R.L("MULTI_HIDE_DUNGEON"),
+    onEnter = function()
+        if not activityFilter.active and (activityFilter.multiCount or 0) > 0 then
+            setMultiPreview(true)
+        end
+        showMultiTooltip()
+    end,
+    onLeave = function(self)
+        setMultiPreview(false)
+        tip:HideFor(self)
+    end,
+    onClick = function(self)
+        closeRoleMenus()
+        setMultiPreview(false)
+        activityFilter.active = not activityFilter.active
+        R.draw(true)
+        if tip:IsOwned(self) then showMultiTooltip() end
+    end,
+})
+multiBtn.closeIcon = DS.createIcon(multiBtn, "close", {
+    size = 8, color = "accentBright", point = "RIGHT", relTo = multiBtn, relPoint = "RIGHT", ox = -7, oy = 0,
+})
+multiBtn.closeIcon:Hide()
+multiBtn:HookScript("OnHide", function(self)
+    setMultiPreview(false)
+    tip:HideFor(self)
+end)
+activityFilter.button = multiBtn
+
+local clearGroupBtn = DS.createButton(controls, {
+    y = TITLE_CONTROL_Y, w = english and 46 or 42, h = DS.size.controlSm,
+    variant = "ghost", textStyle = "caption", label = R.L("CLEAR"),
+    onClick = function()
+        closeRoleMenus()
+        setMultiPreview(false)
+        filters = {}
+        activityFilter.active = false
+        R.draw(true)
+    end,
+})
+clearGroupBtn:Hide()
+
+function activityFilter:Refresh(showGroups, showRoles, category, stats)
+    self.emptyDetail, self.emptyAction = nil, nil
+    self.category = category
+    local n = stats and stats.multi or 0
+    self.multiCount = n
+
+    if not showRoles then closeRoleMenus(true) end
+    if showGroups and self.active and n > 0 and stats and stats.matched == 0 then
+        local kind = multiKindWord(category)
+        local suffix = n == 1 and "_ONE" or ""
+        self.emptyDetail = n == 1 and R.L("MULTI_ALL_ONE"):format(kind) or R.L("MULTI_ALL"):format(n, kind)
+        self.emptyAction = R.L("MULTI_SHOW"..suffix):format(n)
+    end
+
+    local showMulti = showGroups == true and (self.active or (R.updated and n > 0))
+    if not showMulti or self.active or n == 0 then setMultiPreview(false) end
+
+    local x, gap, activeCount = 12, 6, 0
+    for _, role in ipairs(roleOrder) do
+        local btn, pop = rolePills[role], roleMenus[role]
+        btn:SetShown(showRoles == true)
+        if showRoles then
+            local choice = filters[role]
+            local active = choice ~= nil
+            if active then activeCount = activeCount + 1 end
+            local text = choice == "none" and R.L("ROLE_FILTER_NO"):format(btn.baseLabel)
+                or choice == "has" and R.L("ROLE_FILTER_HAS"):format(btn.baseLabel)
+                or btn.baseLabel
+            btn:SetLabel(text)
+            btn:SetState((active or btn._menuOpen) and "active" or "default")
+            btn.chevron:SetShown(not active)
+            btn.clearBtn:SetShown(active)
+            local w = math.max(english and 68 or 66, 24 + math.ceil(measureWidth(btn.caption)) + 22)
+            btn:SetButtonWidth(w, 22)
+            btn:ClearAllPoints()
+            btn:SetPoint("TOPLEFT", x, -TITLE_CONTROL_Y)
+            x = x + w + gap
+            for _, item in ipairs(pop.items) do
+                local selected = item.choiceValue == choice
+                item:SetState(selected and "active" or "default")
+                item.check:SetShown(selected)
+            end
+        end
+    end
+
+    multiBtn:SetShown(showMulti)
+    if showMulti then
+        if self.active then activeCount = activeCount + 1 end
+        local label = multiHideLabel(category)
+        multiBtn:SetLabel(label)
+        multiBtn:SetState(self.active and "active" or "default")
+        multiBtn.closeIcon:SetShown(self.active)
+        local rightPad = self.active and 22 or 10
+        local w = 10 + math.ceil(measureWidth(multiBtn.caption)) + rightPad
+        multiBtn:SetButtonWidth(w, rightPad)
+        multiBtn:ClearAllPoints()
+        multiBtn:SetPoint("TOPLEFT", x, -TITLE_CONTROL_Y)
+        x = x + w + gap
+        if tip:IsOwned(multiBtn) then showMultiTooltip() end
+    else
+        tip:HideFor(multiBtn)
+    end
+
+    local showClear = (showRoles or showMulti) and activeCount >= 2
+    clearGroupBtn:SetShown(showClear)
+    if showClear then
+        clearGroupBtn:ClearAllPoints()
+        clearGroupBtn:SetPoint("TOPLEFT", x, -TITLE_CONTROL_Y)
+    end
+    controls:SetShown(showRoles == true or showMulti)
+end
+
 local classes,roles={},{}
 function R.resetPlayerFilters()
     for k in pairs(classes) do classes[k]=nil end
@@ -1615,7 +1780,8 @@ end
 local function clearFilters()
     if players then
         R.resetPlayerFilters()
-    elseif controls:IsShown() then
+    else
+        closeRoleMenus()
         filters = {}
     end
     R.draw(true)
@@ -1865,8 +2031,6 @@ local listScroll = DS.createScrollArea(body, {
     onScroll = function(y) tip:Hide();bindViewport(y) end,
 })
 
-local groupWidgets,playerWidgets,display={},{},{}
-local activityFilter = createActivityFilter(body, listScroll, groupWidgets)
 local emptyState = resultMessage(body, {
     x = 0,
     y = LIST_Y,
@@ -2242,11 +2406,6 @@ local function draw(reset)
     actionHeader:SetWidth(R.db.showIntro and actionW or whisperW)
     local showGroups = not players and R.selected ~= nil
     local showRoles = showGroups and R.selected.category == 2
-    controls:SetShown(showRoles)
-    for role, group in pairs(roleGroups) do
-        local choice = filters[role]
-        group:Select(choice == "none" and 2 or choice == "has" and 3 or 1, not showRoles)
-    end
     local applied,stats,counts
     if players then
         display,stats,counts=R.players(R.rows,pinned,classes,roles)
@@ -2258,7 +2417,7 @@ local function draw(reset)
         display,stats=R.visible(R.rows,pinned,R.sortMode,roleFilters,true,singleOnly)
     end
 
-    activityFilter:Refresh(showGroups and R.updated and R.selected.category, stats)
+    activityFilter:Refresh(showGroups, showRoles, showGroups and R.selected.category, stats)
     listScroll:SetContentHeight(#display * ROW_H)
 
     if not reset and anchor then
@@ -2386,7 +2545,7 @@ function R.confirmBlock(widget)
         titleRGB = widget.row.class and { r, g, b } or nil,
         titleColor = "accentBright",
         fallbackX = leaderX,
-        fallbackY = LIST_Y + activityFilter.inset + (widget.index - 1) * ROW_H - blockMenu.scroll + math.floor(ROW_H / 2),
+        fallbackY = LIST_Y + (widget.index - 1) * ROW_H - blockMenu.scroll + math.floor(ROW_H / 2),
     })
     if widget.syncVisual then widget.syncVisual() end
 end
@@ -3520,7 +3679,7 @@ end
 function R.releaseList()
     display,dimmed,catalog,catalogAt={},{},nil,nil
     filteredOut,allBlocked=false,false
-    activityFilter:Refresh(nil)
+    activityFilter:Refresh(false, false, nil, nil)
     mapReturn = nil
     for _,pool in ipairs({groupWidgets,playerWidgets}) do
         for _,b in ipairs(pool) do if b.row then paint(b,nil) end end
@@ -4495,6 +4654,7 @@ function R.dismiss()
     if blockedModal then blockedModal.shade:Hide() end
     if undoBlock and not frame:IsShown() then undoBlock:Hide() end
     if classMenu then classMenu:SetOpen(false, not frame:IsShown()) end
+    closeRoleMenus(not frame:IsShown())
     drawer:Hide()
     menu:Close(not frame:IsShown())
     tip:Hide()
