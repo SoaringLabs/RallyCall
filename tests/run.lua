@@ -671,10 +671,12 @@ if arg[2]=="preview" then
         listing:OnEnter()
         assert(showsLabel(R.DS.getTooltip(), "Matched: Lower Blackrock Spire 4/5, Upper Blackrock Spire 4/10"))
         listing:OnLeave()
-        local hide=resultAction("Hide this group")
-        assert(showsLabel(hide.parent,R.DS.colorize("1","accentBright").." group listed for multiple dungeons"))
+        local hide=resultAction("Hide multi-listed")
+        hide:OnEnter()
+        assert(showsLabel(R.DS.getTooltip(),"1 group is listed for multiple dungeons. Your multi-select search stays intact."))
         hide:OnClick()
-        assert(not listing:IsShown() and showsLabel(R.panel,"No matching groups") and not hide.parent:IsShown())
+        hide:OnLeave()
+        assert(not listing:IsShown() and showsLabel(R.panel,"No matching groups") and hide.closeIcon:IsShown())
         resultAction("Show this group"):OnClick()
         assert(listing:IsShown() and #multiCalls==2)
         local oldResults=C_LFGList.GetSearchResults
@@ -685,9 +687,12 @@ if arg[2]=="preview" then
         end
         R.request("manual")
         fire(done)
-        resultAction("Hide these groups"):OnClick()
-        assert(showsLabel(hide.parent,"Hiding "..R.DS.colorize("2","accentBright").." groups listed for multiple dungeons"))
-        resultAction("Show again"):OnClick()
+        hide:OnEnter()
+        hide:OnClick()
+        assert(showsLabel(R.DS.getTooltip(),"Hiding 2 groups listed for multiple dungeons. Click to show them again."))
+        hide:OnClick()
+        hide:OnLeave()
+        assert(not hide.closeIcon:IsShown())
         assert(#multiCalls==3)
         C_LFGList.GetSearchResults=oldResults
         C_LFGList.Search = oldSearch
