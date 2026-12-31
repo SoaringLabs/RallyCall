@@ -3738,28 +3738,15 @@ local function animateSettings(open)
     settingsOpen = open
     local start = drawer:IsShown() and settingsShade:GetAlpha() or 0
     local goal = open and 1 or 0
-    local duration = (open and DS.motion.menu or DS.motion.panel) * math.abs(goal-start)
-    local elapsed = 0
     if open then
         renderSettings(start)
         bar.closeButton:Hide()
         settingsShade:Show()
         drawer:Show()
     end
-    local function step(_, dt)
-        elapsed = elapsed + dt
-        if elapsed >= duration then
-            settingsShade:SetScript("OnUpdate", nil)
-            renderSettings(goal)
-            if not open then drawer:Hide() end
-            return
-        end
-        local t = elapsed/duration
-        local progress = open and (1-(1-t)^2) or t^2
-        renderSettings(start+(goal-start)*progress)
-    end
-    settingsShade:SetScript("OnUpdate", step)
-    step(nil, 0)
+    -- Keep the host surface unclipped so the raid picker can extend beyond its page.
+    DS.transition(settingsShade, start, goal, open and DS.motion.menu or DS.motion.panel,
+        renderSettings, function() if not open then drawer:Hide() end end)
 end
 local function positionPanel()
     frame:ClearAllPoints()
