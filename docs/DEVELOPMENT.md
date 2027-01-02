@@ -8,7 +8,7 @@ Before running tests on a fresh checkout, check out [SoaringUI](https://github.c
 
 `SoaringUI.json` lists the components and textures. The generated `SoaringUI.lua` stays beside the TOC for local testing and is excluded from Git. Both ZIP variants include it and reuse the root textures and licenses. Players need no separate addon.
 
-RallyCall embeds SoaringUI 1.1.0. From the RallyCall root, preview an upgrade with `python3 ../SoaringUI/scripts/soaringui.py upgrade . --dry-run` using a checkout of the target release. After review, replace `--dry-run` with `--pin`. Update the runtime version assertion in `tests/run.lua`, commit the manifest and lock together, and test both packages. The generated Lua stays out of Git.
+RallyCall embeds SoaringUI 1.2.0. From the RallyCall root, preview an upgrade with `python3 ../SoaringUI/scripts/soaringui.py upgrade . --dry-run` using a checkout of the target release. After review, replace `--dry-run` with `--pin`. Update the runtime version assertion in `tests/run.lua`, commit the manifest and lock together, and test both packages. The generated Lua stays out of Git.
 
 Settings use `DS.transition` to animate the shade and the 458-unit panel together over 18 units. The panel keeps its own surface so the raid picker can extend beyond the page. A clipped Drawer would crop the menu. The shade background remains independent for opacity previews.
 

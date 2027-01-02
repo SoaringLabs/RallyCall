@@ -2171,6 +2171,7 @@ blockedEntry = DS.createButton(footerBar, {
     w = 110,
     h = 22,
     variant = "footerEntry",
+    colorMotion = "control",
     textStyle = "caption",
     align = "LEFT",
     padLeft = DS.space.md,
@@ -2199,8 +2200,8 @@ blockedEntry.countLabel = DS.createText(blockedEntry, {
 blockedEntry.countLabel:SetPoint("RIGHT", blockedEntry, "RIGHT", -countInset, 0)
 blockedEntry._count = 0
 local baseBlockedEntryStyle = blockedEntry.ApplyStyle
-function blockedEntry:ApplyStyle()
-    baseBlockedEntryStyle(self)
+function blockedEntry:ApplyStyle(instant)
+    baseBlockedEntryStyle(self, instant)
     local color = self._state == "active" and "accentBright"
         or (self._count and self._count > 0) and "accent"
         or self._hovered and "textMuted" or "textFaint"
@@ -3596,7 +3597,7 @@ end
 local catDivider = DS.addDivider(menu, "VERTICAL", {x=CATEGORY_W-1, color="borderSubtle"})
 for index, category in ipairs(R.categories) do
     local cb = DS.createButton(menu, {
-        x=4, y=4+(index-1)*MENU_ROW_H, w=CATEGORY_W-8, h=MENU_ROW_H, variant="menuItem",
+        x=4, y=4+(index-1)*MENU_ROW_H, w=CATEGORY_W-8, h=MENU_ROW_H, variant="menuItem", colorMotion="row",
         align="LEFT", padLeft=12, padRight=28, accentBar=true, label=R.L(category.key),
         onClick=function() showCategory(category.id) end,
     })
@@ -3803,7 +3804,14 @@ function menu:SetItemsEnabled(enabled)
         if not enabled then button:SetScript("OnUpdate", nil) end
         button:EnableMouse(enabled)
     end
-    for _, button in pairs(categoryButtons) do button:EnableMouse(enabled) end
+    for _, button in pairs(categoryButtons) do
+        -- A reversed exit never reaches OnHide to clear the previous hover.
+        if not enabled and button._hovered then
+            button._hovered = false
+            button:ApplyStyle()
+        end
+        button:EnableMouse(enabled)
+    end
     for _, button in ipairs(menuItems) do
         button:EnableMouse(enabled)
         if button.pinBtn then button.pinBtn:EnableMouse(enabled) end
@@ -4493,7 +4501,7 @@ local function buildSettings()
         local page = DS.createSurface(drawer,{x=navWidth,y=TITLE_H,w=314,h=BODY_H-TITLE_H})
         pages[index] = page
         buttons[index] = DS.createButton(nav,{
-            x=7,y=y,w=navWidth-15,h=31,label=title,variant="menuItem",icon=icon,
+            x=7,y=y,w=navWidth-15,h=31,label=title,variant="menuItem",colorMotion="row",icon=icon,
             iconSize=12,iconGap=DS.space.md,align="LEFT",padLeft=10,accentBar=true,
             onClick=function() selectPage(index) end,
         })

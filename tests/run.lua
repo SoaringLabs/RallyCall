@@ -4,7 +4,7 @@ local R={}
 local function loadPart(name) assert(loadfile(root..name..".lua"))("RallyCall",R) end
 function GetLocale() return "zhCN" end
 loadPart("SoaringUI")
-assert(R.SoaringUI and R.SoaringUI.version=="1.1.0" and R.DS == R.SoaringUI, "RallyCall must use the embedded SoaringUI runtime")
+assert(R.SoaringUI and R.SoaringUI.version=="1.2.0" and R.DS == R.SoaringUI, "RallyCall must use the embedded SoaringUI runtime")
 loadPart("Model")
 local function row(key,n,max,age)
     return {key=key,n=n,activity={max=max},created=-age,comment="任务"}
@@ -1120,7 +1120,11 @@ local function checkProgress()
     checkCaretProgress(arrow.mask, 10, alpha)
 end
 local allocated=#frames
+local hoverCategory=findWidget(function(w) return w.parent==menu and w.countBadge and w._state=="default" end)
+local categoryIdle=hoverCategory.bg.fill
+hoverCategory:OnEnter()
 animate(0.06)
+assert(hoverCategory.bg.fill~=categoryIdle)
 assert(menu:GetAlpha()>0 and menu:GetAlpha()<1)
 checkProgress()
 R.dismiss()
@@ -1134,6 +1138,7 @@ assert(menu:GetAlpha()==closing)
 animate(0.2)
 checkSelector("up")
 assert(menu:GetAlpha()==1 and menu.point[5]==startY-4)
+assert(hoverCategory.bg.fill==categoryIdle, "reopening before OnHide kept a stale map highlight")
 mouseDown()
 animate(0.07)
 checkProgress()
@@ -3282,6 +3287,22 @@ do
         local dialog=edit.parent.parent
         local tab=find(function(w) return w._variant=="menuItem" and w.caption.text=="自荐" end)
         assert(tab._state=="default")
+        local idle=tab.bg.fill
+        tab:OnEnter()
+        assert(tab.bg.fill==idle)
+        animate(R.DS.motion.row/2)
+        local halfway=tab.bg.fill
+        assert(halfway~=idle and tab._state=="default")
+        tab:OnLeave()
+        assert(tab.bg.fill==halfway, "hover reversal must start from the displayed color")
+        animate(R.DS.motion.row)
+        assert(tab.bg.fill==idle)
+        R.DS.setReducedMotion(true)
+        tab:OnEnter()
+        assert(tab.bg.fill~=idle and tab.bg.fill~=halfway)
+        tab:OnLeave()
+        assert(tab.bg.fill==idle)
+        R.DS.setReducedMotion(false)
         tab:OnClick()
         local visible=button("在列表中显示自荐按钮")
         local manual=button("回车发送")

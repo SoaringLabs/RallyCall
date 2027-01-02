@@ -8,7 +8,7 @@
 
 `SoaringUI.json` 声明组件和纹理。生成的 `SoaringUI.lua` 放在 TOC 同级供本地测试，不纳入 Git。正式包和开发包都包含它，复用根目录的纹理和许可证，玩家无需额外安装。
 
-当前内嵌 SoaringUI 1.1.0。升级时将相邻的 SoaringUI 仓库切换到目标版本，在 RallyCall 根目录执行 `python3 ../SoaringUI/scripts/soaringui.py upgrade . --dry-run` 预览差异，确认后将 `--dry-run` 换为 `--pin`。同步更新 `tests/run.lua` 的运行库版本断言，一起提交组件清单和锁文件，重新验证正式包与开发包。生成的 Lua 不提交。
+当前内嵌 SoaringUI 1.2.0。升级时将相邻的 SoaringUI 仓库切换到目标版本，在 RallyCall 根目录执行 `python3 ../SoaringUI/scripts/soaringui.py upgrade . --dry-run` 预览差异，确认后将 `--dry-run` 换为 `--pin`。同步更新 `tests/run.lua` 的运行库版本断言，一起提交组件清单和锁文件，重新验证正式包与开发包。生成的 Lua 不提交。
 
 设置抽屉用 `DS.transition` 同步控制遮罩和面板进度。面板宽 458，滑动距离 18。活动规则选择菜单会伸出页面，继续用宿主的 Surface 容纳它，避免被 Drawer 裁切。遮罩背景独立处理透明度预览。
 
