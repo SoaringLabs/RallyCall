@@ -3,7 +3,7 @@
   "components": [
     "Button", "Checkbox", "ClassIcon", "ContextMenu", "Dialog",
     "Icon", "Input", "Logo", "MinimapButton", "OverlayStack", "Popover", "RoleCounts",
-    "RoleIcon", "ScrollArea", "SelectTrigger", "Slider", "SlidingSegments",
+    "RoleIcon", "ScrollArea", "SelectTrigger", "Sidebar", "Slider", "SlidingSegments",
     "Surface", "Text", "TextArea", "Tooltip"
   ],
   "icons": ["gearSix", "plus", "refresh", "user", "usersThree", "xRegular"]

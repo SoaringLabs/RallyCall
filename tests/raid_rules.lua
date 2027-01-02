@@ -84,9 +84,15 @@ local function pick(value,outsideDrawer)
             if outsideDrawer then
                 -- A long press below the drawer must not dismiss it before mouse-up.
                 animate(.2)
+                local idle=w.bg.fill
+                w:OnEnter()
+                assert(w._variant=="menuItem" and w.bg.fill==idle)
+                animate(R.DS.motion.row/3)
+                local mid=w.bg.fill
                 page.parent.over,w.parent.over=false,true
                 mouseDown()
                 animate(.25)
+                assert(mid~=idle and mid~=w.bg.fill and w.bg.fill==table.concat({R.DS.rgba("ghostHover")},","))
                 assert(page.parent:IsShown() and w.parent:IsOpen(),"menu click dismissed raid settings")
                 w.parent.over=false
             end
@@ -105,6 +111,9 @@ picker:OnClick()
 animate(.2)
 local menu=R.overlayStack:Top()
 assert(menu~=page.parent and menu:IsOpen() and not menu.OnKeyDown)
+local selected=button("4  "..string.rep("团",80))
+assert(selected.parent==menu and not selected._hovered and selected._state=="active")
+assert(selected.bg.fill==table.concat({R.DS.rgba("accentSoft")},","))
 picker.over=true
 mouseDown()
 assert(menu:IsOpen())

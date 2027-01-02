@@ -83,9 +83,10 @@ class PackageTests(unittest.TestCase):
             ui = archive.read("RallyCall/SoaringUI.lua")
             config = json.loads((self.root / "SoaringUI.json").read_text())
             self.assertIn(f'SoaringUI {config["version"]} |'.encode(), ui)
+            self.assertTrue({"Checkbox", "Sidebar"}.issubset(config["components"]))
             for name in config["components"]:
                 self.assertIn(f"function DS.create{name}(".encode(), ui)
-            for name in ("Table", "ListView", "Window", "Toast", "Sidebar"):
+            for name in ("Table", "ListView", "Window", "Toast", "Drawer", "Tabs"):
                 self.assertNotIn(f"function DS.create{name}(".encode(), ui)
 
     def test_runtime_drift(self):
