@@ -180,6 +180,7 @@ function methods:GetRight() return self:GetLeft()+self:GetWidth() end
 function methods:GetTop() return self.top or 500 end
 function methods:GetBottom() return self:GetTop()-self:GetHeight() end
 function methods:GetParent() return self.parent end
+function methods:SetParent(p) self.parent=p end
 function methods:SetThickness(v) assert(v>0); self.thickness=v end
 function methods:SetStartPoint(...) self.startPoint={...} end
 function methods:SetEndPoint(...) self.endPoint={...} end
@@ -813,7 +814,9 @@ if arg[2]=="preview" then
         scholoRow.levelLabel:Show() -- Mock font strings start with no visibility flag.
         scholoRow:OnEnter()
         assert(scholoRow.levelLabel:IsShown())
-        assert(menuEn.realHeader:IsShown() and hasText("Currency") and not R.realButton)
+        assert(menuEn.realHeader:IsShown() and menuEn.realHeader.label.text=="Daily Currency" and not R.realButton)
+        assert(menuEn.realHeader.label.w>=menuEn.realHeader.label:GetUnboundedStringWidth())
+        assert(menuEn.realHeader.cell.point[4]<menuEn.realHeader.entrance.point[2])
         assert(scholoRow.progress.text=="1/13" and menuEn.details.idLabel.text=="1 recorded · 12 missing")
         assert(not menuEn.details.coins:IsShown() and menuEn.details.idLabel.w==232)
         assert(menuEn.details.rows[1].status.text=="Recorded")
@@ -1070,14 +1073,19 @@ assert(logoSizes[18] and logoSizes[24], "title and minimap must use the same log
 local selector
 for _,w in ipairs(frames) do if w.chevron and w.w==244 then selector=w end end
 local arrow,clear=selector.chevron,selector.clearBtn
+local function checkCaret(texture, up, size)
+    assert(texture.texture=="Interface\\AddOns\\RallyCall\\CaretDownBold.tga")
+    assert(texture:GetWidth()==size and texture:GetHeight()==size)
+    assert(texture.coords[3]==(up and 1 or 0) and texture.coords[4]==(up and 0 or 1))
+end
 local function checkSelector(direction)
-    assert(arrow._direction==direction)
+    checkCaret(arrow.mask, direction=="up", 10)
+    assert(not arrow._lines)
     for _,part in ipairs({arrow,clear}) do
         assert(part.point[1]=="RIGHT" and part.point[2]==selector and part.point[3]=="RIGHT" and part.point[5]==0)
     end
     assert(clear.icon.point[1]=="CENTER" and clear.icon.point[5]==0)
-    local line=arrow._lines[1].line
-    assert((line.endPoint[4]>line.startPoint[4])==(direction=="up"))
+    assert(arrow.mask.tint[1]==R.DS.rgba(direction=="up" and "accentBright" or "textMuted"))
 end
 checkSelector("down")
 assert(not clear:IsShown())
@@ -1101,12 +1109,15 @@ assert(menu)
 assert(R.panel:GetFrameStrata()=="HIGH" and menu:GetFrameStrata()=="HIGH",
     "menus must cover the browser while staying below system dialogs")
 local startY=menu.point[5]
-local downY=arrow._lines[1].line.startPoint[4]
+local function checkCaretProgress(caret, size, progress)
+    assert(not caret.rotation and caret:GetWidth()==size)
+    assert(math.abs(caret:GetHeight()-math.max(1,size*math.abs(1-2*progress))) < 0.0001)
+    assert(caret.coords[3]==(progress>0.5 and 1 or 0) and caret.coords[4]==1-caret.coords[3])
+end
 local function checkProgress()
     local alpha=menu:GetAlpha()
-    local line=arrow._lines[1].line
     assert(math.abs(menu.point[5] - (startY - 4*alpha)) < 0.0001)
-    assert(math.abs(line.startPoint[4] - (1-2*alpha)*downY) < 0.0001)
+    checkCaretProgress(arrow.mask, 10, alpha)
 end
 local allocated=#frames
 animate(0.06)
@@ -1480,14 +1491,15 @@ do
         local main,side,scholo=item("副本816"),item("副本1603"),item("副本797")
         assert(menu:IsOpen() and menu.category==2 and menu.realHeader:IsShown() and menu.scroll.view.point[3]==-28)
         assert(menu.w==498)
-        assert(menu.realHeader.icon.texture==133799 and hasText("货币") and not hasText("今日首领"))
+        assert(menu.realHeader.icon.texture==133799 and not hasText("今日首领"))
         local header=menu.realHeader
-        local currency=findWidget(function(w) return w.parent==header.cell and w.text=="货币" end)
+        local currency=findWidget(function(w) return w.parent==header.cell and w.text=="每日货币" end)
+        assert(currency.w>=currency:GetUnboundedStringWidth())
         local level=findWidget(function(w) return w.parent==header and w.text=="等级" end)
         assert(header.point[2]+header.w==menu.w-1, "header must reach the inner border")
         assert(currency.point[2]==header.icon.w+2 and header.cell.w==currency.point[2]+currency.w)
         local entrance=findWidget(function(w) return w.parent==header and w.text=="入口" end)
-        assert(header.cell.point[1]=="TOPRIGHT")
+        assert(header.cell.point[1]=="TOPRIGHT" and header.cell.point[4]<entrance.point[2])
         assert(entrance.point[2]+entrance.w/2==main.pinBtn.point[2]+main.pinBtn.w/2)
         assert(level.align=="CENTER" and level.point[2]+level.w==main.levelLabel.point[2]+main.levelLabel.w)
         assert(not item("副本809").progress:IsShown() and item("副本810").progress.text=="0/6")
@@ -1688,8 +1700,8 @@ do
             local oldUnbounded, oldStrWidth, oldGetLocale = methods.GetUnboundedStringWidth, methods.GetStringWidth, GetLocale
             local savedFrames = #frames
             for _,spec in ipairs({
-                {"zhCN", 24, 42, 30, 35},
-                {"enUS", 48, 44, 40, 35},
+                {"zhCN", 48, 42, 60, 35},
+                {"enUS", 84, 44, 70, 35},
             }) do
                 GetLocale = function() return spec[1] end
                 methods.GetUnboundedStringWidth = function() return 0 end
@@ -1877,7 +1889,9 @@ do
     assert(version.w==before, "resolution restored without a scale event")
 end
 local sort=findWidget(function(w) return w.caption and w.caption.text=="人数" end)
-assert(sort.down:IsShown() and not sort.up:IsShown() and sort.down:GetWidth()==7)
+checkCaret(sort.down, false, 7)
+checkCaret(sort.up, true, 7)
+assert(sort.down:IsShown() and not sort.up:IsShown() and sort.down.tint[1]==R.DS.rgba("accentBright"))
 sort:OnEnter()
 assert(R.DS.getTooltip():IsOwned(sort) and hasText("点击切换为人数从少到多"))
 sort:OnClick()
@@ -1886,6 +1900,7 @@ assert(R.sortMode=="asc" and sort.up:IsShown() and not sort.down:IsShown())
 sort:OnClick()
 assert(order.text=="最新发布优先")
 assert(R.sortMode=="latest" and sort.up:IsShown() and sort.down:IsShown())
+assert(sort.up.point[5]>0 and sort.down.point[5]<0 and sort.up.tint[1]==R.DS.rgba("textSecondary"))
 sort:OnLeave()
 assert(not R.DS.getTooltip():IsShown())
 sort:OnClick()
@@ -2064,6 +2079,8 @@ do
     local noTank,hasTank=button("无坦克"),button("有坦克")
     local tankPop=noTank.parent
     assert(tankPop:IsOpen() and tankPill._state=="active")
+    animate(.04)
+    checkCaretProgress(tankPill.chevron.mask, 8, tankPop:GetAlpha())
     healPill:OnClick()
     local hasHeal=button("有治疗")
     local healPop=hasHeal.parent
@@ -3560,33 +3577,107 @@ do
         animate(.2)
         local west,east=button("卡利姆多"),button("东部王国")
         local view=west.parent.parent
+        local function checkGroup(group, expanded)
+            checkCaret(group.arrow, expanded, 12)
+            assert(not group.arrow.rotation)
+            assert(group.list.clipsChildren and group.list:IsShown()==expanded and not group.OnUpdate)
+        end
+        checkGroup(west, true)
+        checkGroup(east, true)
+        assert(west.arrow.point[1]=="LEFT" and west.arrow.point[4]==10)
+        west:OnEnter()
+        assert(west.arrow.tint[1]==R.DS.rgba("accentBright"))
+        west:OnLeave()
+        assert(west.arrow.tint[1]==R.DS.rgba("accentDim"))
         assert(not west.count and not east.count and west:GetHeight()==24)
         assert(west.point[3]==0 and east.point[3]==-201 and view:GetVerticalScroll()==29)
-        assert(button("地图2").point[3]==-24 and button("地图2").levelLabel.text=="(53-63)")
+        assert(west.list.point[2]==west and west.list.point[3]=="BOTTOMLEFT")
+        assert(button("地图2").parent==west.list and button("地图2").point[3]==0 and button("地图2").levelLabel.text=="(53-63)")
         assert(button("地图2").caption.point[2]==44 and button("地图11").accentBar:IsShown())
+        local allocated = #frames
+        local halfExit = R.DS.motion.menu * R.DS.motion.exitFactor / 2
         east:OnClick()
-        assert(east.checkedLabel:IsShown() and east.checkedLabel.text=="已勾 1" and east.folded and not button("地图11"):IsShown())
+        checkCaretProgress(east.arrow, 12, 1)
+        assert(not button("地图11").mouseEnabled)
+        animate(halfExit)
+        checkCaretProgress(east.arrow, 12, .75)
+        assert(east.list:GetHeight()==105)
+        assert(menu:GetHeight()==380 and view:GetVerticalScroll()==0)
+        animate(halfExit*.4)
+        checkCaretProgress(east.arrow, 12, .51)
+        assert(east.arrow:GetHeight()==1)
+        animate(halfExit*.2)
+        checkCaretProgress(east.arrow, 12, .36)
+        animate(.2)
+        checkGroup(east, false)
+        assert(east.arrow.tint[1]==R.DS.rgba("accent"))
+        assert(east.checkedLabel:IsShown() and east.checkedLabel.text=="已勾 1" and east.folded and not button("地图11").parent:IsShown())
         west:OnClick()
+        animate(halfExit)
+        assert(east.point[3]==-159 and west.list:GetHeight()==126 and menu:GetHeight()==233)
+        west:OnClick()
+        checkCaretProgress(west.arrow, 12, .75)
+        assert(east.point[3]==-159)
+        animate(.02)
+        checkCaretProgress(west.arrow, 12, west.list:GetHeight()/168)
+        assert(west.arrow:GetHeight()>6 and west.arrow:GetHeight()<12 and east.point[3]<-159)
+        animate(.2)
+        checkGroup(west, true)
+        assert(east.point[3]==-201 and button("地图2").mouseEnabled)
+        west:OnClick()
+        animate(.2)
+        checkGroup(west, false)
+        assert(west.arrow.tint[1]==R.DS.rgba("textMuted"))
         assert(west.folded and not west.checkedLabel:IsShown() and menu:GetHeight()==190)
-        assert(#requests==before and menu:IsOpen())
+        assert(#requests==before and menu:IsOpen() and #frames==allocated)
+        -- Both groups may be in flight. Reversing one must not interrupt the other.
+        west:OnClick()
+        animate(.025)
+        east:OnClick()
+        animate(.035)
+        assert(west.OnUpdate and east.OnUpdate and west.expansion>east.expansion)
+        checkCaretProgress(west.arrow, 12, west.list:GetHeight()/168)
+        checkCaretProgress(east.arrow, 12, east.list:GetHeight()/140)
+        assert(math.abs(east.point[3]+33+west.list:GetHeight())<.001)
+        west:OnClick()
+        animate(.2)
+        checkGroup(west, false)
+        checkGroup(east, true)
+        assert(east.point[3]==-33 and menu:GetHeight()==247 and button("地图11").accentBar:IsShown())
+        east:OnClick()
+        animate(.2)
+        checkGroup(east, false)
+        assert(#frames==allocated and #requests==before and east.checkedLabel.text=="已勾 1")
+        print("PASS map group caret, clipping, synchronized reflow, reversal and concurrent transitions")
         selector:OnClick()
         animate(.2)
         selector:OnClick()
         animate(.2)
         assert(west.folded and not east.folded and east.checkedLabel:IsShown())
-        assert(west.arrow._direction=="down" and east.arrow._direction=="up")
+        checkGroup(west, false)
+        checkGroup(east, true)
         assert(button("地图11"):IsShown() and button("地图11").accentBar:IsShown())
+        R.DS.setReducedMotion(true)
+        west:OnClick()
+        checkGroup(west, true)
+        assert(menu:GetHeight()==386)
+        R.DS.setReducedMotion(false)
+        west:OnClick()
+        animate(halfExit)
         button("战场"):OnClick()
-        assert(not west:IsShown() and not east:IsShown())
+        assert(not west:IsShown() and not east:IsShown() and not west.OnUpdate and not west.list:IsShown())
         button("任务和地图"):OnClick()
         assert(west.folded and east:IsShown())
         west:OnClick()
+        animate(.04)
         selector:OnClick()
+        assert(not west.OnUpdate)
         animate(.2)
         api.GetActivityGroupInfo=nil
         fire("LFG_LIST_AVAILABILITY_UPDATE");advance(0)
         selector:OnClick()
         assert(not west:IsShown() and button("地图2").caption.point[2]==32)
+        assert(button("地图2").parent==menu.scroll.child and button("地图2").mouseEnabled)
         selector:OnClick()
         animate(.2)
         api.GetAvailableActivities,api.GetActivityInfoTable,R.selected=oldList,oldInfo,oldSelected
@@ -4195,7 +4286,6 @@ do
     function methods:IsVisible() return self.shown end
     function methods:IsEnabled() return true end
     function methods:GetNumPoints() return 0 end
-    function methods:SetParent(p) self.parent=p end
     function UnitIsGroupLeader() return leader end
     function UnitSetRole(_,r) role=r end
     C_LFGListRoles={SetRoles=function(r) solo=r;return true end}
@@ -5595,4 +5685,42 @@ do
     stepsOnly.startupNotice:Close()
     print("PASS fixes-only notice, optional example, dynamic steps, wrapping and scroll limits")
     print("PASS update notice after loading, acknowledgment, reload, version ordering, dev parity, rollback and stale highlights")
+end
+
+do
+    local names = {
+        chevron="CaretDown", close="X", check="Check", pin="MapPin", delisted="Prohibit",
+        ring="Circle", star="Star", window="AppWindow", info="Info", search="MagnifyingGlass",
+        list="ListBullets", copy="Copy",
+    }
+    local seen = {}
+    for _,widget in ipairs(frames) do
+        local name = names[widget._kind]
+        if name then
+            assert(widget.mask and widget.mask.texture=="Interface\\AddOns\\RallyCall\\"..name.."Bold.tga", name)
+            assert(not widget._lines and not widget.mouseEnabled and widget.mask.tint, name)
+            seen[name] = true
+        end
+    end
+    for _,name in pairs(names) do
+        assert(seen[name], "missing icon coverage: "..name)
+        local file = assert(io.open(root..name.."Bold.tga", "rb"))
+        assert(file:read(18):sub(13,17)==string.char(64,0,64,0,32), name)
+        file:close()
+    end
+    local box = R.DS.createCheckbox(UIParent,{value=false,variant="chip",label="Test"})
+    local mark = box.checkMark
+    mark:Show() -- Mock frames start hidden and only shown frames receive OnUpdate.
+    assert(mark:GetAlpha()==0)
+    box:SetValue(true)
+    animate(.04)
+    local p=mark:GetAlpha()
+    assert(p>0 and p<1 and mark.mask.coords[2]==p and mark.mask.w==mark.w*p)
+    box:SetValue(false)
+    assert(mark:GetAlpha()==p)
+    animate(.2)
+    assert(mark:GetAlpha()==0 and not mark.OnUpdate)
+    box:SetValue(true,true)
+    assert(mark.mask.coords[2]==1 and mark.mask.w==mark.w and mark:GetScale()==1)
+    print("PASS 12 Phosphor Bold icons, nested controls, check reveal and reversal")
 end
