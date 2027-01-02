@@ -1,0 +1,34 @@
+{
+  "version": "0.2.2",
+  "title": "Smoother map navigation and more consistent controls",
+  "changes": {
+    "improved": [
+      [
+        "Map groups now expand and collapse smoothly, with the arrow turning in sync with the list. Click again during the animation to reverse it from its current position.",
+        "展开或收起地图分组时，箭头会跟着列表一起转动。动画还没结束时再点一次，就能从当前位置反向展开或收起。"
+      ],
+      [
+        "Search, map pins, favorites, and other icons now share a consistent style. Highlights fade smoothly as you move between tabs, menu items, and search results.",
+        "搜索、地图标记、收藏等图标换成了统一的样式。鼠标在标签、菜单项和搜索结果之间移动时，高亮过渡更自然。"
+      ],
+      [
+        "Activity and role selections now use matching checkboxes. Recruitment and other dialogs share a consistent layout for action buttons.",
+        "选择活动和职责时，勾选框的样式和反馈更加一致。招募等弹窗底部的操作按钮也采用了统一的布局。"
+      ],
+      [
+        "The **Currency** column is now called **Daily Currency** to make it clear that the records are for today.",
+        "「货币」列改名为「每日货币」，方便辨认当天的记录。"
+      ]
+    ],
+    "fixed": [
+      [
+        "The filter tooltip stays visible when you move the pointer between a filter and its clear button.",
+        "修复了鼠标在筛选条件和清除按钮之间移动时，筛选提示会消失的问题。"
+      ]
+    ]
+  },
+  "support": [
+    "For WoW Forever 1.60.1. The UI supports English and Simplified Chinese. In-game testing has been limited to the Chinese region.",
+    "适用于《魔兽世界：无限》1.60.1。界面支持英文和简体中文，目前仅在国服进行过实机测试。"
+  ]
+}
