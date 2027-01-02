@@ -1211,6 +1211,80 @@ local function footerStatus(parent)
     return box
 end
 
+-- White 64px masks from @phosphor-icons/core 2.1.1, assets/bold.
+local iconRoot = "Interface\\AddOns\\RallyCall\\"
+local caretPath = iconRoot .. "CaretDownBold.tga"
+
+local function setCaretUp(caret, up)
+    caret:SetTexCoord(0, 1, up and 1 or 0, up and 0 or 1)
+end
+
+local function setCaretProgress(caret, progress)
+    local fold = 1 - 2 * progress
+    caret:SetHeight(math.max(1, caret:GetWidth() * math.abs(fold)))
+    setCaretUp(caret, fold < 0)
+end
+
+local function createCaret(parent, size, up, layer)
+    local caret = parent:CreateTexture(nil, layer or "ARTWORK")
+    caret:SetTexture(caretPath)
+    caret:SetSize(size, size)
+    setCaretUp(caret, up)
+    return caret
+end
+
+-- RallyCall owns this UI instance. Route nested controls (checkboxes, selects,
+-- inputs and context menus) through the same masks as the panel and recruitment.
+do
+    local originalIcon = DS.createIcon
+    local masks = {
+        close = "XBold", check = "CheckBold", pin = "MapPinBold",
+        delisted = "ProhibitBold", ring = "CircleBold", star = "StarBold",
+        window = "AppWindowBold", info = "InfoBold", search = "MagnifyingGlassBold",
+        list = "ListBulletsBold", copy = "CopyBold",
+    }
+    local function setColor(self, token)
+        self.mask:SetVertexColor(DS.rgba(token))
+    end
+    local function flip(self, progress)
+        setCaretProgress(self.mask, progress)
+    end
+    local function revealCheck(self, progress)
+        -- Reveal the two strokes left to right without stretching the artwork.
+        local p = math.max(0, math.min(1, progress))
+        self:SetScale(.65 + .35 * p)
+        self:SetAlpha(p)
+        local width = math.max(.001, p)
+        self.mask:SetWidth(self:GetWidth() * width)
+        self.mask:SetTexCoord(0, width, 0, 1)
+    end
+    function DS.createIcon(parent, kind, opts)
+        local name = masks[kind]
+        if not name and kind ~= "chevron" then return originalIcon(parent, kind, opts) end
+        opts = opts or {}
+        local size, layer = opts.size or 12, opts.layer or "OVERLAY"
+        local icon = DS.createSurface(parent, {w=size, h=size, x=opts.x, y=opts.y})
+        icon._kind = kind
+        icon:EnableMouse(false)
+        if opts.point then
+            icon:SetPoint(opts.point, opts.relTo or parent, opts.relPoint or opts.point, opts.ox or 0, opts.oy or 0)
+        end
+        if kind == "chevron" then
+            icon.mask = createCaret(icon, size, opts.direction == "up", layer)
+            icon.SetChevronProgress = flip
+        else
+            icon.mask = icon:CreateTexture(nil, layer)
+            icon.mask:SetTexture(iconRoot .. name .. ".tga")
+            icon.mask:SetSize(size, size)
+            if kind == "check" then icon.SetCheckProgress = revealCheck end
+        end
+        icon.mask:SetPoint(kind == "check" and "LEFT" or "CENTER")
+        icon.SetColor = setColor
+        icon:SetColor(opts.color or "textMuted")
+        return icon
+    end
+end
+
 function R.buildPanel()
 R.buildPanel=nil
 -- RallyCallPanelEscape owns the native UISpecialFrames entry.
@@ -1576,7 +1650,7 @@ local function addRolePill(role, label)
     btn.roleIcon:ClearAllPoints()
     btn.roleIcon:SetPoint("LEFT", btn, "LEFT", 5, 0)
     btn.chevron = DS.createIcon(btn, "chevron", {
-        size = 8, thickness = 1.2, direction = "down", color = "textMuted",
+        size = 8, direction = "down", color = "textMuted",
         point = "RIGHT", relTo = btn, relPoint = "RIGHT", ox = -8, oy = 0,
     })
     btn.clearBtn = DS.createButton(btn, {
@@ -1947,12 +2021,8 @@ local sortBtn = DS.createButton(head, {
         if tip:IsOwned(self) then showSortHint(self) end
     end,
 })
-sortBtn.up = DS.createIcon(sortBtn, "chevron", {
-    size = 7, thickness = 1, point = "LEFT", ox = 32, direction = "up",
-})
-sortBtn.down = DS.createIcon(sortBtn, "chevron", {
-    size = 7, thickness = 1, point = "LEFT", ox = 32, oy = -3, direction = "down", color = "textSecondary",
-})
+sortBtn.up = createCaret(sortBtn, 7, true)
+sortBtn.down = createCaret(sortBtn, 7, false)
 local leaderHeader=heading(COLS.leader, R.L("LEADER"))
 local teamHeader = heading(COLS.composition, R.L("ROLES"))
 local noteHeader = heading(COLS.note, R.L("NOTE"))
@@ -2445,7 +2515,7 @@ local function draw(reset)
     sortBtn:SetState(latest and "default" or "active")
     for direction, arrow in pairs({asc=sortBtn.up, desc=sortBtn.down}) do
         arrow:SetPoint("LEFT", sortBtn, "LEFT", 32, latest and (direction=="asc" and 2.25 or -2.25) or 0)
-        arrow:SetColor(latest and "textSecondary" or "accentBright")
+        arrow:SetVertexColor(DS.rgba(latest and "textSecondary" or "accentBright"))
         arrow:SetShown(latest or R.sortMode == direction)
     end
     R.syncAuto()
@@ -2649,7 +2719,7 @@ do
     layoutRealHeader = function()
         label:SetWidth(200)
         local measuredLabel = math.ceil(measureWidth(label))
-        local labelW = measuredLabel > 0 and measuredLabel or (english and 48 or 24)
+        local labelW = measuredLabel > 0 and measuredLabel or (english and 84 or 48)
         label:SetSize(labelW,REAL_HEADER_H)
         cell:SetSize(iconSize+iconGap+labelW,REAL_HEADER_H)
         cell:ClearAllPoints()
@@ -3394,24 +3464,65 @@ menu:SetScript("OnEvent", function(self,event,id)
 end)
 
 local groupButtons, collapsed = {}, {}
+local GROUP_HEADER_H, GROUP_GAP = 24, 9
+
+local function sizeActivityMenu(contentH, minH, headerH)
+    local height = math.min(MENU_MAX_H, math.max(minH, contentH))
+    if menuScroll.view:GetHeight() ~= height then menuScroll:SetViewportHeight(height) end
+    menuScroll:SetContentHeight(math.max(height, contentH))
+    menu:SetHeight(height + 8 + MENU_FOOTER_H + headerH)
+end
 
 local function styleGroup(btn)
     local color = btn._hovered and "accentBright" or btn.marked and "accent"
         or btn.folded and "textMuted" or "accentDim"
     DS.setTextColor(btn.caption, color)
-    btn.arrow:SetColor(color)
+    btn.arrow:SetVertexColor(DS.rgba(color))
+end
+
+-- Only move the group headers and clip their lists. Keep row text, checkboxes
+-- and hit targets at their normal size throughout the transition.
+local function layoutMapGroups()
+    local y = groupButtons[1].top
+    for i, group in ipairs(groupButtons) do
+        if not group:IsShown() then break end
+        if i > 1 then y = y + GROUP_GAP end
+        local height = group.rowsHeight * group.expansion
+        group:SetPoint("TOPLEFT", 0, -y)
+        group.list:SetHeight(math.max(1, height))
+        group.list:SetShown(height > 0)
+        y = y + GROUP_HEADER_H + height
+    end
+    sizeActivityMenu(y, #R.categories * MENU_ROW_H, 0)
+end
+
+local function toggleGroup(btn)
+    details:Clear()
+    tip:Hide()
+    btn.folded = not btn.folded
+    collapsed[btn.groupID] = btn.folded
+    styleGroup(btn)
+    local function enableRows(enabled)
+        for i = btn.firstRow, btn.lastRow do
+            menuItems[i]:EnableMouse(enabled)
+        end
+    end
+    enableRows(false)
+    local seconds = DS.motion.menu * (btn.folded and DS.motion.exitFactor or 1)
+    DS.transition(btn, btn.expansion, btn.folded and 0 or 1, seconds, function(value)
+        btn.expansion = value
+        setCaretProgress(btn.arrow, value)
+        layoutMapGroups()
+    end, function() enableRows(true) end)
 end
 
 local function groupHeader(index, group, y, selected, checkedCount)
     local btn = groupButtons[index]
     if not btn then
         btn = DS.createButton(menuScroll.child, {
-            w=ITEM_W, h=24, variant="menuItem", textStyle="caption", align="LEFT",
+            w=ITEM_W, h=GROUP_HEADER_H, variant="menuItem", textStyle="caption", align="LEFT",
             padLeft=26, padRight=22, onEnter=styleGroup, onLeave=styleGroup,
-            onClick=function(self)
-                collapsed[self.groupID] = not self.folded
-                showCategory(116, menuScroll.view:GetVerticalScroll())
-            end,
+            onClick=toggleGroup,
         })
         groupButtons[index] = btn
         btn.dot = DS.createSurface(btn, {w=4,h=4,bg="accent"})
@@ -3421,13 +3532,19 @@ local function groupHeader(index, group, y, selected, checkedCount)
         })
         btn.checkedLabel:SetPoint("RIGHT", btn, "RIGHT", -10, 0)
         btn.checkedLabel:Hide()
-        btn.arrow = DS.createIcon(btn,"chevron",{point="LEFT",ox=10,size=12})
+        btn.arrow = createCaret(btn, 12)
+        btn.arrow:SetPoint("LEFT", btn, "LEFT", 10, 0)
+        btn.list = CreateFrame("Frame", nil, menuScroll.child)
+        btn.list:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, 0)
+        btn.list:SetWidth(ITEM_W)
+        btn.list:SetClipsChildren(true)
         btn.rule = DS.createSurface(btn, {x=10,y=-4,w=ITEM_W-20,h=1,bg="borderSubtle"})
     end
     btn.groupID = group.id
     btn.folded = collapsed[group.id]
     btn.marked = (btn.folded and selected) or ((checkedCount or 0) > 0)
-    btn:SetPoint("TOPLEFT", 0, -y)
+    btn.top, btn.rowsHeight, btn.firstRow = y, 0, nil
+    btn.expansion = btn.folded and 0 or 1
     btn:SetLabel(group.name)
     if (checkedCount or 0) > 0 then
         btn.checkedLabel:SetText(R.L("ZONE_GROUP_CHECKED"):format(checkedCount))
@@ -3438,7 +3555,7 @@ local function groupHeader(index, group, y, selected, checkedCount)
         btn.dot:SetShown(not not (btn.folded and selected))
     end
     btn.rule:SetShown(y>0)
-    btn.arrow:SetDirection(btn.folded and "down" or "up")
+    setCaretProgress(btn.arrow, btn.expansion)
     styleGroup(btn)
     btn:Show()
 end
@@ -3496,6 +3613,8 @@ for index, category in ipairs(R.categories) do
 end
 
 showCategory = function(category, keepScroll)
+    -- Rebinding pooled rows invalidates the old groups' transition callbacks.
+    for _, group in ipairs(groupButtons) do group:SetScript("OnUpdate", nil) end
     details:Clear()
     tip:Hide()
     viewingCat = category
@@ -3555,16 +3674,25 @@ showCategory = function(category, keepScroll)
         if a.category==category and a.group and a.group~=lastGroup then
             lastGroup = a.group
             headers = headers+1
-            if y>0 then y=y+9 end
+            if y>0 then y=y+GROUP_GAP end
             groupHeader(headers, a.group, y, selectedGroups[a.group.id], groupCounts[a.group.id])
-            y=y+24
+            y=y+GROUP_HEADER_H
         end
-        if a.category == category and not (a.group and collapsed[a.group.id]) then
+        if a.category == category then
             count = count + 1
             local btn = acquireItem(count)
             local checked = draftCat == category and draftHas(a.id)
+            local group = a.group and groupButtons[headers]
+            local parent = group and group.list or menuScroll.child
             btn:ClearAllPoints()
-            btn:SetPoint("TOPLEFT", 0, -y)
+            if btn:GetParent() ~= parent then btn:SetParent(parent) end
+            btn:SetPoint("TOPLEFT", 0, -(group and group.rowsHeight or y))
+            btn:EnableMouse(true)
+            if group then
+                group.firstRow = group.firstRow or count
+                group.lastRow = count
+                group.rowsHeight = group.rowsHeight + MENU_ROW_H
+            end
             btn.menuY = y
             btn.hasPin = R.dungeonEntrance(a) ~= nil
             btn._pinHovered = false
@@ -3582,16 +3710,21 @@ showCategory = function(category, keepScroll)
             btn:SetState(checked and "active" or "default")
             updateProgress(btn, locks, weekly)
             btn:Show()
-            if checked and not firstCheckedScroll then
-                firstCheckedScroll = category==116 and math.max(0, y + MENU_ROW_H - MENU_MAX_H) or y
+            if not group or not group.folded then
+                if checked and not firstCheckedScroll then
+                    firstCheckedScroll = category==116 and math.max(0, y + MENU_ROW_H - MENU_MAX_H) or y
+                end
+                y=y+MENU_ROW_H
             end
-            y=y+MENU_ROW_H
         end
     end
     for i=count+1,#menuItems do
         menuItems[i]:Hide()
     end
-    for i=headers+1,#groupButtons do groupButtons[i]:Hide() end
+    for i=headers+1,#groupButtons do
+        groupButtons[i]:Hide()
+        groupButtons[i].list:Hide()
+    end
 
     local minListH = #R.categories * MENU_ROW_H
     if y == 0 then
@@ -3602,13 +3735,9 @@ showCategory = function(category, keepScroll)
     else
         menuEmpty:Hide()
     end
-    local height = math.min(MENU_MAX_H, math.max(minListH, y))
-    menuScroll:SetViewportHeight(height)
-    menuScroll:SetContentHeight(math.max(height, y))
+    if headers > 0 then layoutMapGroups() else sizeActivityMenu(y, minListH, headerH) end
     menuScroll:ScrollTo(keepScroll ~= nil and keepScroll or (firstCheckedScroll or scroll))
 
-    local totalH = height + 8 + footerH + headerH
-    menu:SetHeight(totalH)
     catDivider:ClearAllPoints()
     catDivider:SetPoint("TOPLEFT", CATEGORY_W - 1, 0)
     catDivider:SetPoint("BOTTOMLEFT", CATEGORY_W - 1, footerH)
@@ -3670,7 +3799,10 @@ function menu:SetItemsEnabled(enabled)
     menuFooter.clearBtn:EnableMouse(enabled)
     menuFooter.cancelBtn:EnableMouse(enabled)
     menuFooter.applyBtn:EnableMouse(enabled)
-    for _,button in ipairs(groupButtons) do button:EnableMouse(enabled) end
+    for _,button in ipairs(groupButtons) do
+        if not enabled then button:SetScript("OnUpdate", nil) end
+        button:EnableMouse(enabled)
+    end
     for _, button in pairs(categoryButtons) do button:EnableMouse(enabled) end
     for _, button in ipairs(menuItems) do
         button:EnableMouse(enabled)
@@ -4566,8 +4698,7 @@ local function buildSettings()
         end
         local link=DS.createSurface(about,{kind="Button",x=81,y=y,w=218,h=30})
         link.caption=label(link,0,0,200,30,value,"caption","textSecondary")
-        link.icon=DS.createSurface(link,{x=206,y=9,w=9,h=9,border="accent"})
-        DS.createSurface(link.icon,{x=3,y=3,w=9,h=9,bg="bgFrame",border="accent"})
+        link.icon=DS.createIcon(link,"copy",{size=14,point="RIGHT",color="accent"})
         link.icon:Hide()
         local function clearHover()
             DS.setTextColor(link.caption,"textSecondary")

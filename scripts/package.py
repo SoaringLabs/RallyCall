@@ -13,7 +13,11 @@ MODULES = ("Locales/enUS.lua", "Locales/zhCN.lua", "Locale.lua",
 FILES = (
     "RallyCall.toc", "Bindings.xml", "Refresh.tga", "RallyCall.tga", "LICENSE",
     "RallyPlate.tga", "RallyValley.blp", "RallyHorn.tga", "RaidLock.tga", "UsersThree.tga",
-    "User.tga", "GearSix.tga", "XRegular.tga", "PlusRegular.tga", "Phosphor-LICENSE.txt",
+    "User.tga", "GearSix.tga", "XRegular.tga", "PlusRegular.tga", "CaretDownBold.tga",
+    "XBold.tga", "CheckBold.tga", "MapPinBold.tga", "ProhibitBold.tga", "CircleBold.tga",
+    "StarBold.tga", "AppWindowBold.tga", "InfoBold.tga", "MagnifyingGlassBold.tga",
+    "ListBulletsBold.tga", "CopyBold.tga",
+    "Phosphor-LICENSE.txt",
     *MODULES,
 )
 PROBE_MARKERS = (b"rallycalllab", b"/rclab", b"/rallytest", b"/rc17fix", b"/rc17sample")
