@@ -163,8 +163,8 @@ function R.createRaidPicker(parent,x,y,w,onSelect)
             n=n+1
             local row=rows[n]
             if not row then
-                row=DS.createButton(menu,{w=menu:GetWidth()-8,h=32,padRight=8,
-                    variant="menuItem",align="LEFT",padLeft=8,onClick=function()
+                row=DS.createButton(menu,{w=menu:GetWidth()-8,h=DS.size.controlLg,padRight=8,
+                    variant="menuItem",colorMotion="row",align="LEFT",padLeft=8,onClick=function()
                         if not menu:IsOpen() then return end
                         menu:Close()
                         onSelect(row.message)
@@ -176,13 +176,15 @@ function R.createRaidPicker(parent,x,y,w,onSelect)
             row.message=value
             row:SetLabel(label)
             row.caption:SetHeight(0)
-            local height=math.max(32,math.ceil(row.caption:GetStringHeight())+12)
+            local height=math.max(DS.size.controlLg,math.ceil(row.caption:GetStringHeight())+12)
             row.caption:SetHeight(height)
             row:SetHeight(height)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT",menu,"TOPLEFT",4,-top)
             top=top+height
-            row:SetState(trigger.value==value and "active" or "default")
+            -- Reopening can reverse a fade before the old option receives OnHide.
+            row._hovered=false
+            row:SetState(trigger.value==value and "active" or "default",true)
             row:Show()
         end
         item(nil,R.L("RAID_OFF"))
@@ -194,8 +196,11 @@ function R.createRaidPicker(parent,x,y,w,onSelect)
         menu:SetHeight(top+4+(n==1 and 36 or 0))
         menu:Open()
     end
-    trigger=DS.createSelectTrigger(parent,{x=x,y=y,w=w,h=24,placeholder=R.L("RAID_OFF"),onClick=open})
+    trigger=R.createSelectTrigger(parent,{x=x,y=y,w=w,h=DS.size.controlSm,placeholder=R.L("RAID_OFF"),onClick=open})
     menu=DS.createPopover(parent,{stack=R.overlayStack,anchor=trigger,trigger=trigger,w=400,h=40})
+    function menu:SetItemsEnabled(enabled)
+        for _,row in ipairs(rows) do row:EnableMouse(enabled) end
+    end
     menu.hint=DS.createText(menu,{x=12,y=36,w=376,h=36,wrap=true,style="caption",
         color="textMuted",text=R.L("RAID_NO_TEMPLATES")})
     function trigger:Sync(value,visible)
@@ -247,7 +252,7 @@ function R.buildRaidRules(page,section)
         R.db.raidRules[id]=next(slots) and {lines=slots} or nil
         load()
     end
-    DS.createButton(page,{x=205,y=390,w=94,h=28,variant="primary",label=R.L("RAID_SAVE"),onClick=save})
+    DS.createButton(page,{x=205,y=390,w=94,h=DS.size.controlMd,variant="primary",label=R.L("RAID_SAVE"),onClick=save})
     local title=DS.createText(page,{x=15,y=444,w=284,h=22,style="caption",color="accent",text=R.L("RAID_CURRENT")})
     local picker=R.createRaidPicker(page,15,472,284,function(value)
         if leading() then R.setRaidReminder(value) end

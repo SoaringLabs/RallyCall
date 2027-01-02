@@ -149,6 +149,7 @@ function methods:SetMultiLine(value) self.multiLine=value end
 function methods:SetMaxLetters(value) self.maxLetters=value end
 function methods:SetMaxBytes(value) self.maxBytes=value end
 function methods:SetScript(k,f) self[k]=f end
+function methods:GetScript(k) return self[k] end
 function methods:SetFrameStrata(strata) self.strata=strata end
 function methods:GetFrameStrata()
     return self.strata or (self.parent and self.parent:GetFrameStrata()) or "MEDIUM"
@@ -302,6 +303,48 @@ local function checkArtwork()
         assert(w.text~="×","draw close and clear icons independently of the font")
     end
 end
+
+-- Exercise SoaringUI feedback through the single hit target for rows and roles.
+local function checkRowCheckbox(row)
+    local box=assert(row.checkBox, "row needs a SoaringUI checkbox")
+    local mark,rail=box.mark,box.rail
+    assert(not box:GetValue() and box.mouseEnabled==false)
+    assert(mark._lines and #mark._lines==2 and not mark.mask)
+    assert(rail.w==14 and rail.h==14 and mark:GetAlpha()==0)
+    mark:Show(); rail:Show() -- Mock frames start hidden.
+    row:OnEnter()
+    animate(.2)
+    assert(rail.bg.fill==table.concat({R.DS.rgba("bgControl")},","))
+    row:OnMouseDown("LeftButton")
+    animate(.04)
+    assert(rail:GetScale()<1)
+    row:OnMouseUp("LeftButton")
+    row:OnClick()
+    animate(.04)
+    local partial=mark:GetAlpha()
+    assert(box:GetValue() and partial>0 and partial<1)
+    row:OnClick()
+    assert(not box:GetValue() and mark:GetAlpha()==partial)
+    animate(.2)
+    assert(mark:GetAlpha()==0 and not mark.OnUpdate and rail:GetScale()==1)
+    row:OnClick()
+    animate(.2)
+    assert(mark:GetAlpha()==1 and not mark.OnUpdate)
+    assert(rail.border.top.fill==table.concat({R.DS.rgba("accent")},","))
+    row:OnLeave()
+    animate(.2)
+    assert(rail.border.top.fill==table.concat({R.DS.rgba("segmentRim")},","))
+    row:OnClick()
+    animate(.2)
+    assert(not box:GetValue() and mark:GetAlpha()==0)
+    R.DS.setReducedMotion(true)
+    row:OnClick()
+    assert(box:GetValue() and mark:GetAlpha()==1 and not mark.OnUpdate)
+    row:OnClick()
+    assert(not box:GetValue() and mark:GetAlpha()==0 and not mark.OnUpdate)
+    R.DS.setReducedMotion(false)
+end
+
 -- Fallback must not mask a missing translation or a mismatched format string.
 for locale,strings in pairs(R.LOCALE) do
     for key,value in pairs(strings) do
@@ -463,7 +506,8 @@ local function checkAboutLinks()
         mouseDown()
         link:OnClick()
         assert(not link.icon:IsShown() and field:IsShown() and edit.focused and edit.selected==url)
-        assert(field.point[3]==link.point[3]-3 and field.w-16>=edit:GetStringWidth())
+        assert(link.h==28 and field.point[3]==link.point[3]-(link.h-field.h)/2)
+        assert(field.w-16>=edit:GetStringWidth())
         assert(not tip:IsShown(),"selecting an About link should not show a tooltip")
         field.over=true
         mouseDown()
@@ -717,6 +761,44 @@ if arg[2]~="perf" then
     api.GetSearchResults,api.GetSearchResultInfo=results,get
     print("PASS invitation identity, freshness, multiple activities and native popup lifetime")
 end
+local function checkFooterActions(primary, secondary, auxiliary, top)
+    local footer = primary.parent
+    local y = ((top or 0) + footer.h - 28) / 2
+    for _,b in ipairs({primary, secondary, auxiliary}) do
+        assert(b.parent==footer and b.h==28 and b.caption.fontSize==12)
+        assert(b.caption:GetUnboundedStringWidth()<=b.w)
+        if b.point[1]=="TOPLEFT" then assert(b.point[3]==-y) end
+    end
+    assert(primary.w==100 and primary._variant=="primary" and primary.point[2]+primary.w==footer.w-16)
+    assert(secondary.w==80 and secondary._variant=="secondary" and secondary.point[2]+secondary.w+8==primary.point[2])
+    assert(auxiliary.w==80 and auxiliary._variant=="ghost")
+    if footer.summary and auxiliary:IsShown() then
+        assert(auxiliary.point[1]=="LEFT" and auxiliary.point[5]==0)
+        assert(auxiliary.point[4]==footer.summary.point[4]+footer.summary.w+8)
+        assert(auxiliary.point[4]+auxiliary.w+8<=secondary.point[2])
+    else
+        assert(auxiliary.point[2]==16)
+    end
+end
+
+local function checkButtonHeights()
+    local size = R.DS.size
+    local sizes = {[size.controlXs]=true, [size.controlSm]=true, [size.controlMd]=true, [size.controlLg]=true}
+    for _,widget in ipairs(frames) do
+        if widget.kind=="Button" and widget.h then
+            if widget._variant=="sidebarItem" then
+                assert(widget.h==30)
+            elseif widget._variant=="menuItem" and (widget.action or widget.unblockBtn) then
+                assert(widget.h==36)
+            else
+                assert(sizes[widget.h], ("unexpected %s button height %s"):format(
+                    widget._variant or widget.name or "custom", widget.h))
+            end
+        end
+    end
+    print("PASS RALLYCALL-55 four button heights and unchanged sidebar and list rows")
+end
+
 local function testUpgrade()
     local notice=assert(R.startupNotice)
     assert(notice:IsShown() and notice.parent==UIParent and notice.strata=="DIALOG")
@@ -770,6 +852,20 @@ if arg[2]=="preview" then
     assert(hasText("What’s New"))
     assert(hasText("Find Groups") and hasText("Dungeons") and not hasText("地下城"))
     -- Exercise the English controls with their real frame widths.
+    do
+        local groups, players
+        for _,widget in ipairs(frames) do
+            if widget.caption and widget.caption.text=="Find Groups" then groups=widget end
+            if widget.caption and widget.caption.text=="Find Players" then players=widget end
+        end
+        assert(groups.parent==players.parent and groups.point[2]+groups.w+6==players.point[2])
+        for _,button in ipairs({groups,players}) do
+            assert(button.underline and button.w==108 and button.h==32)
+            assert(button.icon.point[4]+button.icon.w<button.caption.point[4])
+            assert(button.caption:GetStringWidth()<=button.caption.w)
+            assert(button.caption.point[4]+button.caption.w<=button.w)
+        end
+    end
     for _,widget in ipairs(frames) do
         if widget._kind=="gearSix" and widget.parent.kind=="Button" then widget.parent:OnClick(); break end
     end
@@ -857,15 +953,22 @@ if arg[2]=="preview" then
         assert(scholoRow.levelLabel:IsShown() and hasText("Mark entrance on map") and not hasText("Keeps current draft"))
         scholoRow.pinBtn:OnLeave()
         scholoRow:OnLeave()
+        menuEn.footer.summary.naturalWidth=600
         scholoRow:OnClick()
+        checkFooterActions(menuEn.footer.applyBtn,menuEn.footer.cancelBtn,menuEn.footer.clearBtn)
+        assert(menuEn.footer.summary.w<600 and menuEn.footer.dirtyDot.point[2]==16)
+        menuEn.footer.summary.naturalWidth=nil
         assert(menuEn.footer.applyBtn.caption.text == "Search" and menuEn.footer.summary.text == "Selected: 2")
         local raidsBtn, dungeonsBtn
         for _,w in ipairs(frames) do
             if w.caption and w.caption.text == "Raids" and w.countBadge then raidsBtn = w end
             if w.caption and w.caption.text == "Dungeons" and w.countBadge then dungeonsBtn = w end
         end
+        assert(raidsBtn.parent==dungeonsBtn.parent and dungeonsBtn.parent.indicator)
         raidsBtn:OnClick()
         assert(dungeonsBtn.countBadge:IsShown() and not hasText("Back to draft"))
+        assert(dungeonsBtn.caption:GetStringWidth()<=dungeonsBtn.caption.w)
+        assert(dungeonsBtn.caption.point[2]+dungeonsBtn.caption.w<dungeonsBtn.w-6-dungeonsBtn.countBadge.w)
         dungeonsBtn:OnClick()
         assert(menuEn.footer.applyBtn.caption.text == "Search" and menuEn.footer.summary.text == "Selected: 2")
         menuEn.footer.applyBtn:OnClick()
@@ -893,7 +996,7 @@ if arg[2]=="preview" then
         assert(showsLabel(R.DS.getTooltip(),"1 group is listed for multiple dungeons. Your multi-select search stays intact."))
         hide:OnClick()
         hide:OnLeave()
-        assert(not listing:IsShown() and showsLabel(R.panel,"No matching groups") and hide.closeIcon:IsShown())
+        assert(not listing:IsShown() and showsLabel(R.panel,"No matching groups") and hide.clearBtn:IsShown())
         resultAction("Show this group"):OnClick()
         assert(listing:IsShown() and #multiCalls==2)
         local oldResults=C_LFGList.GetSearchResults
@@ -907,9 +1010,11 @@ if arg[2]=="preview" then
         hide:OnEnter()
         hide:OnClick()
         assert(showsLabel(R.DS.getTooltip(),"Hiding 2 groups listed for multiple dungeons. Click to show them again."))
-        hide:OnClick()
         hide:OnLeave()
-        assert(not hide.closeIcon:IsShown())
+        hide.clearBtn:OnEnter()
+        assert(R.DS.getTooltip():IsOwned(hide))
+        hide.clearBtn:OnClick()
+        assert(not hide.clearBtn:IsShown() and not R.DS.getTooltip():IsOwned(hide))
         assert(#multiCalls==3)
         C_LFGList.GetSearchResults=oldResults
         C_LFGList.Search = oldSearch
@@ -1036,6 +1141,7 @@ if arg[2]=="preview" then
     GetLocale = function() return "frFR" end
     R.initLocale()
     assert(R.activityName(812,"nom natif")=="nom natif" and R.L("DUNGEONS")=="Dungeons")
+    checkButtonHeights()
     print("PASS English preview, native fallback and locale reset")
     return
 end
@@ -1085,6 +1191,7 @@ local function checkSelector(direction)
         assert(part.point[1]=="RIGHT" and part.point[2]==selector and part.point[3]=="RIGHT" and part.point[5]==0)
     end
     assert(clear.icon.point[1]=="CENTER" and clear.icon.point[5]==0)
+    assert(clear.w==20 and clear.h==20 and clear.point[4]<=arrow.point[4]-arrow.w-2)
     assert(arrow.mask.tint[1]==R.DS.rgba(direction=="up" and "accentBright" or "textMuted"))
 end
 checkSelector("down")
@@ -1098,6 +1205,10 @@ do
     end
     assert(art.parent:IsShown() and art:GetAlpha()==.5 and hasText("寻找同行的队伍"))
     assert(not recent:IsShown() and #requests==0)
+    assert(start.h==32 and recent.h==28 and -recent.point[3]>=-start.point[3]+start.h)
+    for _,w in ipairs(frames) do
+        if w.parent==recent and w.kind=="Button" then assert(w.h==28) end
+    end
     start:OnClick()
 end
 local menu
@@ -1106,6 +1217,7 @@ for _,w in ipairs(frames) do
     if w.SetItemsEnabled and w:IsOpen() then menu=w end
 end
 assert(menu)
+checkFooterActions(menu.footer.applyBtn,menu.footer.cancelBtn,menu.footer.clearBtn)
 assert(R.panel:GetFrameStrata()=="HIGH" and menu:GetFrameStrata()=="HIGH",
     "menus must cover the browser while staying below system dialogs")
 local startY=menu.point[5]
@@ -1114,17 +1226,38 @@ local function checkCaretProgress(caret, size, progress)
     assert(math.abs(caret:GetHeight()-math.max(1,size*math.abs(1-2*progress))) < 0.0001)
     assert(caret.coords[3]==(progress>0.5 and 1 or 0) and caret.coords[4]==1-caret.coords[3])
 end
+local function checkMenuHover(item)
+    assert(item._variant=="menuItem" and item._state=="default" and not item._hovered)
+    local bg,ink=item.bg.fill,item.caption.textColor
+    local target=table.concat({R.DS.rgba("ghostHover")},",")
+    item:OnEnter()
+    assert(item.bg.fill==bg and item.caption.textColor==ink)
+    animate(R.DS.motion.row/3)
+    local mid=item.bg.fill
+    assert(mid~=bg and mid~=target and item.caption.textColor~=ink)
+    item:OnLeave()
+    assert(item.bg.fill==mid)
+    animate(.03)
+    assert(item.bg.fill~=mid and item.bg.fill~=bg)
+    item:OnEnter()
+    animate(R.DS.motion.row)
+    assert(item.bg.fill==target and item.caption.textColor==table.concat(R.DS.color.textPrimary,",",1,3))
+    item:OnLeave()
+    animate(R.DS.motion.row)
+    assert(item.bg.fill==bg and item.caption.textColor==ink)
+end
 local function checkProgress()
     local alpha=menu:GetAlpha()
     assert(math.abs(menu.point[5] - (startY - 4*alpha)) < 0.0001)
     checkCaretProgress(arrow.mask, 10, alpha)
 end
 local allocated=#frames
-local hoverCategory=findWidget(function(w) return w.parent==menu and w.countBadge and w._state=="default" end)
-local categoryIdle=hoverCategory.bg.fill
+local hoverCategory=findWidget(function(w) return w.countBadge and w.parent.parent==menu and w._state=="default" end)
+local categoryIdle=hoverCategory.caption.textColor
+local categoryBg=hoverCategory.bg.fill
 hoverCategory:OnEnter()
-animate(0.06)
-assert(hoverCategory.bg.fill~=categoryIdle)
+animate(R.DS.motion.sidebarText/2)
+assert(hoverCategory.caption.textColor~=categoryIdle and hoverCategory.bg.fill==categoryBg)
 assert(menu:GetAlpha()>0 and menu:GetAlpha()<1)
 checkProgress()
 R.dismiss()
@@ -1138,7 +1271,8 @@ assert(menu:GetAlpha()==closing)
 animate(0.2)
 checkSelector("up")
 assert(menu:GetAlpha()==1 and menu.point[5]==startY-4)
-assert(hoverCategory.bg.fill==categoryIdle, "reopening before OnHide kept a stale map highlight")
+assert(hoverCategory.caption.textColor==categoryIdle and hoverCategory.bg.fill==categoryBg,
+    "reopening before OnHide kept a stale category highlight")
 mouseDown()
 animate(0.07)
 checkProgress()
@@ -1173,7 +1307,7 @@ do
     assert(row.levelLabel.text=="(10-60)" and row.levelLabel.align=="RIGHT")
     local function category(name)
         for _,w in ipairs(frames) do
-            if w.caption and w.caption.text==name and w._variant=="menuItem" then return w:OnClick() end
+            if w.caption and w.caption.text==name and w._variant=="sidebarItem" then return w:OnClick() end
         end
         error(name)
     end
@@ -1235,8 +1369,14 @@ do
         C_Item=nil
         local normal=badge.border.top.fill
         row:OnEnter()
-        assert(badge.border.top.fill~=normal)
+        assert(badge.highlight:GetAlpha()==0 and badge.highlight.border.top.fill~=normal)
+        animate(R.DS.motion.row/3)
+        assert(badge.highlight:GetAlpha()>0 and badge.highlight:GetAlpha()<1)
+        animate(R.DS.motion.row)
+        assert(badge.highlight:GetAlpha()==1)
         row:OnLeave()
+        animate(R.DS.motion.row)
+        assert(badge.highlight:GetAlpha()==0 and badge.border.top.fill==normal)
         row:SetState("active")
         assert(badge:IsShown() and not wash:IsShown())
         row:SetState("default")
@@ -1522,16 +1662,30 @@ do
         end
 
         -- Moving from a hovered row into the currency header clears details and old highlight (no double tooltip).
+        menu.over=true
+        animate(.2)
+        checkMenuHover(item("副本809"))
         local normalBg, normalColor = main.bg.fill, main.caption.textColor
         main:OnEnter()
+        assert(main.bg.fill==normalBg and main.caption.textColor==normalColor)
         assert(pane.owner==main and pane:IsShown() and pane.idLabel.text=="已记录 5 · 无记录 3")
         assert(pane.rows[6].name.text=="炮手威利" and pane.rows[6].status.text=="无记录")
         assert(pane.rows[2].status.text=="已记录" and pane.rows[2].check:IsShown() and not pane.rows[2].dot:IsShown())
-        local hlBg, hlColor = main.bg.fill, main.caption.textColor
+        animate(R.DS.motion.row/3)
+        local partial=main.bg.fill
+        assert(partial~=normalBg and main.caption.textColor~=normalColor)
         main:OnLeave()
+        menu.over,pane.over=false,true
+        animate(R.DS.motion.row)
+        local hlBg, hlColor = main.bg.fill, main.caption.textColor
+        assert(hlBg~=partial and hlBg~=normalBg and not main._hovered and not main.checkBox.hover)
+        animate(.25)
         assert(pane:IsShown() and pane.owner==main and main.bg.fill==hlBg and main.caption.textColor==hlColor)
+        menu.over,pane.over=true,false
         menu.realHeader.cell:OnEnter()
         assert(not pane:IsShown() and not pane.owner, "moving into currency header must close details")
+        assert(main.bg.fill==hlBg)
+        animate(R.DS.motion.row)
         assert(main.bg.fill==normalBg and main.caption.textColor==normalColor, "old row highlight must clear")
         assert(R.DS.getTooltip():IsOwned(menu.realHeader.cell) and hasText("褪色的安德麦雷亚尔") and hasText(R.L("REALS_RATIO")))
         menu.realHeader.cell:OnLeave()
@@ -1540,6 +1694,8 @@ do
         assert(pane:IsShown() and pane.owner==main)
         menu.realHeader:OnEnter()
         assert(not pane:IsShown() and not pane.owner and main.bg.fill==normalBg)
+        menu.over=nil
+        print("PASS RALLYCALL-55 activity hover reversal and retained highlight over progress details")
 
         -- Multi-coin details measure actual width, hug icon to text, right-align, stack on overflow,
         -- and cleanly restore single-coin and raid layouts.
@@ -1759,7 +1915,7 @@ do
     assert(point(813)[2]==64.8 and point(814)[2]==60.3 and point(815)[2]==62.5)
     R.select(a)
     local clearLeft=selector.w+clear.point[4]-clear.w
-    assert(button:IsShown() and button.point[4]+button.w<=clearLeft-4)
+    assert(button:IsShown() and button.h==20 and button.point[4]+button.w<=clearLeft-4)
     local caption=selector.caption
     local measure,anchor=caption.GetUnboundedStringWidth,button.SetPoint
     local reads,moves=0,0
@@ -1864,6 +2020,7 @@ do
     assert(version.fontSize<order.fontSize)
     local function checkFooterGaps()
         local button=R.blockedEntry
+        assert(button.h==24 and button.countLabel.h==24 and -button.point[3]*2+button.h==button.parent.h)
         assert(button.icon.point[5]==-1 and button.caption.point[5]==0 and button.countLabel.point[5]==0)
         local countEnd=button.point[2]+button.w+button.countLabel.point[4]
         local sortEnd=order.point[2]+order.w
@@ -2118,6 +2275,11 @@ do
     assert(action.caption.text=="当前队伍" and not action._enabled)
     assert(action.caption.w==122 and not action.icon:IsShown())
     assert(owner.activity:GetHeight()==owner:GetHeight())
+    owner:OnEnter(); animate(.05)
+    assert(owner.accent:IsShown() and owner.statusHover:GetAlpha()>0 and owner.statusHover:GetAlpha()<1)
+    assert(owner.statusHover.fill==table.concat({R.DS.rgba("rowPinnedHover")},","))
+    owner:OnLeave(); animate(.2)
+    assert(owner.statusHover:GetAlpha()==0 and not owner.intro:IsShown())
     R.pin=pin
     R.selected,R.rows=c,{raid}
     R.draw()
@@ -2192,6 +2354,7 @@ do
     local confirm=findWidget(function(w) return w.caption and w.caption.text=="屏蔽队长" end)
     local popup=confirm.parent
     assert(popup:IsShown() and popup.title.text==team.leader)
+    assert(owner.bg.fill==table.concat({R.DS.rgba("rowHover")},",") and action._parentHovered)
     assert(confirm._variant=="menuItemDanger" and popup:GetFrameLevel()>action:GetFrameLevel())
     assert(popup.point[4]+popup.w<=920 and -popup.point[5]+popup.h<=590)
     assert(popup.manageItem.meta.text=="" and popup.manageItem._variant=="menuItem")
@@ -2247,8 +2410,53 @@ do
     assert(dialog:IsShown() and dialog.h>smallHeight)
     local modal=R.blockedModal
     assert(modal.subbar:IsShown() and modal.scroll.track:IsShown() and modal.scroll.view.h==8*36)
-    modal.scroll.view:OnMouseWheel(-2)
-    assert(modal.scroll:GetScroll()==72 and #modal.rows<=9)
+    do
+        local row=modal.rows[1]
+        local remove=row.unblockBtn
+        local function fill(token) return table.concat({R.DS.rgba(token)},",") end
+        local idle,ink,button=row.bg.fill,row.name.textColor,remove.bg.fill
+        assert(row._variant=="menuItem" and row.cells[1]==row.name and not row.accent)
+        assert(remove._variant=="rowAction" and remove.face~=remove and remove.caption.point[2]==remove.face)
+        row.name.naturalWidth=row.name.w+8
+        row:OnEnter()
+        assert(tip:IsOwned(row) and row.bg.fill==idle and remove.bg.fill==button)
+        animate(R.DS.motion.row/3)
+        local mid=row.bg.fill
+        assert(mid~=idle and mid~=fill("rowHover") and row.name.textColor~=ink and remove.bg.fill~=button)
+        modal:Refresh(true)
+        assert(row.bg.fill==mid and tip:IsOwned(row))
+        animate(R.DS.motion.row)
+        assert(row.bg.fill==fill("rowHover") and remove.bg.fill==fill("accentTint"))
+        row:OnLeave()
+        remove:OnEnter()
+        animate(R.DS.motion.row)
+        assert(row.bg.fill==fill("rowHover") and remove.bg.fill==fill("accentSoft"))
+        assert(remove.border.top.fill==fill("borderFocus"))
+        remove.face:Show()
+        local anchor=remove.point
+        remove:OnMouseDown("LeftButton")
+        animate(.04)
+        assert(remove.pressedName=="测试 01" and remove.face.point[5]<0 and remove.point==anchor)
+        -- Slot 1 is rebound to the tenth leader without seeing a mouse-up.
+        modal.scroll.view:OnMouseWheel(-2)
+        assert(modal.scroll:GetScroll()==72 and #modal.rows<=9)
+        assert(row.nameKey=="测试 10" and not remove.pressedName and remove:IsShown())
+        assert(not row._hovered and not remove._hovered and not remove._parentHovered and not tip:IsOwned(row))
+        assert(not remove.face.OnUpdate and remove.face.point[5]==0 and row.bg.fill==idle and remove.bg.fill==button)
+        remove:OnMouseUp("LeftButton")
+        remove:OnClick()
+        animate(.25)
+        assert(row.name.textColor==ink and row.bg.fill==idle and remove.bg.fill==button)
+        assert(R.db.blockedLeaders["测试 01"] and R.db.blockedLeaders["测试 10"])
+        row.name.naturalWidth=nil
+        R.DS.setReducedMotion(true)
+        remove:OnEnter()
+        assert(row.bg.fill==fill("rowHover") and remove.bg.fill==fill("accentSoft"))
+        remove:OnLeave()
+        assert(row.bg.fill==idle and remove.bg.fill==button)
+        R.DS.setReducedMotion(false)
+        print("PASS RALLYCALL-55 blocked rows, unblock handoff, interrupted press and recycled names")
+    end
     local search=modal.searchBox.edit
     do
         local shade=modal.shade
@@ -2309,15 +2517,19 @@ do
     assert(modal.emptyState.subtitle.text=="")
     assert(modal.emptyState.title.point[3]==11-math.floor(modal.emptyState.h/2))
     assert(modal.emptyState.subtitle.maxLines==2 and modal.emptyState.subtitle.h>=32)
+    assert(modal.searchBox.clearBtn.w==20 and modal.searchBox.clearBtn.h==20)
     modal.searchBox.clearBtn:OnEnter()
     assert(modal.searchBox._clearHover)
     modal.searchBox.clearBtn:OnClick()
     assert(not modal.searchBox._clearHover)
     search:SetText("试 01")
     local remove=modal.rows[1].unblockBtn
+    remove:OnEnter()
     remove:OnMouseDown("LeftButton")
+    animate(.04)
+    assert(remove.face.point[5]<0)
     search:SetText("试 10")
-    assert(not remove.pressedName)
+    assert(not remove.pressedName and not remove._hovered and remove.face.point[5]==0 and not remove.face.OnUpdate)
     remove:OnClick()
     assert(R.db.blockedLeaders["测试 01"] and R.db.blockedLeaders["测试 10"])
     assert(#modal.shown==1 and remove.nameKey=="测试 10")
@@ -2498,10 +2710,106 @@ local function checkDimHover()
 end
 checkDimHover()
 clickRow(owner); animate(0.2)
-local normalFill=action.bg.fill
-action:OnEnter()
-assert(action.bg.fill~=normalFill)
-action:OnLeave(); clickRow(owner); animate(0.2)
+local function checkResultRowMotion(owner)
+    local action,secondary=owner.action,owner.intro or owner.invite
+    local function fill(name) return table.concat({R.DS.rgba(name)},",") end
+    local idle,ink,button=owner.bg.fill,owner.activity.textColor,action.bg.fill
+    local rowTime=R.DS.motion.row
+    assert(owner._variant=="menuItem" and owner._kind=="normal")
+    owner:OnEnter()
+    assert(owner.bg.fill==idle and action.bg.fill==button,"row hover must not jump")
+    animate(rowTime/3)
+    local mid=owner.bg.fill
+    assert(mid~=idle and mid~=fill("rowHover") and owner.activity.textColor~=ink)
+    assert(action.bg.fill~=button and action.bg.fill==secondary.bg.fill)
+    R.repaint(owner.row.key)
+    assert(owner.bg.fill==mid,"same listing repaint interrupted hover")
+    owner:OnLeave()
+    assert(owner.bg.fill==mid)
+    animate(.03)
+    assert(owner.bg.fill~=mid and owner.bg.fill~=idle)
+    owner:OnEnter()
+    animate(rowTime)
+    assert(owner.bg.fill==fill("rowHover") and not owner.accent:IsShown())
+    assert(action.bg.fill==fill("accentTint") and secondary.bg.fill==action.bg.fill)
+    for _,control in ipairs({action,secondary}) do
+        local other=control==action and secondary or action
+        assert(control._variant=="rowAction" and control.face~=control and not control.face.mouseEnabled)
+        local anchor=control.point
+        owner:OnLeave()
+        control:OnEnter()
+        animate(rowTime)
+        assert(owner.bg.fill==fill("rowHover") and other.bg.fill==fill("accentTint"))
+        assert(control.bg.fill==fill("accentSoft") and control.border.top.fill==fill("borderFocus"))
+        assert(tip:IsOwned(control==owner.intro and control or owner))
+        control.face:Show() -- The mock only animates explicitly shown frames.
+        control:OnMouseDown("LeftButton")
+        animate(.04)
+        assert(control.face.point[5]<0 and control.caption.point[2]==control.face and control.point==anchor)
+        control:OnMouseUp("LeftButton")
+        control:OnLeave()
+        owner:OnEnter()
+        animate(.1); animate(.2)
+        assert(control.face.point[5]==0 and not control.face.OnUpdate and control.bg.fill==other.bg.fill)
+    end
+    owner:OnLeave()
+    animate(rowTime)
+    assert(owner.bg.fill==idle and owner.activity.textColor==ink and action.bg.fill==button)
+    R.DS.setReducedMotion(true)
+    secondary:OnEnter()
+    assert(owner.bg.fill==fill("rowHover") and secondary.bg.fill==fill("accentSoft"))
+    secondary:OnLeave()
+    assert(owner.bg.fill==idle and secondary.bg.fill==button)
+    R.DS.setReducedMotion(false)
+    local row=owner.row
+    row.fresh=GetTime()
+    R.repaint(row.key)
+    owner:OnEnter(); animate(rowTime)
+    assert(owner.accent:IsShown() and owner.statusHover:GetAlpha()==1 and owner.statusHover.fill==fill("rowFreshHover"))
+    owner:OnLeave(); animate(.03)
+    row.fresh=nil
+    R.repaint(row.key)
+    assert(owner.statusHover:GetAlpha()==0 and owner.bg.fill==idle)
+    animate(rowTime)
+    assert(action.bg.fill==button and secondary.bg.fill==button)
+end
+checkResultRowMotion(owner)
+print("PASS RALLYCALL-55 table row motion, reversal, button handoff and fixed hit targets")
+do
+    local team,intro=owner.row,owner.intro
+    local idle,ink,button=owner.bg.fill,owner.activity.textColor,action.bg.fill
+    local leader=team.leader
+    action:OnEnter()
+    action:OnMouseDown("LeftButton")
+    animate(.04)
+    team.leader="替换队长"
+    R.repaint(team.key)
+    assert(not action.target and not tip:IsOwned(owner) and not action.face.OnUpdate and action.face.point[5]==0)
+    assert(owner.bg.fill==idle and action.bg.fill==button and intro.bg.fill==button)
+    team.leader=leader
+    R.repaint(team.key)
+    intro:OnEnter()
+    intro:OnMouseDown("RightButton")
+    animate(.04)
+    R.db.showIntro=false
+    R.draw(); animate(.2)
+    assert(not intro.target and not tip:IsOwned(intro) and not intro.face.OnUpdate)
+    assert(owner.bg.fill==idle and action.bg.fill==button)
+    R.db.showIntro=true
+    R.draw()
+    assert(intro:IsShown() and intro.face.point[5]==0 and intro.bg.fill==button)
+    owner:OnEnter(); animate(.05); owner:OnLeave()
+    local key=team.key
+    team.key="recycled-team"
+    R.repaint(team.key)
+    assert(owner.bg.fill==idle and intro.bg.fill==button and action.bg.fill==button)
+    animate(.2)
+    assert(owner.bg.fill==idle and owner.activity.textColor==ink)
+    team.key=key
+    R.repaint(key)
+    print("PASS RALLYCALL-55 interrupted listing presses, leader replacement and hiding introduction")
+end
+clickRow(owner); animate(0.2)
 assert(owner.mask:GetAlpha()==dark)
 local function copyRow(row)
     local copy={}
@@ -2624,6 +2932,7 @@ do
     local function control(text)
         return findWidget(function(w) return w.parent==dialog and w.caption and w.caption.text==text end)
     end
+    checkFooterActions(control("保存"),control("取消"),control("清空"),242)
     assert(shade:IsShown() and edit:GetText()=="" and edit.maxLetters==80 and edit.maxBytes==255)
     local count=findWidget(function(w) return w.parent==dialog and w.text=="0/80" end)
     local hint=findWidget(function(w) return w.parent==dialog and w.text==R.L("INTRO_SAVE_HINT") end)
@@ -3200,11 +3509,12 @@ do
     local positionReset=button("重置界面位置")
     local appearance=positionReset.parent
     local drawer=appearance.parent
-    assert(positionReset.icon._kind=="refresh" and positionReset.icon.w==12 and positionReset.h==26)
+    assert(positionReset.icon._kind=="refresh" and positionReset.icon.w==12 and positionReset.h==28)
     local left=positionReset.icon.point[4]
     local right=positionReset.w-positionReset.caption.point[4]-positionReset.caption:GetStringWidth()
     assert(left>=5 and math.abs(left-right)<=1 and positionReset.caption.point[4]==left+16)
     local mini=find(function(w) return w.name=="RallyCallMinimap" end)
+    assert(mini.w==32 and mini.h==32)
     do
         local launcher=find(function(w) return w.name=="RallyCallLauncher" end)
         assert(launcher.parent==UIParent and launcher:IsShown() and R.db.showLauncher)
@@ -3234,7 +3544,10 @@ do
         local groups, players = button("查找队伍"), button("查找玩家")
         assert(groups.icon.mask.texture == R.DS.media.usersThree and players.icon.mask.texture == R.DS.media.user)
         assert(groups:GetWidth() == 94 and players:GetWidth() == 94)
+        assert(groups.parent==players.parent and groups.point[2]+groups.w+6==players.point[2])
         assert(groups.underline:IsShown() and not players.underline:IsShown())
+        assert(groups.icon.point[2]==groups.face and players.icon.point[2]==players.face)
+        assert(groups._variant=="ghost" and players._variant=="ghost")
         assert(groups.icon:GetWidth() == 14 and players.icon:GetWidth() == 14)
     end
     gear:OnEnter()
@@ -3285,25 +3598,51 @@ do
     do
         local edit=find(function(w) return w.kind=="EditBox" and w.multiLine end)
         local dialog=edit.parent.parent
-        local tab=find(function(w) return w._variant=="menuItem" and w.caption.text=="自荐" end)
-        assert(tab._state=="default")
-        local idle=tab.bg.fill
+        local tab=find(function(w) return w._variant=="sidebarItem" and w.caption.text=="自荐" end)
+        local function ink(token) return table.concat({R.DS.rgba(token)},",",1,3) end
+        local clear=table.concat({R.DS.rgba("transparent")},",")
+        local idle,hot=ink("textSecondary"),ink("textPrimary")
+        local duration=R.DS.motion.sidebarText
+        assert(tab._state=="default" and tab.bg.fill==clear and tab.caption.textColor==idle)
         tab:OnEnter()
-        assert(tab.bg.fill==idle)
-        animate(R.DS.motion.row/2)
-        local halfway=tab.bg.fill
-        assert(halfway~=idle and tab._state=="default")
+        assert(tab.caption.textColor==idle)
+        animate(duration/2)
+        local halfway=tab.caption.textColor
+        assert(halfway~=idle and halfway~=hot and tab.bg.fill==clear and tab._state=="default")
         tab:OnLeave()
-        assert(tab.bg.fill==halfway, "hover reversal must start from the displayed color")
-        animate(R.DS.motion.row)
-        assert(tab.bg.fill==idle)
+        assert(tab.caption.textColor==halfway, "hover reversal must start from the displayed color")
+        animate(.03)
+        assert(tab.caption.textColor~=halfway and tab.caption.textColor~=idle and tab.bg.fill==clear)
+        animate(duration)
+        assert(tab.caption.textColor==idle)
         R.DS.setReducedMotion(true)
         tab:OnEnter()
-        assert(tab.bg.fill~=idle and tab.bg.fill~=halfway)
+        assert(tab.caption.textColor==hot and tab.bg.fill==clear)
         tab:OnLeave()
-        assert(tab.bg.fill==idle)
+        assert(tab.caption.textColor==idle)
         R.DS.setReducedMotion(false)
+        local sidebar=tab.parent
+        local indicator=sidebar.indicator
+        indicator:Show() -- The mock only ticks explicitly shown frames.
+        assert(sidebar.selected==1 and indicator.accentBar:IsShown() and indicator.point[3]==0)
+        local selected=sidebar.buttons[1]
+        selected:OnEnter()
+        animate(duration)
+        assert(selected.caption.textColor==ink("accentBright") and selected.bg.fill==clear)
+        selected:OnLeave()
         tab:OnClick()
+        assert(sidebar.selected==2 and indicator.point[3]==0)
+        animate(R.DS.motion.segment/3)
+        local offset=indicator.point[3]
+        assert(offset<0 and offset>tab.point[3])
+        button("常用"):OnClick()
+        assert(sidebar.selected==1 and indicator.point[3]==offset)
+        animate(.03)
+        assert(indicator.point[3]>offset and indicator.point[3]<0)
+        tab:OnClick()
+        animate(R.DS.motion.segment)
+        assert(indicator.point[3]==tab.point[3] and not indicator.OnUpdate)
+        assert(tab.icon.point[2]==tab.face and tab.caption.textColor==table.concat(tab.icon.mask.tint,",",1,3))
         local visible=button("在列表中显示自荐按钮")
         local manual=button("回车发送")
         assert(tab._state=="active" and visible.parent:IsShown() and visible:GetValue() and manual.parent.selected==1)
@@ -3375,10 +3714,10 @@ do
         assert(common.parent==drawer and off.parent.selected==1 and not hasText("15 秒"))
         local map, launcher, lock = button("小地图按钮"), button("悬浮按钮"), button("锁定位置")
         assert(drawer.w==458 and drawer.h==shade.parent.h and not drawer.border)
-        local tops={75,111,147,181}
+        local tops={75,111,147,180}
         for i,control in ipairs({map,launcher,lock,positionReset}) do
             assert(control.point[2]==15 and control.w==284 and control.point[3]==-tops[i])
-            assert(control.h==(i<=3 and 28 or i==4 and 26 or 24))
+            assert(control.h==28)
         end
         button("常用"):OnClick()
         assert(common:IsShown() and not appearance:IsShown())
@@ -3392,7 +3731,9 @@ do
         about:OnClick()
         local details=checkAboutLinks()
         assert(details:IsShown() and not common:IsShown() and not appearance:IsShown())
-        assert(about._state=="active" and about.accentBar:IsShown() and about.icon._kind=="info")
+        animate(R.DS.motion.segment)
+        assert(about._state=="active" and about.parent.selected==5 and about.icon._kind=="info")
+        assert(about.parent.indicator.point[3]==about.point[3] and about.parent.indicator.accentBar:IsShown())
         local replay=button("更新公告")
         replay:OnClick()
         animate(.2)
@@ -3570,12 +3911,37 @@ do
     do
         selector:OnClick()
         local first, last = button("地下城"), button("自定义")
+        local sidebar=first.parent
+        local indicator=sidebar.indicator
+        indicator:Show()
         first:OnClick()
-        assert(first.accentBar:IsShown() and not last.accentBar:IsShown())
+        animate(R.DS.motion.segment)
+        assert(sidebar.selected==1 and indicator.point[3]==first.point[3] and indicator.accentBar:IsShown())
+        last:OnEnter()
+        animate(R.DS.motion.sidebarText)
+        assert(last.caption.textColor==table.concat(R.DS.color.textPrimary,",",1,3))
+        assert(last.bg.fill==table.concat({R.DS.rgba("transparent")},",") and sidebar.selected==1)
         last:OnClick()
-        assert(last.accentBar:IsShown() and not first.accentBar:IsShown())
+        last:OnLeave()
+        assert(sidebar.selected==5 and menu.category==120 and indicator.point[3]==first.point[3])
+        animate(R.DS.motion.segment/3)
+        local partial=indicator.point[3]
+        assert(partial<0 and partial>last.point[3])
+        first:OnClick()
+        assert(sidebar.selected==1 and indicator.point[3]==partial)
+        animate(.04)
+        assert(indicator.point[3]>partial and indicator.point[3]<0)
+        last:OnClick()
+        animate(R.DS.motion.segment)
+        assert(indicator.point[3]==last.point[3] and not indicator.OnUpdate)
+        R.DS.setReducedMotion(true)
+        first:OnClick()
+        assert(indicator.point[3]==0 and not indicator.OnUpdate)
+        R.DS.setReducedMotion(false)
         selector:OnClick()
+        animate(.2)
         assert(not menu:IsShown())
+        print("PASS RALLYCALL-55 both sidebars slide, reverse, retain icons and respect reduced motion")
     end
     do
         local api=C_LFGList
@@ -3598,18 +3964,31 @@ do
         animate(.2)
         local west,east=button("卡利姆多"),button("东部王国")
         local view=west.parent.parent
+        local westArrow,eastArrow=west.icon.mask,east.icon.mask
         local function checkGroup(group, expanded)
-            checkCaret(group.arrow, expanded, 12)
-            assert(not group.arrow.rotation)
+            checkCaret(group.icon.mask, expanded, 12)
+            assert(group.icon._kind=="chevron" and not group.icon.mask.rotation)
             assert(group.list.clipsChildren and group.list:IsShown()==expanded and not group.OnUpdate)
         end
         checkGroup(west, true)
         checkGroup(east, true)
-        assert(west.arrow.point[1]=="LEFT" and west.arrow.point[4]==10)
+        assert(west.icon.point[1]=="LEFT" and west.icon.point[4]==10 and west.caption.point[4]==26)
+        local idle,ink=west.bg.fill,west.caption.textColor
+        local function groupInk()
+            assert(west.caption.textColor==table.concat(westArrow.tint,",",1,3))
+            return westArrow.tint[1]
+        end
+        assert(groupInk()==R.DS.rgba("textSecondary"))
         west:OnEnter()
-        assert(west.arrow.tint[1]==R.DS.rgba("accentBright"))
+        assert(west.bg.fill==idle and west.caption.textColor==ink)
+        animate(R.DS.motion.row/3)
+        assert(west.bg.fill~=idle and west.caption.textColor~=ink and groupInk()~=R.DS.rgba("textPrimary"))
+        animate(R.DS.motion.row)
+        assert(groupInk()==R.DS.rgba("textPrimary"))
         west:OnLeave()
-        assert(west.arrow.tint[1]==R.DS.rgba("accentDim"))
+        assert(groupInk()==R.DS.rgba("textPrimary"))
+        animate(R.DS.motion.row)
+        assert(west.bg.fill==idle and west.caption.textColor==ink and groupInk()==R.DS.rgba("textSecondary"))
         assert(not west.count and not east.count and west:GetHeight()==24)
         assert(west.point[3]==0 and east.point[3]==-201 and view:GetVerticalScroll()==29)
         assert(west.list.point[2]==west and west.list.point[3]=="BOTTOMLEFT")
@@ -3618,38 +3997,41 @@ do
         local allocated = #frames
         local halfExit = R.DS.motion.menu * R.DS.motion.exitFactor / 2
         east:OnClick()
-        checkCaretProgress(east.arrow, 12, 1)
+        checkCaretProgress(eastArrow, 12, 1)
         assert(not button("地图11").mouseEnabled)
+        east:OnEnter()
         animate(halfExit)
-        checkCaretProgress(east.arrow, 12, .75)
+        checkCaretProgress(eastArrow, 12, .75)
+        assert(east.caption.textColor==table.concat(eastArrow.tint,",",1,3))
+        east:OnLeave()
         assert(east.list:GetHeight()==105)
         assert(menu:GetHeight()==380 and view:GetVerticalScroll()==0)
         animate(halfExit*.4)
-        checkCaretProgress(east.arrow, 12, .51)
-        assert(east.arrow:GetHeight()==1)
+        checkCaretProgress(eastArrow, 12, .51)
+        assert(eastArrow:GetHeight()==1)
         animate(halfExit*.2)
-        checkCaretProgress(east.arrow, 12, .36)
+        checkCaretProgress(eastArrow, 12, .36)
         animate(.2)
         checkGroup(east, false)
-        assert(east.arrow.tint[1]==R.DS.rgba("accent"))
+        assert(east._state=="active" and eastArrow.tint[1]==R.DS.rgba("accentBright"))
         assert(east.checkedLabel:IsShown() and east.checkedLabel.text=="已勾 1" and east.folded and not button("地图11").parent:IsShown())
         west:OnClick()
         animate(halfExit)
         assert(east.point[3]==-159 and west.list:GetHeight()==126 and menu:GetHeight()==233)
         west:OnClick()
-        checkCaretProgress(west.arrow, 12, .75)
+        checkCaretProgress(westArrow, 12, .75)
         assert(east.point[3]==-159)
         animate(.02)
-        checkCaretProgress(west.arrow, 12, west.list:GetHeight()/168)
-        assert(west.arrow:GetHeight()>6 and west.arrow:GetHeight()<12 and east.point[3]<-159)
+        checkCaretProgress(westArrow, 12, west.list:GetHeight()/168)
+        assert(westArrow:GetHeight()>6 and westArrow:GetHeight()<12 and east.point[3]<-159)
         animate(.2)
         checkGroup(west, true)
         assert(east.point[3]==-201 and button("地图2").mouseEnabled)
         west:OnClick()
         animate(.2)
         checkGroup(west, false)
-        assert(west.arrow.tint[1]==R.DS.rgba("textMuted"))
-        assert(west.folded and not west.checkedLabel:IsShown() and menu:GetHeight()==190)
+        assert(west._state=="default" and groupInk()==R.DS.rgba("textSecondary"))
+        assert(west.folded and not west.checkedLabel:IsShown() and menu:GetHeight()==200)
         assert(#requests==before and menu:IsOpen() and #frames==allocated)
         -- Both groups may be in flight. Reversing one must not interrupt the other.
         west:OnClick()
@@ -3657,8 +4039,8 @@ do
         east:OnClick()
         animate(.035)
         assert(west.OnUpdate and east.OnUpdate and west.expansion>east.expansion)
-        checkCaretProgress(west.arrow, 12, west.list:GetHeight()/168)
-        checkCaretProgress(east.arrow, 12, east.list:GetHeight()/140)
+        checkCaretProgress(westArrow, 12, west.list:GetHeight()/168)
+        checkCaretProgress(eastArrow, 12, east.list:GetHeight()/140)
         assert(math.abs(east.point[3]+33+west.list:GetHeight())<.001)
         west:OnClick()
         animate(.2)
@@ -3710,10 +4092,10 @@ do
         local category = button(categories[cat])
         category:OnClick()
         assert(category.caption.point[2] == 12)
-        assert(category:GetHeight() == 28 and menu:GetHeight() == #R.categories * 28 + 8 + 42)
+        assert(category:GetHeight() == 30 and menu:GetHeight() == category.parent:GetHeight() + 8 + 42)
         assert(#requests==before and menu:IsShown())
         result=cat+1000
-        assert(button("目标"..result):GetHeight() == category:GetHeight())
+        assert(button("目标"..result):GetHeight() == 28)
         assert(button("目标"..result).levelLabel.text == (cat==118 and "(51-60)" or ""))
         animate(0.2)
         local item=button("目标"..result)
@@ -3749,11 +4131,21 @@ do
     R.request()
     before=before+1
     fire(done)
-    local activeTint = button("查找队伍").icon.mask.tint
-    button("查找玩家"):OnClick()
-    assert(button("查找玩家").underline:IsShown() and not button("查找队伍").underline:IsShown())
-    assert(table.concat(button("查找玩家").icon.mask.tint) == table.concat(activeTint))
-    assert(table.concat(button("查找队伍").icon.mask.tint) ~= table.concat(activeTint))
+    do
+        local groups,players=button("查找队伍"),button("查找玩家")
+        local activeTint=table.concat(groups.icon.mask.tint)
+        local requestsBefore=#requests
+        players:OnClick()
+        assert(players.underline:IsShown() and not groups.underline:IsShown())
+        R.draw()
+        assert(players.underline:IsShown() and not groups.underline:IsShown())
+        groups:OnClick()
+        assert(groups.underline:IsShown() and not players.underline:IsShown())
+        players:OnClick()
+        assert(#requests==requestsBefore)
+        assert(table.concat(players.icon.mask.tint)==activeTint and table.concat(groups.icon.mask.tint)~=activeTint)
+        print("PASS RALLYCALL-55 search tab underlines track selection without repeating requests")
+    end
     local b=button("邀请").parent
     assert(summary.text=="共 1 位玩家")
     assert(b.row and b.row.class=="DRUID" and b.number.text=="59")
@@ -3762,6 +4154,21 @@ do
     assert(b.number.fontSize==14 and b.note.fontSize==12)
     for _,icon in pairs(b.icons) do assert(icon:GetWidth()==21 and icon:GetHeight()==21) end
     assert(b.h==36 and b.action.w==54 and b.invite.w==70)
+    do
+        local fresh=b.row.fresh
+        b.row.fresh=nil
+        R.repaint(b.row.key); animate(.2)
+        checkResultRowMotion(b)
+        clickRow(b); animate(.2)
+        b.invite:OnEnter(); animate(.2)
+        assert(b.mask:GetAlpha()>.5 and b.invite:GetAlpha()==.76 and not b.invite._parentHovered)
+        assert(b.invite.bg.fill==b.action.bg.fill and tip:IsOwned(b))
+        b.invite:OnLeave()
+        clickRow(b); animate(.2)
+        b.row.fresh=fresh
+        R.repaint(b.row.key)
+        print("PASS RALLYCALL-55 shared player row, whisper and invite hover, press, dimming and reduced motion")
+    end
     do
         local header=find(function(w) return w.text=="所在区域" end)
         assert(header:IsShown() and b.area.text=="西瘟疫之地")
@@ -3941,13 +4348,23 @@ do
         local rows=R.rows
         local extra=copyRow(b.row)
         extra.key,extra.class,extra.roles="extra","MAGE",{DAMAGER=1}
+        extra.created=b.row.created-1 -- The mage takes this slot only after filtering.
         extra.areaName=nil
         R.rows={b.row,extra}
         R.draw(true)
-        assert(mage._enabled and dps._enabled)
+        assert(mage._enabled and dps._enabled and b.row.class=="DRUID")
+        b.invite:OnEnter()
+        b.invite:OnMouseDown("LeftButton")
+        animate(.04)
+        assert(b.invite.target==b.row and b.invite.face.point[5]<0)
         mage:OnClick()
         assert(grid:IsOpen() and pick.caption.text=="|cff69ccf0法师|r" and tank.count.text=="0")
         assert(b.row==extra and b.area.text=="—","recycled row leaked another player's zone")
+        assert(not b.invite.target and not b.invite.face.OnUpdate and b.invite.face.point[5]==0)
+        assert(not b._hovered and not b.invite._hovered and not tip:IsOwned(b))
+        b.invite:OnMouseUp("LeftButton")
+        b.invite:OnClick("LeftButton")
+        assert(#invited==0)
         druid:OnClick()
         assert(pick.caption.text=="|cff69ccf0法师|r、|cffff7d0a德鲁伊|r" and tank.count.text=="1")
         local third=copyRow(extra)
@@ -3984,6 +4401,7 @@ do
     assert(b:IsShown() and #requests==before)
     local function press(action)
         action:OnMouseDown("LeftButton")
+        action:OnMouseUp("LeftButton")
         action:OnClick("LeftButton")
     end
     info.partyGUID="reused"
@@ -3993,12 +4411,20 @@ do
     press(b.invite)
     press(b.invite)
     assert(#invited==1 and invited[1]==info.leaderName and b.invite.caption.text=="5s")
+    assert(not b.invite._enabled and b.invite._state=="active" and not b.invite._iconShown)
+    b.invite:OnEnter(); animate(.2)
+    local cooling=b.invite.bg.fill
+    assert(cooling==table.concat({R.DS.rgba("accentSoft")},","))
+    b.invite:OnLeave()
+    advance(1); animate(.2)
+    assert(b.invite.caption.text=="4s" and b.invite.bg.fill==cooling and not b.invite._enabled)
     assert(not b.action._iconShown)
     press(b.action)
     assert(target==info.leaderName)
     fire("CHAT_MSG_WHISPER_INFORM","hello",target)
-    advance(5)
+    advance(4); animate(.2)
     assert(b.invite._enabled and b.invite._iconShown and b.action._iconShown)
+    assert(b.invite.bg.fill==table.concat({R.DS.rgba("successBg")},",") and b.invite.bg.fill==b.action.bg.fill)
     refresh:OnClick()
     before=before+1
     assert(R.manualLoading and not b.row and tank._state=="active")
@@ -4014,10 +4440,16 @@ do
         advance(.3)
         assert(b.invite.caption.text=="提议邀请" and b.invite._enabled)
         assert(b.invite._iconShown and b.invite.caption.w>=4*b.invite.caption.fontSize)
+        b.invite:OnEnter(); animate(.2)
+        assert(b.invite.bg.fill==table.concat({R.DS.rgba("successHover")},","))
+        b.invite:OnLeave(); animate(.2)
         C_PartyInfo.IsPartyFull=function() return true end
         press(b.invite)
         R.draw()
         assert(not b.invite._enabled and #invited==1)
+        b:OnEnter(); animate(.2)
+        assert(b.invite._state=="disabled" and b.invite.bg.fill==table.concat({R.DS.rgba("transparent")},","))
+        b:OnLeave()
         C_PartyInfo.IsPartyFull=nil
         R.draw()
         b.invite:OnMouseDown("LeftButton")
@@ -4359,6 +4791,24 @@ do
     assert(tank.point[3]==heal.point[3] and heal.point[3]==dps.point[3])
     assert(tank.point[2]+tank.w<heal.point[2] and heal.point[2]+heal.w<dps.point[2])
     assert(dps.point[2]+dps.w==comment.parent.point[2]+comment.parent.w)
+    do
+        for _,b in ipairs({tank,heal,dps}) do
+            b:Show(); b.face:Show() -- Mock frames must be explicitly shown.
+            assert(b.face~=b and not b.face.mouseEnabled and b.roleIcon.parent==b.face)
+            assert(b.caption.point[2]==b.face and b.checkBox.point[2]==b.face)
+            assert(b.roleIcon.point[2]+b.roleIcon.w<=b.caption.point[4])
+            assert(b.caption.point[4]+b.caption.w<=b.checkBox.point[4] and b.checkBox.point[4]+b.checkBox.w<=b.w)
+            assert(b.checkBox.mouseEnabled==false and b.checkBox.mark._lines and not b.tick)
+        end
+        checkRowCheckbox(tank)
+        local target=tank.point
+        tank:OnMouseDown("LeftButton")
+        animate(.04)
+        assert(tank.face.point[5]<0 and tank.point==target and tank.checkBox.rail:GetScale()<1)
+        tank:OnMouseUp("LeftButton")
+        animate(.10); animate(.2)
+        assert(tank.face.point[5]==0 and not tank.face.OnUpdate and tank.checkBox.rail:GetScale()==1)
+    end
     assert(hasText("已选 1 / 2"))
     assert(box:GetWidth()==246, "edit box must fit the 264-unit viewport including scrollbar space")
     assert(box.Instructions:GetWidth()==230, "hint must fit the padded text area")
@@ -4366,7 +4816,7 @@ do
     assert(box.Instructions.point[4]==8 and box.Instructions.point[5]==-6)
     assert(box.face=="input.ttf" and box.fontSize==12 and box.flags=="")
     assert(box.Instructions.fontSize==12 and dialog.w==712 and dialog.h==392)
-    assert(control("关闭").h==24 and control("发布招募").h==24)
+    checkFooterActions(control("发布招募"),control("关闭"),control("取消招募"))
     local first,second=control("副本812"),control("副本797")
     assert(first.point[3]==second.point[3] and math.abs(first.point[2]-second.point[2])==196)
     assert(first.levelLabel.text=="(55-60)" and second.levelLabel.text=="(60)")
@@ -4374,8 +4824,12 @@ do
     assert(first.levelLabel.w==64 and first.levelLabel.point[2]+first.levelLabel.w==186)
     assert(first.caption.w<second.caption.w)
     first.levelLabel.naturalWidth=62
-    assert(first.tick.point[1]=="CENTER" and first.tick:IsShown() and not second.tick:IsShown() and control("清空"):IsShown())
+    assert(first.checkBox and first.checkBox:GetValue() and first.checkBox.mark:GetAlpha()==1)
+    assert(not first.checkBox.mark.OnUpdate and control("清空"):IsShown())
+    checkRowCheckbox(second)
+    assert(hasText("已选 1 / 2"))
     click("清空")
+    assert(not first.checkBox:GetValue())
     assert(hasText("已选 0 / 2") and not control("清空"):IsShown() and not control("发布招募")._enabled)
     click("副本812")
     assert(first.caption.w==156-62-5)
@@ -4384,6 +4838,7 @@ do
     assert(hasText("已选 2 / 2"))
     click("坦克")
     click("治疗")
+    assert(tank.checkBox:GetValue() and heal.checkBox:GetValue() and not dps.checkBox:GetValue())
     typeNote("临时输入")
     assert(native.dirty)
     click("关闭")
@@ -4413,7 +4868,7 @@ do
     assert(box.Instructions.face=="native.ttf" and box.Instructions.fontSize==16 and box.Instructions.flags=="OUTLINE")
     R.openRecruit()
     animate(.2)
-    assert(control("治疗")._state=="active")
+    assert(control("治疗")._state=="active" and heal.checkBox:GetValue() and tank.checkBox:GetValue())
     Enum=Enum or {}
     Enum.LFGEntryGeneralPlaystyle={None=0,FunRelaxed=2,FunSerious=3,Expert=4}
     native.ActivityView.PlayStyleDropdown={}
@@ -4425,6 +4880,9 @@ do
     assert(#posted.activityIDs==2 and solo.tank and solo.healer and not solo.dps)
     local entry=R.recruitButton
     assert(not entry._enabled and entry.caption.text=="提交中…" and not entry.icon:IsShown())
+    assert(not tank._enabled and not control("团队副本")._enabled)
+    tank:OnClick()
+    assert(tank.checkBox:GetValue(), "submitting cannot change the selected roles")
     R.recruitEvent("LFG_LIST_ENTRY_CREATION_FAILED")
     assert(entry._enabled and entry.caption.text=="创建队伍" and entry.icon:IsShown())
     assert(comment.parent~=native)
@@ -4462,10 +4920,14 @@ do
     assert(box.fontSize==15)
     assert(not native.dirty and box.text==active.comment)
     R.openRecruit()
+    assert(dps.checkBox:GetValue() and not tank.checkBox:GetValue() and not heal.checkBox:GetValue())
     click("坦克")
-    assert(control("输出")._state=="default")
+    assert(tank.checkBox:GetValue() and not dps.checkBox:GetValue() and dps._state=="default")
+    click("坦克")
+    assert(tank.checkBox:GetValue() and not heal.checkBox:GetValue() and not dps.checkBox:GetValue())
     click("副本797")
-    assert(not second.tick:IsShown() and hasText("已选 1 / 2"))
+    assert(not second.checkBox:GetValue() and hasText("已选 1 / 2"))
+    checkFooterActions(control("更新招募"),control("关闭"),control("取消招募"))
     click("更新招募")
     assert(updated.generalPlaystyle==nil)
     assert(role=="TANK" and updated.voiceMode==2 and updated.newPlayerFriendly)
@@ -4482,7 +4944,12 @@ do
     local memberNote=findWidget(function(w) return w.text=="|Ku77|k" and w:IsShown() end)
     assert(memberNote.align=="LEFT" and memberNote.valign=="TOP" and memberNote.wrap, "member note must wrap from top left")
     assert(not control("团队副本")._enabled)
+    assert(not first._enabled and first.checkBox:GetValue() and first.checkBox.mouseEnabled==false)
     assert(comment.parent==native and not control("更新招募"):IsShown() and not control("坦克")._enabled)
+    local readOnly=tank.checkBox:GetValue()
+    tank:OnEnter(); tank:OnMouseDown("LeftButton"); tank:OnClick(); tank:OnLeave()
+    assert(tank.checkBox:GetValue()==readOnly and not tank.checkBox.hover and not tank.face.OnUpdate)
+    print("PASS RALLYCALL-55 role checkbox motion, fixed target, solo and group rules, pending and read-only")
     leader=true
     R.recruitEvent("PARTY_LEADER_CHANGED")
     R.openRecruit()
@@ -4531,17 +4998,27 @@ do
     for i=1,17 do click("副本"..i) end
     assert(hasText("已选 16 / 17"))
     assert(control("副本17")._state=="default" and control("副本16")._state=="active")
+    assert(not control("副本17").checkBox:GetValue() and control("副本16").checkBox:GetValue())
     local size=GetNumGroupMembers
     GetNumGroupMembers=function() return 5 end
     R.recruitEvent("GROUP_ROSTER_UPDATE")
     assert(not control("发布招募")._enabled)
     GetNumGroupMembers=size
-    local tabs=control("地下城").parent
-    assert(tabs.w==710 and tabs.h==38 and control("地下城").underline:IsShown())
-    assert(control("团队副本").h==32 and control("团队副本")._variant=="ghost")
+    local function checkCategoryTab(selected)
+        local nav=control("地下城").parent
+        assert(nav.w==710 and nav.h==38)
+        for i,category in ipairs(R.categories) do
+            local tab=control(R.L(category.key))
+            assert(tab.parent==nav and tab.h==32 and tab.w==100 and tab.point[2]==12+(i-1)*106)
+            assert(tab._variant=="ghost" and tab.caption.fontSize==R.DS.type.body.size)
+            assert(tab.underline:IsShown()==(i==selected))
+        end
+    end
+    checkCategoryTab(1)
     local oldLevel = UnitLevel
     UnitLevel = function() return 52 end
     click("团队副本")
+    checkCategoryTab(2)
     assert(showsLabel(dialog, "尚未解锁团队副本"), "missing recruitment raid level hint")
     assert(showsLabel(dialog, "角色达到 60 级后即可查看团队副本"))
     assert(showsLabel(dialog, "当前等级：52 / 60"))
@@ -4560,15 +5037,22 @@ do
     R.recruitEvent("PLAYER_LEVEL_UP", 60)
     assert(showsLabel(dialog, "暂无可用的团队副本") and not showsLabel(dialog, "当前等级：52 / 60"))
     assert(view:GetVerticalScroll()==0)
-    assert(control("团队副本").underline:IsShown() and not control("地下城").underline:IsShown())
+    checkCategoryTab(2)
     assert(not control("清空"):IsShown() and not control("副本17"):IsShown())
     click("任务和地图")
-    assert(control("任务和地图").underline:IsShown())
+    checkCategoryTab(3)
     assert(showsLabel(dialog, "当前没有可选的活动") and not showsLabel(dialog, "尚未解锁团队副本"))
     click("团队副本")
     assert(showsLabel(dialog, "暂无可用的团队副本") and not showsLabel(dialog, "当前等级：52 / 60"))
     click("自定义")
-    assert(control("自定义").underline:IsShown())
+    checkCategoryTab(5)
+    local auto=control("自定义活动")
+    assert(not auto._enabled and auto.checkBox:GetValue() and auto.checkBox.mark:GetAlpha()==1)
+    auto:OnEnter()
+    auto:OnMouseDown("LeftButton")
+    animate(.2)
+    assert(not auto.checkBox.hover and not auto.checkBox.rail.OnUpdate)
+    auto:OnLeave()
     local save=control("发布招募")
     assert(not save._enabled and hasText("请填写招募说明"))
     box:SetText("   ")
@@ -4583,7 +5067,9 @@ do
     assert(not save._enabled and hasText("该分类需要账号验证"))
     click("地下城")
     assert(hasText("请至少选择一项活动"))
-    assert(hasText("已选 0 / 17") and control("地下城").underline:IsShown())
+    assert(hasText("已选 0 / 17"))
+    checkCategoryTab(1)
+    print("PASS RALLYCALL-55 recruitment tabs and category changes while editing")
     assert(not control("发布招募")._enabled)
     click("副本2")
     native.ActivityView.PlayStyleDropdown=nil
@@ -4621,7 +5107,19 @@ do
         assert(pick:IsShown() and pick.caption.text=="不发送")
         pick:OnClick()
         animate(.2)
-        local pickerMenu=control("4  B").parent
+        local option=control("4  B")
+        local pickerMenu=option.parent
+        checkMenuHover(option)
+        option:OnEnter()
+        animate(.05)
+        pick:OnClick()
+        assert(not option.mouseEnabled and not pickerMenu:IsOpen())
+        animate(.04)
+        pick:OnClick()
+        assert(control("4  B")==option and option.mouseEnabled and not option._hovered)
+        assert(option.bg.fill==table.concat({R.DS.rgba("transparent")},","))
+        animate(.2)
+        print("PASS RALLYCALL-55 raid reminder option hover and immediate reopen")
         panelEscape(pickerMenu)
         animate(.04)
         panelEscape(pickerMenu)
@@ -4695,7 +5193,7 @@ do
             local function publish(beforeConfirm,dungeon)
                 R.openRecruit()
                 click("团队副本")
-                if not control("Raid 838").tick:IsShown() then click("Raid 838") end
+                if not control("Raid 838").checkBox:GetValue() then click("Raid 838") end
                 pick:OnClick()
                 click("4  B")
                 if dungeon then click("地下城");click("副本2") end
@@ -5057,6 +5555,24 @@ do
     assert(menu:IsOpen() and menu.footer:IsShown())
     assert(not menu.footer.applyBtn._enabled and not menu.footer.clearBtn:IsShown())
     local beforeSearches = #searches
+    checkRowCheckbox(findMenuRow("黑石塔上层"))
+    do
+        -- Reopen before the exit fade can deliver OnHide to the row.
+        local row=findMenuRow("黑石塔上层")
+        row:OnEnter()
+        row:OnClick()
+        row.pinBtn:OnEnter()
+        animate(.04)
+        assert(tip:IsOwned(row.pinBtn))
+        menu.footer.cancelBtn:OnClick()
+        animate(.02)
+        selector:OnClick()
+        animate(.2)
+        assert(menu:IsOpen() and not row.checkBox:GetValue() and row.checkBox.mark:GetAlpha()==0)
+        assert(not row._hovered and not row.checkBox.hover and not row.checkBox.mark.OnUpdate)
+        assert(not row.pinBtn._hovered and not row.pinBtn._parentHovered and row.pinBtn.mouseEnabled)
+        assert(not tip:IsOwned(row.pinBtn))
+    end
     for _, name in ipairs({"黑石塔上层","黑石塔下层","黑石深渊","斯坦索姆（主门）","通灵学院"}) do
         findMenuRow(name):OnClick()
     end
@@ -5067,12 +5583,25 @@ do
 
     assert(menu.footer.applyBtn.caption.text == "搜索")
     -- 2. Cross-category browsing does not lose draft; checking first item in another category switches draft
+    local recycledPin = findMenuRow("通灵学院").pinBtn
+    recycledPin.face:Show()
+    recycledPin:OnEnter()
+    recycledPin:OnMouseDown("LeftButton")
+    animate(.04)
+    assert(tip:IsOwned(recycledPin) and recycledPin.face.point[5]<0)
     findCatBtn("团队副本"):OnClick()
     assert(findCatBtn("地下城").countBadge:IsShown() and findCatBtn("地下城").countBadge.label.text == "5")
     assert(menu.footer.summary.text == "地下城 5 项")
-    assert(not findMenuRow("熔火之心").pinBtn:IsShown(), "raids must not show dungeon entrance pin")
+    checkFooterActions(menu.footer.applyBtn,menu.footer.cancelBtn,menu.footer.clearBtn)
+    assert(not recycledPin:IsShown() and not recycledPin._hovered and not tip:IsOwned(recycledPin))
+    assert(not recycledPin.face.OnUpdate and recycledPin.face.point[5]==0)
+    local raidPin = findMenuRow("熔火之心").pinBtn
+    assert(not raidPin or not raidPin:IsShown(), "raids must not show dungeon entrance pin")
+    assert(findMenuRow("熔火之心").checkBox.mark:GetAlpha()==0)
     findCatBtn("地下城"):OnClick()
+    assert(findMenuRow("通灵学院").pinBtn==recycledPin and recycledPin:IsShown() and recycledPin._state=="active")
     assert(findMenuRow("黑石塔上层")._state == "active")
+    assert(findMenuRow("黑石塔上层").checkBox.mark:GetAlpha()==1)
     -- Switch to raids and check first item -> switches draft to Raids (1)
     findCatBtn("团队副本"):OnClick()
     findMenuRow("熔火之心"):OnClick()
@@ -5134,16 +5663,41 @@ do
     assert(savedScroll > 0)
     local scholo = findMenuRow("通灵学院")
     assert(scholo._state == "default" and scholo.pinBtn:IsShown())
+    local pin = scholo.pinBtn
+    assert(pin._variant=="rowAction" and pin._iconOnly and not pin.caption:IsShown())
+    assert(pin.w==22 and pin.h==20 and pin.icon.w==12 and pin.icon._kind=="pin")
+    assert(pin.icon._lines and not pin.icon.mask and pin.icon.point[2]==pin.face)
+    assert(pin.face~=pin and not pin.face.mouseEnabled and pin:GetFrameLevel()>scholo:GetFrameLevel())
+    pin.face:Show() -- The mock only drives OnUpdate on explicitly shown frames.
+    local pinAnchor = pin.point
     -- Level stays visible when hovering either the row or its map pin.
     scholo.levelLabel:Show() -- Mock font strings start with no visibility flag.
     scholo:OnEnter()
-    assert(scholo.levelLabel:IsShown())
-    scholo.pinBtn:OnEnter()
-    assert(scholo.levelLabel:IsShown())
-    assert(tip:IsOwned(scholo.pinBtn) and hasText("西瘟疫之地  68.9, 72.8") and hasText("在地图上标记入口") and not hasText("不改变勾选与搜索"))
-    scholo.pinBtn:OnLeave()
-    assert(not tip:IsShown())
+    animate(.2)
+    assert(scholo.levelLabel:IsShown() and pin._parentHovered)
+    local rowTint,rowFill=pin.bg.fill,scholo.bg.fill
     scholo:OnLeave()
+    pin:OnEnter()
+    animate(.2)
+    assert(scholo.bg.fill==rowFill and scholo.levelLabel:IsShown() and pin._hovered and pin.bg.fill~=rowTint)
+    assert(tip:IsOwned(pin) and hasText("西瘟疫之地  68.9, 72.8") and hasText("在地图上标记入口") and not hasText("不改变勾选与搜索"))
+    pin:OnMouseDown("LeftButton")
+    animate(.04)
+    assert(pin.face.point[5]<0 and pin.point==pinAnchor)
+    pin:OnMouseUp("LeftButton")
+    animate(.1); animate(.2)
+    assert(pin.face.point[5]==0 and not pin.face.OnUpdate)
+    pin:OnDoubleClick("LeftButton")
+    assert(not scholo.checkBox:GetValue() and #searches==beforeSearches and #markedWaypoints==0)
+    pin:OnLeave()
+    assert(not tip:IsShown() and not pin._hovered)
+    animate(R.DS.motion.row)
+    assert(scholo.bg.fill~=rowFill)
+    assert(not pin._parentHovered)
+    R.DS.setReducedMotion(true)
+    pin:OnMouseDown("LeftButton"); pin:OnMouseUp("LeftButton")
+    assert(pin.face.point[5]==0 and not pin.face.OnUpdate)
+    R.DS.setReducedMotion(false)
     -- Click pin on UNCHECKED row: marks map, hides panel while WorldMapFrame is shown, 0 searches, draft untouched
     scholo.pinBtn:OnClick()
     assert(#markedWaypoints == 1 and markedWaypoints[1].uiMapID == 1422 and openedMaps[1] == 1422 and trackedVal == false)
@@ -5157,6 +5711,7 @@ do
     menu.scroll:ScrollTo(0)
     local ubrsRow = findMenuRow("黑石塔上层")
     assert(ubrsRow._state == "active" and ubrsRow.pinBtn:IsShown())
+    assert(ubrsRow.pinBtn._state=="active" and ubrsRow.checkBox:GetValue())
     ubrsRow.pinBtn:OnClick()
     assert(#markedWaypoints == 2 and markedWaypoints[2].uiMapID == 1428 and not R.panel:IsShown())
     mapFrame:Hide()
@@ -5265,7 +5820,122 @@ do
     resultAction("治疗"):OnClick()
     button("无治疗"):OnClick()
     assert(summary.text == "1 / 4 条")
-    resultAction("无治疗").clearBtn:OnClick()
+    do
+        local heal, hide = resultAction("无治疗"), resultAction("隐藏多副本队")
+        local before = #searches
+        hide:OnClick()
+        assert(summary.text=="0 / 4 条" and hide.clearBtn and hide.clearBtn:IsShown())
+        local idle = table.concat({R.DS.rgba("transparent")},",")
+        local hover = table.concat({R.DS.rgba("ghostBorderHover")},",")
+        for _,pill in ipairs({heal,hide}) do
+            local clear = pill.clearBtn
+            assert(clear._variant=="ghost" and clear._iconOnly and clear.icon._kind=="close")
+            assert(clear.w==20 and clear.h==20 and clear.icon.w==8 and clear.point[4]==-2)
+            assert(pill._padL+pill.caption.w+2<=pill.w+clear.point[4]-clear.w)
+            assert(clear.border.top.fill==idle)
+            clear:OnEnter()
+            animate(.2)
+            assert(clear.border.top.fill==hover and pill._hovered)
+            assert(tip:IsOwned(hide)==(pill==hide))
+            clear:OnLeave()
+            animate(.2)
+            assert(clear.border.top.fill==idle and not pill._hovered and not tip:IsOwned(hide))
+        end
+        local clear = hide.clearBtn
+        -- Moving between the multi-filter pill and its clear button keeps the tooltip steady.
+        hide.over, clear.over = true, false
+        hide:OnEnter()
+        animate(.2)
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==1)
+        hide.over, clear.over = true, true
+        hide:OnLeave()
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==1)
+        clear:OnEnter()
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==1 and hide._hovered)
+        hide.over, clear.over = true, false
+        clear:OnLeave()
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==1 and hide._hovered)
+        hide:OnEnter()
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==1 and hide._hovered)
+        hide.over, clear.over = false, false
+        hide:OnLeave()
+        assert(not tip:IsShown() and not tip:IsOwned(hide) and not hide._hovered)
+        -- Mid-fade handoff preserves progress instead of resetting to 0.
+        hide.over, clear.over = true, false
+        hide:OnEnter()
+        animate(R.DS.motion.tooltip / 2)
+        local mid = tip:GetAlpha()
+        assert(mid > 0 and mid < 1)
+        hide.over, clear.over = true, true
+        hide:OnLeave()
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==mid)
+        clear:OnEnter()
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==mid)
+        hide.over, clear.over = true, false
+        clear:OnLeave()
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==mid)
+        hide:OnEnter()
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==mid)
+        animate(R.DS.motion.tooltip)
+        assert(tip:GetAlpha()==1)
+        hide.over, clear.over = true, true
+        hide:OnLeave()
+        clear:OnEnter()
+        hide.over, clear.over = false, false
+        clear:OnLeave()
+        assert(not tip:IsShown() and not tip:IsOwned(hide) and not hide._hovered)
+        -- Occluding × while the pointer stays inside its bounds still clears hover and tooltip.
+        hide.over, clear.over = true, true
+        clear:OnEnter()
+        animate(.2)
+        clear:OnLeave()
+        assert(not tip:IsShown() and not tip:IsOwned(hide) and not hide._hovered)
+        clear.face:Show() -- Drive the press animation in the mock.
+        hide.over, clear.over = true, true
+        clear:OnEnter()
+        animate(.2)
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==1)
+        clear:OnMouseDown("LeftButton")
+        animate(.04)
+        assert(clear.face.point[5]<0)
+        clear:OnMouseUp("LeftButton")
+        clear:OnClick()
+        assert(not clear:IsShown() and not tip:IsShown() and not tip:IsOwned(hide) and not hide._hovered)
+        assert(not clear.face.OnUpdate and clear.face.point[5]==0)
+        assert(heal.clearBtn:IsShown() and summary.text=="1 / 4 条")
+        hide.over, clear.over = nil, nil
+        hide:OnClick()
+        assert(hide.clearBtn:IsShown() and hide.clearBtn.border.top.fill==idle)
+        hide.over, clear.over = true, true
+        clear:OnEnter()
+        animate(.2)
+        assert(tip:IsShown() and tip:IsOwned(hide) and tip:GetAlpha()==1)
+        hide:Hide()
+        assert(not tip:IsShown() and not tip:IsOwned(hide) and not hide._hovered)
+        hide:Show()
+        hide.over, clear.over = nil, nil
+        heal.over, heal.clearBtn.over = true, false
+        heal:OnEnter()
+        heal.over, heal.clearBtn.over = true, true
+        heal:OnLeave()
+        heal.clearBtn:OnEnter()
+        assert(heal._hovered and not tip:IsOwned(hide))
+        heal.over, heal.clearBtn.over = true, false
+        heal.clearBtn:OnLeave()
+        assert(heal._hovered)
+        heal:OnEnter()
+        heal.over, heal.clearBtn.over = false, false
+        heal:OnLeave()
+        assert(not heal._hovered)
+        heal.over, heal.clearBtn.over = true, true
+        heal.clearBtn:OnEnter()
+        heal.clearBtn:OnClick()
+        heal.over, heal.clearBtn.over = nil, nil
+        assert(not heal.clearBtn:IsShown() and not heal._hovered and hide._state=="active" and summary.text=="1 / 4 条")
+        hide:OnClick()
+        assert(#searches==before)
+        print("PASS RALLYCALL-55 matching filter clear button borders, tooltip and independent local clears")
+    end
     assert(summary.text == "共 4 条")
 
     -- Current group matches any selected activity in multi-select
@@ -5481,7 +6151,7 @@ do
             resultAction(pillLabel):OnClick()
             button(optLabel):OnClick()
         end
-        assert(summary.text=="共 5 条" and hide:IsShown() and hide._state=="default" and not hide.closeIcon:IsShown())
+        assert(summary.text=="共 5 条" and hide:IsShown() and hide._state=="default" and not hide.clearBtn:IsShown())
         assert(view.h==468 and view.point[3]==-101, "toolbar pill must preserve full 13-row viewport")
         local framesBefore=#frames
         hide:OnEnter()
@@ -5497,7 +6167,7 @@ do
         hide:OnEnter()
         hide:OnClick()
         assert(summary.text=="2 / 5 条" and findListRow("lower"):IsShown() and findListRow("upper"):IsShown())
-        assert(hide._state=="active" and hide.closeIcon:IsShown())
+        assert(hide._state=="active" and hide.clearBtn:IsShown())
         button("查找玩家"):OnClick()
         assert(not hide:IsShown() and view.h==468 and view.point[3]==-101)
         assert(summary.text=="共 1 位玩家" and findListRow("player"):IsShown())
@@ -5581,8 +6251,9 @@ do
         assert(hide:IsShown() and view.h==468)
         fire(done)
         assert(showsLabel(R.panel,"暂无队伍") and not showsLabel(R.panel,"没有符合条件的队伍"))
-        hide:OnClick()
-        assert(not hide:IsShown() and summary.text=="共 0 条")
+        hide.clearBtn:OnEnter()
+        hide.clearBtn:OnClick()
+        assert(not hide:IsShown() and not tip:IsOwned(hide) and summary.text=="共 0 条")
         print("PASS on-demand multi pill, compact roles, ghost preview, live updates, restore and inactive filter")
 
         resultSet={307}
@@ -5710,14 +6381,17 @@ end
 
 do
     local names = {
-        chevron="CaretDown", close="X", check="Check", pin="MapPin", delisted="Prohibit",
+        chevron="CaretDown", close="X", check="Check", mapPinBold="MapPin", delisted="Prohibit",
         ring="Circle", star="Star", window="AppWindow", info="Info", search="MagnifyingGlass",
         list="ListBullets", copy="Copy",
     }
     local seen = {}
     for _,widget in ipairs(frames) do
         local name = names[widget._kind]
-        if name then
+        if name=="Check" and widget.parent.parent and widget.parent.parent.mark==widget then
+            local box=widget.parent.parent
+            assert(box.parent.checkBox==box and widget._lines and not widget.mask)
+        elseif name then
             assert(widget.mask and widget.mask.texture=="Interface\\AddOns\\RallyCall\\"..name.."Bold.tga", name)
             assert(not widget._lines and not widget.mouseEnabled and widget.mask.tint, name)
             seen[name] = true
@@ -5745,3 +6419,4 @@ do
     assert(mark.mask.coords[2]==1 and mark.mask.w==mark.w and mark:GetScale()==1)
     print("PASS 12 Phosphor Bold icons, nested controls, check reveal and reversal")
 end
+checkButtonHeights()

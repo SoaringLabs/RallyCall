@@ -3,6 +3,7 @@ local _,R=...
 local DS,api,clean=R.DS,C_LFGList,R.clean
 local limit=Constants and Constants.LFGConstsExposed and Constants.LFGConstsExposed.GROUP_FINDER_MAX_ACTIVITY_CAPACITY or 16
 local roles={"TANK","HEALER","DAMAGER"}
+local activityStep=DS.size.controlLg+DS.space.xs
 local labels={"TANK","HEALER","DPS"}
 local ui,form,draft,pending,lease,confirm
 local paint,submit,selectCategory,validate
@@ -123,9 +124,6 @@ function R.closeRecruit()
     release()
 end
 
-local function button(parent,x,y,w,h,label,click,variant)
-    return DS.createButton(parent,{x=x,y=y,w=w,h=h,label=label,onClick=click,variant=variant})
-end
 local function text(parent,x,y,w,h,label,color)
     return DS.createText(parent,{x=x,y=y,w=w,h=h,text=label,color=color or "accent",wrap=true})
 end
@@ -161,32 +159,34 @@ local function build()
     DS.addDivider(nav,"HORIZONTAL",{color="borderSubtle"})
     local tabW = R.locale=="zhCN" and 100 or 130
     for i,cat in ipairs(R.categories) do
-        ui.cats[i]=DS.createButton(nav,{x=12+(i-1)*(tabW+6),y=3,w=tabW,h=32,
+        ui.cats[i]=DS.createButton(nav,{x=12+(i-1)*(tabW+6),y=3,w=tabW,h=DS.size.controlLg,
             variant="ghost",underline=true,label=R.L(cat.key),textStyle="body",
             onClick=function() if form.cat~=cat.id then selectCategory(cat.id) end end})
     end
     text(f,14,88,68,24,R.L("ACTIVITY_HEADING"))
     ui.count=DS.createText(f,{x=82,y=88,w=230,h=24,style="meta"})
-    ui.clear=button(f,350,88,52,DS.size.controlSm,R.L("CLEAR"),function() form.ids={};paint() end,"ghost")
-    ui.list=DS.createScrollArea(f,{x=14,y=120,w=388,h=212,step=36})
+    ui.clear=DS.createButton(f,{x=350,y=88,w=52,h=DS.size.controlSm,label=R.L("CLEAR"),
+        onClick=function() form.ids={};paint(true) end,variant="ghost"})
+    ui.list=DS.createScrollArea(f,{x=14,y=120,w=388,h=212,step=activityStep})
     ui.empty=R.createActivityEmptyState(f,{x=1,y=112,w=410,h=233})
     DS.createSurface(f,{x=411,y=77,w=1,h=268,bg="borderFrame"})
     ui.roleTitle=text(f,424,88,274,24,"")
     for i,key in ipairs(roles) do
-        local b=button(f,424+(i-1)*94,120,86,32,R.L(labels[i]),function()
-            if form.group then form.roles={[key]=true}
-            else form.roles[key]=not form.roles[key] end
-            paint()
-        end)
-        if R.locale~="zhCN" then
-            b.caption:ClearAllPoints()
-            b.caption:SetPoint("LEFT",b,"LEFT",27,0)
-            b.caption:SetWidth(41)
-        end
-        local icon=DS.createRoleIcon(b,{role=key,size=DS.size.detailIcon})
-        icon:ClearAllPoints()
-        icon:SetPoint("LEFT",8,0)
-        b.tick=DS.createIcon(b,"check",{point="RIGHT",size=12,ox=-6,color="accentBright"})
+        local b=DS.createButton(f,{
+            x=424+(i-1)*94,y=120,w=86,h=DS.size.controlLg,label=R.L(labels[i]),
+            padLeft=26,padRight=22,pressFeedback=true,
+            onClick=function()
+                if not form or form.readonly or pending then return end
+                if form.group then form.roles={[key]=true}
+                else form.roles[key]=not form.roles[key] end
+                paint()
+            end,
+        })
+        b.roleIcon=DS.createRoleIcon(b.face,{role=key,size=DS.size.detailIcon})
+        b.roleIcon:ClearAllPoints()
+        b.roleIcon:SetPoint("LEFT",5,0)
+        R.attachRowCheckbox(b,66)
+        b.checkBox:SetWidth(14)
         ui.roles[i]=b
     end
     ui.noteTitle=text(f,424,169,274,24,R.L("RECRUITMENT_NOTE"))
@@ -196,7 +196,7 @@ local function build()
     })
     local footer=DS.createSurface(f,{x=1,y=345,w=710,h=46,bg="bgFooter"})
     DS.createSurface(footer,{x=0,y=0,w=710,h=1,bg="borderSubtle"})
-    ui.remove=button(footer,13,11,98,DS.size.controlSm,R.L("CANCEL_LISTING"),function()
+    local function removeListing()
         if confirm and GetTime()<confirm then submit(true);return end
         confirm=GetTime()+3
         local deadline=confirm
@@ -204,10 +204,14 @@ local function build()
         C_Timer.After(3,function()
             if confirm==deadline then confirm=nil;paint() end
         end)
-    end)
-    ui.status=text(footer,119,5,378,36,"","textSecondary")
-    button(footer,509,11,80,DS.size.controlSm,R.L("CLOSE"),dismiss)
-    ui.save=button(footer,597,11,100,DS.size.controlSm,R.L("PUBLISH_LISTING"),function() submit(false) end,"primary")
+    end
+    local actions=R.createFooterActions(footer,{
+        primary="PUBLISH_LISTING",onPrimary=function() submit(false) end,
+        secondary="CLOSE",onSecondary=dismiss,
+        auxiliary="CANCEL_LISTING",onAuxiliary=removeListing,
+    })
+    ui.save,ui.remove=actions.primary,actions.auxiliary
+    ui.status=text(footer,actions.contentLeft,5,actions.contentRight-actions.contentLeft,36,"","textSecondary")
 end
 
 -- Update only the footer while typing in Blizzard's native comment field.
@@ -232,7 +236,7 @@ validate=function(d)
     ui.status:SetText(reason or d.failure or "")
 end
 
-paint=function()
+paint=function(animateChecks)
     local d=form
     local writable=not d.readonly and not pending
     local showReminder=d.cat==114 and writable and #d.items>0
@@ -259,7 +263,7 @@ paint=function()
     ui.count:SetText(empty and "" or R.L("SELECTED_COUNT"):format(#d.selection,#d.items))
     local canChoose=writable and not d.auto
     ui.clear:SetShown(canChoose and #d.selection>0)
-    ui.list:SetContentHeight(math.max(0,math.ceil(#d.items/2)*36-4))
+    ui.list:SetContentHeight(math.max(0,math.ceil(#d.items/2)*activityStep-DS.space.xs))
     if empty then
         ui.empty:SetCategory(d.cat)
     else
@@ -269,22 +273,20 @@ paint=function()
         local a=d.items[i]
         local b=ui.rows[i]
         if not b then
-            b=DS.createButton(ui.list.child,{x=((i-1)%2)*196,y=math.floor((i-1)/2)*36,
-                w=192,h=32,align="LEFT",padLeft=30,padRight=5,
+            b=DS.createButton(ui.list.child,{x=((i-1)%2)*196,y=math.floor((i-1)/2)*activityStep,
+                w=192,h=DS.size.controlLg,align="LEFT",padLeft=30,padRight=5,
                 onClick=function()
                     local id=form.items[i].id
                     if form.ids[id] then form.ids[id]=nil
                     elseif #form.selection<limit then form.ids[id]=true
                     else say(R.L("SELECT_UP_TO_ACTIVITIES"):format(limit));return end
-                    paint()
+                    paint(true)
                 end})
             b.caption:SetWordWrap(true)
-            b.levelLabel=DS.createText(b,{x=b:GetWidth()-6-DS.size.levelRange,y=0,w=DS.size.levelRange,h=32,style="caption",align="RIGHT"})
-            local check=DS.createSurface(b,{x=8,y=9,w=14,h=14,bg="bgInput",border="borderControlHover"})
-            b.tick=DS.createIcon(check,"check",{point="CENTER",size=12,color="accentBright"})
+            b.levelLabel=DS.createText(b,{x=b:GetWidth()-6-DS.size.levelRange,y=0,w=DS.size.levelRange,h=DS.size.controlLg,style="caption",align="RIGHT"})
+            R.attachRowCheckbox(b,8)
             ui.rows[i]=b
         end
-        b:SetShown(a~=nil)
         if a then
             local level=R.activityLevelLabel(a)
             b.levelLabel:SetText(level)
@@ -292,16 +294,15 @@ paint=function()
             local reserve=level~="" and math.ceil(b.levelLabel:GetUnboundedStringWidth())+5 or 0
             b.caption:SetWidth(b:GetWidth()-30-6-reserve)
             b:SetLabel(a.name)
-            b.tick:SetShown(d.ids[a.id]==true)
-            b:SetState(d.ids[a.id] and "active" or "default")
+            b:SetRowChecked(a.id,d.ids[a.id]==true,animateChecks)
             b:SetControlEnabled(canChoose)
         end
+        b:SetShown(a~=nil)
     end
     ui.roleTitle:SetText(d.group and R.L("MY_ROLE_ONE") or R.L("MY_ROLES_MULTIPLE"))
     for i,k in ipairs(roles) do
         local b=ui.roles[i]
-        b.tick:SetShown(d.roles[k]==true)
-        b:SetState(d.roles[k] and "active" or "default")
+        b:SetRowChecked(k,d.roles[k]==true,ui.shade:IsOpen())
         b:SetControlEnabled(writable)
     end
     if lease then

@@ -1,9 +1,9 @@
 {
   "version": "1.2.0",
-  "revision": "d653788157111d52982219b7ed09f2725fffbade",
-  "config": "3ad4e3bfa95d52f7e84a762fae207bc6529e587e28328db8b536433b99e309a6",
+  "revision": "67cb04526c300d52b6d82ef66bdccf49c2c03eb0",
+  "config": "5beae35be82324670bcdbc94072628e678253dad276698c3387ad5ca5bc1d725",
   "files": {
-    "SoaringUI.lua": "d866780f0da9d844c0332a468cfcf7d7e8c9a4369106d927a4a073349ee6de93",
+    "SoaringUI.lua": "2d245bb66ef4f481f93d040d592299bdfe1ca2b2c56b7c605948f9b4a73cd6b8",
     "LICENSE": "09135956a806051ec7f3522f131d032f47f91cb20f8fa5fec788f6455d014151",
     "Phosphor-LICENSE.txt": "b5b1f1da112d18ea2147decfd48ddc1bf2b5aeb6c265381579340e95b15a2bb2",
     "GearSix.tga": "3b0948538dfb751a9715e1286fe11802f6fd868917018dc25be9349d5fcef3c0",
